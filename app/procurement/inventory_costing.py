@@ -143,7 +143,7 @@ def _assert_inventory_cost_journal_link(tx, journal, *, reversed_posted: bool = 
         if journal.status == "posted" and reversed_posted:
             raise HTTPException(409, "The existing inventory cost journal has been reversed; reconcile it before retrying")
     elif tx.accounting_status not in ("pending_period", "zero_value") and not (
-        tx.movement_type in ("transfer_out", "transfer_in")
+        getattr(tx, "movement_type", None) in ("transfer_out", "transfer_in")
         and tx.accounting_status == "not_required"
     ):
         raise HTTPException(409, "The existing inventory cost transaction is missing its required journal")

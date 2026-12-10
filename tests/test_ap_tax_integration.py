@@ -1414,7 +1414,8 @@ def test_ap_withholding_and_reverse_charge_do_not_create_false_po_tax_variance(a
 
     for index, treatment in enumerate(("withholding", "reverse_charge"), start=1):
         c["code"].treatment = treatment
-        c["code"].regime_type = treatment
+        # Reverse charge is a tax treatment under the VAT/GST regime, not a regime itself.
+        c["code"].regime_type = "withholding" if treatment == "withholding" else "vat_gst"
         c["code"].withholding_payable_account_id = (
             withholding_account.id if treatment == "withholding" else None
         )

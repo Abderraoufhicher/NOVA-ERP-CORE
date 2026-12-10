@@ -1170,8 +1170,8 @@ def test_ap_reverse_charge_posts_input_and_output_tax_without_inflating_supplier
     c["db"].add(output_account);c["db"].flush()
     c["code"].treatment="reverse_charge"
     c["code"].output_tax_account_id=output_account.id
-    c["invoice"].tax_amount=Decimal("5")
-    c["invoice"].total_amount=Decimal("100")
+    c["invoice"].tax_amount=Decimal("0")
+    c["invoice"].total_amount=Decimal("95")
     c["db"].flush()
 
     line=accounts._persist_invoice_lines(c["db"],c["company"].id,c["invoice"],
@@ -1478,7 +1478,7 @@ def test_ap_withholding_and_reverse_charge_do_not_create_false_po_tax_variance(a
             file_data=b"test",
             uploaded_by=c["maker"].id,
         )
-        invoice.tax_amount = Decimal("5")
+        invoice.tax_amount = Decimal("0")
         invoice.total_amount = Decimal("100")
         c["db"].add(invoice) if index == 2 else None
         c["db"].flush()
@@ -2158,9 +2158,10 @@ def test_partial_supplier_payment_posts_realized_fx_and_reversal_reopens_only_th
         cash_account_id=cash.id, journal_entry_id=payment_journal.id,
         recorded_by=c["maker"].id,
     )
+    db.add(payment)
+    db.flush()
     payment_journal.reference_id = payment.id
     payment_journal.idempotency_key = f"ap-payment:{payment.id}"
-    db.add(payment)
     db.add_all([
         JournalLine(
             company_id=company.id, entry_id=payment_journal.id, account_id=c["payable"].id,

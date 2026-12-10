@@ -5,9 +5,11 @@ on:
   push:
     branches:
       - nova-repair
+      - feat/bank-fx-revaluation-implementation
   pull_request:
     branches:
       - nova-repair
+      - feat/bank-fx-revaluation-implementation
   workflow_dispatch:
 
 permissions:

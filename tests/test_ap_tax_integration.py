@@ -227,7 +227,7 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
     line=accounts._persist_invoice_lines(db,company.id,c["invoice"],payload)[0]
     c["invoice"].status="approved"
     db.flush()
-    return {"warehouse":warehouse,"item":item,"receipt_tx":receipt_tx,
+    return {"warehouse":warehouse,"bin":bin_row,"item":item,"receipt_tx":receipt_tx,
         "line":line,"period":period,"inventory_account":inventory_account}
 
 
@@ -678,11 +678,13 @@ def test_wac_replay_summary_rejects_transfer_out_without_matching_incoming():
 def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cogs(ap_tax_context, monkeypatch):
     c = ap_tax_context
     inv = _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=True)
-    physical = InventoryBalance(
-        company_id=c["company"].id, warehouse_id=inv["warehouse"].id,
-        item_id=inv["item"].id, bin_id=inv["bin"].id, quantity=Decimal("1"),
-    )
-    c["db"].add(physical)
+    physical = c["db"].scalar(select(InventoryBalance).where(
+        InventoryBalance.company_id == c["company"].id,
+        InventoryBalance.warehouse_id == inv["warehouse"].id,
+        InventoryBalance.item_id == inv["item"].id,
+        InventoryBalance.bin_id == inv["bin"].id,
+    ))
+    physical.quantity = Decimal("1")
     c["db"].flush()
     pool = c["db"].scalar(select(InventoryValuationBalance).where(
         InventoryValuationBalance.company_id == c["company"].id,
@@ -716,11 +718,13 @@ def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cog
 def test_historical_wac_tax_preview_rejects_physical_stock_mismatch(ap_tax_context, monkeypatch):
     c = ap_tax_context
     inv = _prepare_inventory_tax_case(c, monkeypatch)
-    physical = InventoryBalance(
-        company_id=c["company"].id, warehouse_id=inv["warehouse"].id,
-        item_id=inv["item"].id, quantity=Decimal("1"),
-    )
-    c["db"].add(physical)
+    physical = c["db"].scalar(select(InventoryBalance).where(
+        InventoryBalance.company_id == c["company"].id,
+        InventoryBalance.warehouse_id == inv["warehouse"].id,
+        InventoryBalance.item_id == inv["item"].id,
+        InventoryBalance.bin_id == inv["bin"].id,
+    ))
+    physical.quantity = Decimal("1")
     c["db"].flush()
 
     with pytest.raises(HTTPException) as error:

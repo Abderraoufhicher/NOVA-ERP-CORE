@@ -2514,27 +2514,56 @@ def test_supplier_statement_resolves_partial_payment_journal_to_supplier(ap_tax_
 def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap_tax_context):
     c = ap_tax_context
     invoice = c["invoice"]
+    invoice.currency = "USD"
     invoice.total_amount = Decimal("1.0000")
     installment = AccountsInstallment(
         invoice_id=invoice.id, amount=Decimal("1.0000"),
         due_date=date.today()+timedelta(days=30), status="planned",
     )
-    c["db"].add(installment)
+    period = FiscalPeriod(
+        company_id=c["company"].id, name="FY-AP-CARRY-ALLOC",
+        start_date=date.today()-timedelta(days=5),
+        end_date=date.today()+timedelta(days=5), status="open",
+    )
+    cash = LedgerAccount(
+        company_id=c["company"].id, code="1029", name="AP Allocation Cash",
+        account_type="asset", normal_balance="debit", system_key="cash", is_active=True,
+    )
+    c["db"].add_all([installment, period, cash])
     c["db"].flush()
-    payments = [
-        AccountsInstallmentPayment(
+    payments = []
+    for index, amount in enumerate(
+        (Decimal("0.3333"), Decimal("0.3333"), Decimal("0.3334")), start=1,
+    ):
+        journal = JournalEntry(
+            company_id=c["company"].id, period_id=period.id,
+            entry_number=f"JE-AP-CARRY-{index}", entry_date=date.today(),
+            description="AP carrying allocation test", currency="USD", base_currency="AED",
+            exchange_rate=Decimal("1.23445"), status="draft",
+            reference_type="supplier_payment", reference_id="pending",
+            idempotency_key=f"ap-payment:pending-{index}", request_hash=str(index)*64,
+            created_by=c["maker"].id,
+        )
+        c["db"].add(journal)
+        c["db"].flush()
+        payment = AccountsInstallmentPayment(
             company_id=c["company"].id, invoice_id=invoice.id,
-            installment_id=installment.id, amount=Decimal("0.3334") if index == 3 else Decimal("0.3333"),
+            installment_id=installment.id, amount=amount,
             currency="USD", payment_date=date.today(),
             external_payment_reference=f"PART-{index}", status="draft_journal",
-            exchange_rate=Decimal("1.23445"), carrying_base_amount=Decimal("0.4115"),
-            cash_account_id="cash-test", journal_entry_id=f"journal-test-{index}",
+            exchange_rate=Decimal("1.23445"),
+            carrying_base_amount=Decimal("0.4114") if index == 1 else (
+                Decimal("0.4115") if index == 2 else Decimal("0.4116")
+            ),
+            cash_account_id=cash.id, journal_entry_id=journal.id,
             recorded_by=c["maker"].id,
             created_at=datetime(2026, 12, 10, 10, index, tzinfo=timezone.utc),
         )
-        for index in (1, 2, 3)
-    ]
-    c["db"].add_all(payments)
+        c["db"].add(payment)
+        c["db"].flush()
+        journal.reference_id = payment.id
+        journal.idempotency_key = f"ap-payment:{payment.id}"
+        payments.append(payment)
     c["db"].flush()
 
     allocations = []
@@ -2545,7 +2574,7 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
         allocations.append(allocated)
         payment.carrying_base_amount = allocated
 
-    assert allocations == [Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115")]
+    assert allocations == [Decimal("0.4114"), Decimal("0.4115"), Decimal("0.4116")]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
     assert [payment.carrying_base_amount for payment in payments] == allocations
 

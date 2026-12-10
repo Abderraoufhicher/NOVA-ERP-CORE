@@ -1,0 +1,136 @@
+name: NOVA Self-Hosted Container Build
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "frontend/Dockerfile"
+      - "frontend/nginx.selfhost.conf"
+      - "frontend/src/services/api.js"
+      - "deploy/self-hosted/**"
+      - ".github/workflows/self-hosted-images.yml"
+
+jobs:
+  build-images:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare temporary test secrets
+        run: |
+          cp deploy/self-hosted/.env.example deploy/self-hosted/.env
+          DB_PASSWORD="$(openssl rand -hex 32)"
+          APP_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          sed -i "s/REPLACE_WITH_A_LONG_RANDOM_HEX_PASSWORD/${DB_PASSWORD}/g" deploy/self-hosted/.env
+          sed -i "s/REPLACE_WITH_A_UNIQUE_RANDOM_SECRET_AT_LEAST_32_CHARACTERS/${APP_SECRET}/g" deploy/self-hosted/.env
+
+      - name: Validate Docker Compose configuration
+        run: docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml config --quiet
+
+      - name: Verify container secret isolation
+        run: |
+          docker compose --profile infra-connector --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml config --format json > /tmp/nova-compose.json
+          python - <<'PY'
+          import json
+          with open("/tmp/nova-compose.json", encoding="utf-8") as handle:
+              services = json.load(handle)["services"]
+          env = {name: service.get("environment", {}) for name, service in services.items()}
+          assert "NOVA_INFRA_CONNECTOR_TOKEN" in env["connector"]
+          assert "NOVA_INFRA_CONNECTOR_TOKEN" not in env["api"]
+          assert "NOVA_INFRA_CONNECTOR_TOKEN" not in env["db"]
+          assert "NOVA_INFRA_CONNECTOR_TOKEN" not in env["backup"]
+          assert "DATABASE_URL" not in env["connector"]
+          assert "DATABASE_URL" not in env["backup"]
+          assert "POSTGRES_PASSWORD" not in env["api"]
+          assert "POSTGRES_PASSWORD" not in env["connector"]
+          assert "BACKUP_AGE_RECIPIENT" in env["backup"]
+          assert "BACKUP_AGE_RECIPIENT" not in env["api"]
+          assert "SMTP_PASSWORD" in env["api"]
+          assert "SMTP_PASSWORD" not in env["db"]
+          assert "SMTP_PASSWORD" not in env["backup"]
+          assert "NOVA_AGENT_BRIDGE_TOKEN" in env["api"]
+          assert "NOVA_AGENT_BRIDGE_TOKEN" not in env["connector"]
+          runner_services = json.loads(__import__("subprocess").check_output([
+              "docker", "compose", "--profile", "developer-runner", "--env-file",
+              "deploy/self-hosted/.env", "-f", "deploy/self-hosted/compose.yaml",
+              "config", "--format", "json"
+          ]))["services"]
+          runner = runner_services["developer-runner"]
+          assert runner.get("network_mode") == "none"
+          assert runner.get("read_only") is True
+          assert runner.get("user") == "0:0"
+          assert not runner.get("ports")
+          assert not runner.get("environment")
+          assert len(runner.get("volumes", [])) == 1
+          assert "docker.sock" not in json.dumps(runner.get("volumes", []))
+          assert "SETUID" in runner.get("cap_add", [])
+          assert "SETGID" in runner.get("cap_add", [])
+          assert "DAC_OVERRIDE" not in runner.get("cap_add", [])
+          assert "SETUID" not in runner.get("cap_drop", [])
+          assert set(services["connector"].get("networks", {})) == {"connector_net"}
+          assert "connector_net" in services["api"].get("networks", {})
+          assert "connector_net" not in services["db"].get("networks", {})
+          assert not services["connector"].get("ports")
+          assert services["connector"].get("read_only") is True
+          assert services["connector"].get("user") == "10001:10001"
+          assert all("docker.sock" not in json.dumps(volume) for volume in services["connector"].get("volumes", []))
+          print("Container secret and network isolation checks passed.")
+          PY
+
+      - name: Build NOVA API image
+        run: docker build --tag nova-api:selfhost-test .
+
+      - name: Build developer runner queue initializer
+        run: docker build --tag nova-developer-runner-queue-init:selfhost-test ./deploy/developer-runner-queue-init
+
+      - name: Build encrypted backup image
+        run: docker build --tag nova-db-backup:selfhost-test ./deploy/self-hosted/backup
+
+      - name: Test outbound connector safety contract
+        run: python -m unittest discover -s deploy/self-hosted/connector -p 'test_*.py'
+
+      - name: Build outbound connector image
+        run: docker build --tag nova-infrastructure-connector:selfhost-test ./deploy/self-hosted/connector
+
+      - name: Generate test age keypair
+        run: |
+          mkdir -p deploy/self-hosted/backups
+          docker run --rm --entrypoint sh -v "$PWD/deploy/self-hosted/backups:/out" nova-db-backup:selfhost-test -c "age-keygen -o /out/age-test-identity.txt 2>/dev/null && chmod 644 /out/age-test-identity.txt"
+          AGE_RECIPIENT="$(grep '^# public key:' deploy/self-hosted/backups/age-test-identity.txt | awk '{print $4}')"
+          test -n "$AGE_RECIPIENT"
+          sed -i "s|age1REPLACE_WITH_YOUR_PUBLIC_RECIPIENT_KEY|$AGE_RECIPIENT|" deploy/self-hosted/.env
+
+      - name: Build self-hosted frontend image
+        run: |
+          docker build \
+            --build-arg VITE_SELF_HOSTED=true \
+            --build-arg VITE_API_BASE_URL= \
+            --tag nova-web:selfhost-test \
+            ./frontend
+
+      - name: Start self-hosted stack and verify same-origin API
+        run: |
+          if ! docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml up -d --no-build --wait --wait-timeout 240; then
+            docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml logs --no-color api || true
+            docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml ps -a || true
+            exit 1
+          fi
+          curl --fail --silent --show-error http://127.0.0.1:8080/health
+          BACKUP_FILE="$(find deploy/self-hosted/backups -maxdepth 1 -type f -name 'nova-*.sql.gz.age' | head -n 1)"
+          test -n "$BACKUP_FILE"
+          docker run --rm --user 10001:10001 -v "$PWD/deploy/self-hosted/backups:/backups:ro" --entrypoint python nova-infrastructure-connector:selfhost-test -c "import os; from pathlib import Path; p=list(Path('/backups').glob('nova-*.sql.gz.age')); assert p and p[0].stat().st_size > 0 and not os.access(p[0], os.R_OK)"
+          BACKUP_CONTAINER="$(docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml ps -q backup)"
+          docker cp deploy/self-hosted/backups/age-test-identity.txt "$BACKUP_CONTAINER:/tmp/age-test-identity.txt"
+          BACKUP_NAME="$(basename "$BACKUP_FILE")"
+          docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml exec -T -e BACKUP_NAME="$BACKUP_NAME" backup sh -c 'age -d -i /tmp/age-test-identity.txt "/backups/$BACKUP_NAME" | gzip -t'
+          docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml exec -T db createdb -U nova nova_restore_check
+          docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml exec -T -e BACKUP_NAME="$BACKUP_NAME" backup sh -c 'age -d -i /tmp/age-test-identity.txt "/backups/$BACKUP_NAME" | gzip -dc | psql -h db -U "$PGUSER" -d nova_restore_check -v ON_ERROR_STOP=1'
+          docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml exec -T db psql -U nova -d nova_restore_check -v ON_ERROR_STOP=1 -c "SELECT version_num FROM alembic_version"
+        env:
+          COMPOSE_HTTP_TIMEOUT: "180"
+
+      - name: Stop test stack
+        if: always()
+        run: docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml down -v

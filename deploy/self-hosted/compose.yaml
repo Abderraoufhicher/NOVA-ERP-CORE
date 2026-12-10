@@ -1,0 +1,210 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nova}
+      POSTGRES_USER: ${POSTGRES_USER:-nova}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/self-hosted/.env}
+    volumes:
+      - nova_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+  developer-runner-queue-init:
+    image: nova-developer-runner-queue-init:selfhost-test
+    build:
+      context: ../developer-runner-queue-init
+      dockerfile: Dockerfile
+    volumes:
+      - nova_developer_jobs:/jobs
+    restart: "no"
+
+  api:
+    image: nova-api:selfhost-test
+    networks:
+      - default
+      - connector_net
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/self-hosted/.env}
+      SECRET_KEY: ${SECRET_KEY:?Set a unique SECRET_KEY in deploy/self-hosted/.env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      RATE_LIMIT_REDIS_URL: ${RATE_LIMIT_REDIS_URL:-}
+      NOVA_AGENT_BRIDGE_URL: ${NOVA_AGENT_BRIDGE_URL:-}
+      NOVA_AGENT_BRIDGE_TOKEN: ${NOVA_AGENT_BRIDGE_TOKEN:-}
+      NOVA_PLATFORM_OWNER_EMAIL: ${NOVA_PLATFORM_OWNER_EMAIL:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-NOVA Platform}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-15}
+      MS_GRAPH_TENANT_ID: ${MS_GRAPH_TENANT_ID:-}
+      MS_GRAPH_CLIENT_ID: ${MS_GRAPH_CLIENT_ID:-}
+      MS_GRAPH_CLIENT_SECRET: ${MS_GRAPH_CLIENT_SECRET:-}
+      MS_GRAPH_SENDER_EMAIL: ${MS_GRAPH_SENDER_EMAIL:-}
+      WHATSAPP_CLOUD_API_TOKEN: ${WHATSAPP_CLOUD_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v23.0}
+      WHATSAPP_RFQ_TEMPLATE_NAME: ${WHATSAPP_RFQ_TEMPLATE_NAME:-}
+      WHATSAPP_RFQ_TEMPLATE_LANGUAGE: ${WHATSAPP_RFQ_TEMPLATE_LANGUAGE:-en}
+      PROCUREMENT_AGENT_GATEWAY_URL: ${PROCUREMENT_AGENT_GATEWAY_URL:-}
+      PROCUREMENT_AGENT_GATEWAY_TOKEN: ${PROCUREMENT_AGENT_GATEWAY_TOKEN:-}
+      NOVA_DEVELOPER_RUNNER_QUEUE: /developer-jobs
+    volumes:
+      - nova_developer_jobs:/developer-jobs
+    depends_on:
+      db:
+        condition: service_healthy
+      developer-runner-queue-init:
+        condition: service_completed_successfully
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+      start_period: 45s
+    security_opt:
+      - no-new-privileges:true
+
+  developer-runner:
+    image: nova-developer-runner:selfhost-test
+    build:
+      context: ../developer-runner
+      dockerfile: Dockerfile
+    profiles: ["developer-runner"]
+    restart: unless-stopped
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    volumes:
+      - nova_developer_jobs:/developer-jobs
+    depends_on:
+      developer-runner-queue-init:
+        condition: service_completed_successfully
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+    pids_limit: 32
+    mem_limit: 256m
+    cpus: 0.50
+    ulimits:
+      nofile:
+        soft: 64
+        hard: 64
+      fsize:
+        soft: 2097152
+        hard: 2097152
+      core:
+        soft: 0
+        hard: 0
+    security_opt:
+      - no-new-privileges:true
+
+  backup:
+    image: nova-db-backup:selfhost-test
+    build:
+      context: ./backup
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-nova}
+      PGUSER: ${POSTGRES_USER:-nova}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/self-hosted/.env}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?Set the public age recipient key in deploy/self-hosted/.env}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -maxdepth 1 -type f -name 'nova-*.sql.gz.age' -mmin -2880 | grep -q ."]
+      interval: 15m
+      timeout: 5s
+      retries: 3
+      start_period: 2m
+    security_opt:
+      - no-new-privileges:true
+
+  connector:
+    networks:
+      - connector_net
+    build:
+      context: ./connector
+      dockerfile: Dockerfile
+    image: nova-infrastructure-connector:selfhost-test
+    profiles: ["infra-connector"]
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    environment:
+      NOVA_INFRA_CONTROL_PLANE_URL: ${NOVA_INFRA_CONTROL_PLANE_URL:-}
+      NOVA_INFRA_CONNECTOR_TOKEN: ${NOVA_INFRA_CONNECTOR_TOKEN:-}
+      NOVA_INFRA_LOCAL_API_HEALTH_URL: http://api:8000/health
+      NOVA_INFRA_BACKUP_DIRECTORY: /backups
+      NOVA_INFRA_HEARTBEAT_INTERVAL_SECONDS: ${NOVA_INFRA_HEARTBEAT_INTERVAL_SECONDS:-1200}
+    volumes:
+      - ./backups:/backups:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      backup:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    image: nova-web:selfhost-test
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_SELF_HOSTED: "true"
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  nova_postgres_data:
+  nova_developer_jobs:
+
+networks:
+  connector_net:
+    driver: bridge

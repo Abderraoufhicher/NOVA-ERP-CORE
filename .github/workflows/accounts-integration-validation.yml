@@ -1,0 +1,42 @@
+name: NOVA accounts integration validation
+
+on:
+  pull_request:
+    branches:
+      - nova-repair
+  push:
+    branches:
+      - feature/company-accounting-integration
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "sqlite:////tmp/nova-ci.db"
+      SECRET_KEY: "NOVA_CI_SECRET_KEY_2026_ONLY_NOT_FOR_PRODUCTION_84721"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+      - name: Compile backend modules
+        run: python -m compileall -q app migrations
+      - name: Validate migration graph
+        run: alembic heads
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install frontend dependencies
+        run: npm install
+      - name: Build frontend
+        run: npm run build

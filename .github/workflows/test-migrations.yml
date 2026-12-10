@@ -1,0 +1,216 @@
+
+name: NOVA Migration Safety Test
+
+on:
+  push:
+    branches:
+      - nova-repair
+    paths:
+      - ".github/workflows/test-migrations.yml"
+      - "migrations/**"
+      - "app/**"
+  pull_request:
+    branches:
+      - nova-repair
+    paths:
+      - ".github/workflows/test-migrations.yml"
+      - "migrations/**"
+      - "app/**"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration-test:
+    name: Test migration and rollback safely
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      DATABASE_URL: sqlite:///./nova-migration-test.db
+      SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
+      PYTHONPATH: ${{ github.workspace }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+
+      - name: Prepare existing legacy tables
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, inspect
+          from app.db import Base
+          from app import models
+          from app.procurement import models as procurement_models
+          from app.procurement import award_models
+          from app.procurement import purchase_orders
+
+          engine = create_engine("sqlite:///./nova-migration-test.db")
+
+          legacy_names = {
+              "users",
+              "stores",
+              "products",
+              "orders",
+              "order_items",
+          }
+
+          tables = [
+              Base.metadata.tables[name]
+              for name in sorted(legacy_names)
+          ]
+
+          Base.metadata.create_all(engine, tables=tables)
+
+          existing = set(inspect(engine).get_table_names())
+
+          if not legacy_names.issubset(existing):
+              raise SystemExit("Legacy tables were not created correctly.")
+
+          print("Temporary legacy schema prepared.")
+          print("Legacy tables:", sorted(legacy_names))
+
+          engine.dispose()
+          PY
+
+      - name: Apply migration to temporary database
+        run: alembic upgrade head
+
+      - name: Verify all tables after upgrade
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, inspect
+
+          engine = create_engine("sqlite:///./nova-migration-test.db")
+          inspector = inspect(engine)
+          existing = set(inspector.get_table_names())
+
+          legacy = {
+              "users",
+              "stores",
+              "products",
+              "orders",
+              "order_items",
+          }
+
+          procurement = {
+              "companies",
+              "company_memberships",
+              "procurement_suppliers",
+              "supplier_contacts",
+              "purchase_requests",
+              "purchase_request_items",
+              "procurement_rfqs",
+              "procurement_rfq_items",
+              "procurement_rfq_suppliers",
+              "procurement_quotations",
+              "procurement_quotation_items",
+              "procurement_award_decisions",
+              "procurement_award_audits",
+              "procurement_purchase_orders",
+              "procurement_purchase_order_audits",
+              "procurement_purchase_order_items",
+              "procurement_manual_purchase_orders",
+              "procurement_manual_purchase_order_items",
+              "procurement_manual_purchase_order_audits",
+              "company_developer_workspaces",
+              "material_catalog_items",
+              "material_catalog_categories",
+              "material_catalog_units",
+              "company_payment_terms",
+              "user_ui_preferences",
+          }
+
+          missing = (legacy | procurement) - existing
+
+          if missing:
+              raise SystemExit(
+                  "Missing tables after upgrade: "
+                  + ", ".join(sorted(missing))
+              )
+
+          print("Upgrade verification passed.")
+          print("Legacy tables preserved:", len(legacy))
+          print("Procurement and shared settings tables created:", len(procurement))
+          manual_columns = {column["name"] for column in inspector.get_columns("procurement_manual_purchase_order_items")}
+          if not {"catalog_item_id", "item_no"}.issubset(manual_columns):
+              raise SystemExit("Manual purchase order catalog reference columns are missing.")
+
+          engine.dispose()
+          PY
+
+      - name: Test rollback on temporary database
+        run: alembic downgrade base
+
+      - name: Verify legacy tables survive rollback
+        run: |
+          python - <<'PY'
+          from sqlalchemy import create_engine, inspect
+
+          engine = create_engine("sqlite:///./nova-migration-test.db")
+          existing = set(inspect(engine).get_table_names())
+
+          legacy = {
+              "users",
+              "stores",
+              "products",
+              "orders",
+              "order_items",
+          }
+
+          procurement = {
+              "companies",
+              "company_memberships",
+              "procurement_suppliers",
+              "supplier_contacts",
+              "purchase_requests",
+              "purchase_request_items",
+              "procurement_rfqs",
+              "procurement_rfq_items",
+              "procurement_rfq_suppliers",
+              "procurement_quotations",
+              "procurement_quotation_items",
+              "procurement_award_decisions",
+              "procurement_award_audits",
+              "procurement_purchase_orders",
+              "procurement_purchase_order_audits",
+              "procurement_purchase_order_items",
+              "company_developer_workspaces",
+          }
+
+          missing_legacy = legacy - existing
+          remaining_procurement = procurement & existing
+
+          if missing_legacy:
+              raise SystemExit(
+                  "Rollback damaged legacy tables: "
+                  + ", ".join(sorted(missing_legacy))
+              )
+
+          if remaining_procurement:
+              raise SystemExit(
+                  "Rollback left procurement tables: "
+                  + ", ".join(sorted(remaining_procurement))
+              )
+
+          print("Rollback verification passed.")
+          print("All five legacy tables survived.")
+          print("All procurement and shared settings tables were removed.")
+
+          engine.dispose()
+          PY

@@ -1,0 +1,266 @@
+import { NOVA_COMMON_TRANSLATIONS, NOVA_MODULE_TITLES } from "./i18n/common.js";
+import { useEffect, useMemo, useState } from "react";
+import { BarChart3, Download, Printer, LoaderCircle } from "lucide-react";
+import { getSuppliers } from "./services/api";
+import { getPurchaseOrders } from "./services/awards";
+import { getManualPurchaseOrders } from "./services/manualPurchaseOrders";
+import { loadSharedMaterialCatalog } from "./services/materialCatalog";
+
+const copy = {
+  ar: {
+    title: "تقارير المشتريات", subtitle: "تحليل حجم المشتريات الفعلية حسب فئة المادة والبند",
+    from: "من تاريخ", to: "إلى تاريخ", supplier: "المورد", allSuppliers: "كل الموردين",
+    orders: "عدد أوامر الشراء", quantity: "الكمية الإجمالية", value: "القيمة الإجمالية",
+    category: "الصنف / فئة المادة", total: "الإجمالي", loading: "جارٍ تحميل أوامر الشراء الفعلية...",
+    empty: "لا توجد أوامر شراء فعلية ضمن عوامل التصفية المحددة.",
+    noData: "لا توجد بيانات كافية لعرض الرسم البياني.", error: "تعذر تحميل تقرير المشتريات.",
+    barTitle: "حجم المشتريات حسب الصنف (بالكمية)", pieTitle: "توزيع الكميات حسب الصنف",
+    export: "تصدير CSV", print: "طباعة التقرير", currencyNote: "تُعرض القيم منفصلة حسب العملة ولا يتم جمع عملات مختلفة.",
+    uncategorized: "غير مصنف",
+  },
+  en: {
+    title: "Procurement Reports", subtitle: "Actual purchase volume by material category and item",
+    from: "From date", to: "To date", supplier: "Supplier", allSuppliers: "All suppliers",
+    orders: "Purchase orders", quantity: "Total quantity", value: "Total value",
+    category: "Category / Material", total: "Total", loading: "Loading actual purchase orders...",
+    empty: "No actual purchase orders match the selected filters.",
+    noData: "Not enough data to display this chart.", error: "Could not load procurement report.",
+    barTitle: "Purchase volume by category (quantity)", pieTitle: "Quantity distribution by category",
+    export: "Export CSV", print: "Print report", currencyNote: "Values remain separated by currency; different currencies are never added together.",
+    uncategorized: "Uncategorized",
+  },
+  fr: {
+    title: "Rapports des achats", subtitle: "Volume réel des achats par catégorie et article",
+    from: "Date de début", to: "Date de fin", supplier: "Fournisseur", allSuppliers: "Tous les fournisseurs",
+    orders: "Bons de commande", quantity: "Quantité totale", value: "Valeur totale",
+    category: "Catégorie / Article", total: "Total", loading: "Chargement des bons réels...",
+    empty: "Aucun bon réel ne correspond aux filtres.", noData: "Données insuffisantes pour ce graphique.",
+    error: "Impossible de charger le rapport.", barTitle: "Volume par catégorie (quantité)",
+    pieTitle: "Répartition des quantités", export: "Exporter CSV", print: "Imprimer",
+    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé",
+  },
+};
+
+const PALETTE = ["#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#EC4899", "#14B8A6", "#F97316", "#64748B"];
+const asList = (value) => Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : Array.isArray(value?.data) ? value.data : Array.isArray(value?.results) ? value.results : [];
+const getOrderDate = (order) => order.issued_at || order.created_at || order.order_date || order.date || order.createdAt || "";
+const getLines = (order) => order.items || order.lines || order.line_items || order.order_items || [];
+const getStatus = (order) => String(order.status || order.purchase_order_status || order.state || "").toLowerCase();
+
+async function loadAll(fetchPage, companyId) {
+  const all = [];
+  for (let page = 0; page < 100; page += 1) {
+    const rows = asList(await fetchPage(companyId, 200, page * 200));
+    all.push(...rows);
+    if (rows.length < 200) break;
+  }
+  return all;
+}
+
+function moneyByCurrency(amounts) {
+  return Object.entries(amounts).sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, amount]) => amount.toLocaleString(undefined, { maximumFractionDigits: 2 }) + " " + currency).join(" · ");
+}
+
+function escapeCsv(value) {
+  const text = String(value ?? "");
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
+export default function ProcurementReports({ company, language = "ar" }) {
+  const t = { ...copy.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(copy[language] || {}) };
+  const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
+  const [orders, setOrders] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [catalogItems, setCatalogItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [supplierId, setSupplierId] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      if (!company?.id) { setOrders([]); setSuppliers([]); setLoading(false); return; }
+      setLoading(true);
+      setError("");
+      try {
+        const results = await Promise.all([
+          loadAll(getPurchaseOrders, company.id),
+          loadAll(getManualPurchaseOrders, company.id),
+          getSuppliers(company.id, true),
+          loadSharedMaterialCatalog(company.id),
+        ]);
+        if (!active) return;
+        setOrders([
+          ...results[0].map(order => ({ ...order, report_source: "rfq" })),
+          ...results[1].map(order => ({ ...order, report_source: "manual" })),
+        ]);
+        setSuppliers(asList(results[2]));
+        setCatalogItems(Array.isArray(results[3]?.items) ? results[3].items : []);
+      } catch (err) {
+        if (active) setError(err?.message || t.error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    const refresh = () => load();
+    window.addEventListener("nova:items-updated", refresh);
+    return () => { active = false; window.removeEventListener("nova:items-updated", refresh); };
+  }, [company?.id, t.error]);
+
+  const catalogById = useMemo(() => new Map(catalogItems.map(item => [String(item.id), item])), [catalogItems]);
+  const catalogByNo = useMemo(() => new Map(catalogItems.map(item => [String(item.item_no || "").toLowerCase(), item])), [catalogItems]);
+
+  const filteredOrders = useMemo(() => orders.filter(order => {
+    const status = getStatus(order);
+    if (status.includes("cancel") || status.includes("void") || status.includes("draft") || status.includes("deleted")) return false;
+    const date = getOrderDate(order).slice(0, 10);
+    if (fromDate && (!date || date < fromDate)) return false;
+    if (toDate && (!date || date > toDate)) return false;
+    if (supplierId && String(order.supplier_id || order.vendor_id || "") !== String(supplierId)) return false;
+    return true;
+  }), [orders, fromDate, toDate, supplierId]);
+
+  const report = useMemo(() => {
+    const groups = new Map();
+    const orderKeys = new Set();
+    let totalQuantity = 0;
+    const totalAmounts = {};
+    filteredOrders.forEach((order, orderIndex) => {
+      const orderKey = String(order.report_source || "po") + ":" + String(order.id || order.po_number || orderIndex);
+      orderKeys.add(orderKey);
+      getLines(order).forEach((line) => {
+        const catalogItem = catalogById.get(String(line.catalog_item_id || line.item_id || "")) ||
+          catalogByNo.get(String(line.item_no || "").toLowerCase());
+        const category = String(catalogItem?.material_category || catalogItem?.category || line.material_category || line.category || line.item_category || line.category_name || t.uncategorized).trim() || t.uncategorized;
+        const quantity = Number(line.quantity ?? line.qty ?? 0) || 0;
+        const unitPrice = Number(line.unit_price ?? line.unitPrice ?? line.price ?? 0) || 0;
+        const rawLineValue = line.line_total ?? line.total_price ?? line.amount;
+        const lineValue = rawLineValue === undefined || rawLineValue === null || rawLineValue === "" ? quantity * unitPrice : (Number(rawLineValue) || 0);
+        const currency = String(line.currency || order.currency || company?.currency || "AED").toUpperCase();
+        if (!groups.has(category)) groups.set(category, { category, orders: new Set(), quantity: 0, amounts: {} });
+        const group = groups.get(category);
+        group.orders.add(orderKey);
+        group.quantity += quantity;
+        group.amounts[currency] = (group.amounts[currency] || 0) + lineValue;
+        totalQuantity += quantity;
+        totalAmounts[currency] = (totalAmounts[currency] || 0) + lineValue;
+      });
+    });
+    return {
+      rows: [...groups.values()].map(group => ({ ...group, orderCount: group.orders.size }))
+        .sort((a, b) => b.quantity - a.quantity),
+      orderCount: orderKeys.size, totalQuantity, totalAmounts,
+    };
+  }, [filteredOrders, catalogById, catalogByNo, company?.currency, t.uncategorized]);
+
+  const maxQuantity = Math.max(1, ...report.rows.map(row => row.quantity));
+  const totalChartQuantity = report.rows.reduce((sum, row) => sum + row.quantity, 0);
+  let angle = 0;
+  const donutParts = report.rows.map((row, index) => {
+    const start = angle;
+    const share = totalChartQuantity > 0 ? row.quantity / totalChartQuantity * 100 : 0;
+    angle += share;
+    return PALETTE[index % PALETTE.length] + " " + start + "% " + angle + "%";
+  });
+  const donutStyle = donutParts.length ? { background: "conic-gradient(" + donutParts.join(",") + ")" } : {};
+
+  function exportCsv() {
+    const header = [t.category, t.orders, t.quantity, t.value];
+    const rows = report.rows.map(row => [row.category, row.orderCount, row.quantity, moneyByCurrency(row.amounts)]);
+    const csv = "\uFEFF" + [header, ...rows, [t.total, report.orderCount, report.totalQuantity, moneyByCurrency(report.totalAmounts)]]
+      .map(row => row.map(escapeCsv).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const link = document.createElement("a");
+    link.href = url; link.download = "nova-procurement-report.csv"; link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const styles = [
+    ".nova-proc-report{color:var(--text-primary,var(--text,inherit));margin:12px 0;font-size:13px;min-width:0}",
+    ".nova-proc-report *{box-sizing:border-box}",
+    ".nova-proc-report-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px}",
+    ".nova-proc-report h2{margin:0 0 5px;font-size:19px;font-weight:800}",
+    ".nova-proc-report p{margin:0;color:var(--muted,#888);font-size:12px}",
+    ".nova-proc-report-actions,.nova-proc-report-filters{display:flex;gap:8px;align-items:end;flex-wrap:wrap}",
+    ".nova-proc-report-btn{height:36px;padding:0 11px;border:1px solid var(--border-color,rgba(130,130,150,.25));border-radius:7px;background:var(--card-bg,transparent);color:inherit;display:inline-flex;align-items:center;gap:7px;font:inherit;cursor:pointer}",
+    ".nova-proc-report-filters{padding:12px;margin:14px 0;border:1px solid var(--border-color,rgba(130,130,150,.2));border-radius:9px;background:var(--card-bg,transparent)}",
+    ".nova-proc-report-field{display:flex;flex-direction:column;gap:5px;min-width:155px;flex:1}",
+    ".nova-proc-report-field label{font-size:11px;font-weight:700}",
+    ".nova-proc-report-field input,.nova-proc-report-field select{height:36px;padding:0 9px;border:1px solid var(--border-color,rgba(130,130,150,.25));border-radius:6px;background:var(--input-bg,transparent);color:inherit;font:inherit}",
+    ".nova-proc-report-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}",
+    ".nova-proc-report-card{padding:14px;border:1px solid var(--border-color,rgba(130,130,150,.18));border-radius:9px;background:var(--card-bg,transparent);min-width:0}",
+    ".nova-proc-report-card span{display:block;color:var(--muted,#888);font-size:11px;margin-bottom:7px}",
+    ".nova-proc-report-card strong{font-size:18px;font-weight:800;overflow-wrap:anywhere}",
+    ".nova-proc-report-charts{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(240px,.8fr);gap:12px;margin:14px 0}",
+    ".nova-proc-report-panel{padding:14px;border:1px solid var(--border-color,rgba(130,130,150,.18));border-radius:9px;background:var(--card-bg,transparent);min-width:0}",
+    ".nova-proc-report-panel h3{font-size:13px;margin:0 0 14px;font-weight:750}",
+    ".nova-proc-bars{display:flex;flex-direction:column;gap:11px}",
+    ".nova-proc-bar-row{display:grid;grid-template-columns:minmax(80px,1fr) minmax(70px,2fr) auto;gap:9px;align-items:center;font-size:11px}",
+    ".nova-proc-bar-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".nova-proc-bar-track{height:11px;border-radius:20px;background:var(--surface-2,rgba(130,130,150,.12));overflow:hidden}",
+    ".nova-proc-bar-fill{height:100%;border-radius:20px;background:var(--accent,#3B82F6);min-width:2px}",
+    ".nova-proc-donut-wrap{display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap}",
+    ".nova-proc-donut{width:148px;height:148px;border-radius:50%;position:relative;flex:0 0 auto}",
+    ".nova-proc-donut:after{content:'';position:absolute;inset:28px;border-radius:50%;background:var(--card-bg,#fff)}",
+    ".nova-proc-legend{display:flex;flex-direction:column;gap:7px;font-size:11px;max-width:100%}",
+    ".nova-proc-legend-item{display:flex;align-items:center;gap:7px}",
+    ".nova-proc-dot{width:9px;height:9px;border-radius:2px;flex:0 0 auto}",
+    ".nova-proc-table-wrap{overflow:auto;border:1px solid var(--border-color,rgba(130,130,150,.2));border-radius:8px;margin-top:12px}",
+    ".nova-proc-report table{width:100%;min-width:620px;border-collapse:collapse}",
+    ".nova-proc-report th,.nova-proc-report td{padding:11px 12px;border-bottom:1px solid var(--border-color,rgba(130,130,150,.14));text-align:start}",
+    ".nova-proc-report th{font-weight:750;background:var(--surface-2,rgba(130,130,150,.07));white-space:nowrap}",
+    ".nova-proc-report tfoot td{font-weight:800}",
+    ".nova-proc-report-empty,.nova-proc-report-loading{padding:26px;text-align:center;color:var(--muted,#888)}",
+    ".nova-proc-report-loading svg{animation:nova-proc-spin 1s linear infinite}",
+    ".nova-proc-report-error{padding:12px;border-radius:7px;color:#c44;background:rgba(210,60,60,.09);margin:10px 0}",
+    ".nova-proc-report-note{font-size:11px;color:var(--muted,#888);margin-top:10px}",
+    "@keyframes nova-proc-spin{to{transform:rotate(360deg)}}",
+    "@media(max-width:760px){.nova-proc-report-summary{grid-template-columns:1fr}.nova-proc-report-charts{grid-template-columns:1fr}.nova-proc-report-head{align-items:stretch}.nova-proc-report-actions .nova-proc-report-btn{flex:1;justify-content:center}}",
+    "@media print{.nova-proc-report-filters,.nova-proc-report-actions{display:none!important}.nova-proc-report-panel,.nova-proc-report-card{break-inside:avoid}}"
+  ].join("\n");
+
+  return (
+    <>
+      <style>{styles}</style>
+      <section className="nova-proc-report" dir={rtl ? "rtl" : "ltr"}>
+        <div className="nova-proc-report-head">
+          <div><h2>{(NOVA_MODULE_TITLES[language]?.procurementReports || t.title)}</h2><p>{t.subtitle}</p></div>
+          <div className="nova-proc-report-actions">
+            <button type="button" className="nova-proc-report-btn" onClick={exportCsv}><Download size={15}/>{t.export}</button>
+            <button type="button" className="nova-proc-report-btn" onClick={() => window.print()}><Printer size={15}/>{t.print}</button>
+          </div>
+        </div>
+        <div className="nova-proc-report-filters">
+          <div className="nova-proc-report-field"><label>{t.from}</label><input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} max={toDate || undefined}/></div>
+          <div className="nova-proc-report-field"><label>{t.to}</label><input type="date" value={toDate} onChange={e => setToDate(e.target.value)} min={fromDate || undefined}/></div>
+          <div className="nova-proc-report-field"><label>{t.supplier}</label><select value={supplierId} onChange={e => setSupplierId(e.target.value)}><option value="">{t.allSuppliers}</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name || s.supplier_code || s.id}</option>)}</select></div>
+        </div>
+        {error && <div className="nova-proc-report-error" role="alert">{error}</div>}
+        {loading ? <div className="nova-proc-report-loading"><LoaderCircle size={20}/> {t.loading}</div> : <>
+          <div className="nova-proc-report-summary">
+            <div className="nova-proc-report-card"><span>{t.orders}</span><strong>{report.orderCount.toLocaleString()}</strong></div>
+            <div className="nova-proc-report-card"><span>{t.quantity}</span><strong>{report.totalQuantity.toLocaleString(undefined,{maximumFractionDigits:3})}</strong></div>
+            <div className="nova-proc-report-card"><span>{t.value}</span><strong style={{fontSize:14}}>{moneyByCurrency(report.totalAmounts)}</strong></div>
+          </div>
+          <div className="nova-proc-report-charts">
+            <section className="nova-proc-report-panel"><h3><BarChart3 size={15} style={{verticalAlign:"middle",marginInlineEnd:6}}/>{t.barTitle}</h3>
+              {report.rows.length ? <div className="nova-proc-bars">{report.rows.map(row => <div className="nova-proc-bar-row" key={row.category}><span className="nova-proc-bar-label" title={row.category}>{row.category}</span><div className="nova-proc-bar-track"><div className="nova-proc-bar-fill" style={{width:(row.quantity/maxQuantity*100)+"%"}}/></div><strong>{row.quantity.toLocaleString(undefined,{maximumFractionDigits:3})}</strong></div>)}</div> : <div className="nova-proc-report-empty">{t.noData}</div>}
+            </section>
+            <section className="nova-proc-report-panel"><h3>{t.pieTitle}</h3>
+              {totalChartQuantity > 0 ? <div className="nova-proc-donut-wrap"><div className="nova-proc-donut" style={donutStyle}/><div className="nova-proc-legend">{report.rows.map((row,index)=><div className="nova-proc-legend-item" key={row.category}><span className="nova-proc-dot" style={{background:PALETTE[index%PALETTE.length]}}/><span>{row.category} · {(row.quantity/totalChartQuantity*100).toFixed(1)}%</span></div>)}</div></div> : <div className="nova-proc-report-empty">{t.noData}</div>}
+            </section>
+          </div>
+          <div className="nova-proc-table-wrap"><table><thead><tr><th>{t.category}</th><th>{t.orders}</th><th>{t.quantity}</th><th>{t.value}</th></tr></thead>
+            <tbody>{report.rows.length ? report.rows.map(row=><tr key={row.category}><td>{row.category}</td><td>{row.orderCount.toLocaleString()}</td><td>{row.quantity.toLocaleString(undefined,{maximumFractionDigits:3})}</td><td>{moneyByCurrency(row.amounts) || "—"}</td></tr>) : <tr><td colSpan="4" className="nova-proc-report-empty">{t.empty}</td></tr>}</tbody>
+            <tfoot><tr><td>{t.total}</td><td>{report.orderCount.toLocaleString()}</td><td>{report.totalQuantity.toLocaleString(undefined,{maximumFractionDigits:3})}</td><td>{moneyByCurrency(report.totalAmounts) || "—"}</td></tr></tfoot>
+          </table></div>
+          <p className="nova-proc-report-note">{t.currencyNote}</p>
+        </>}
+      </section>
+    </>
+  );
+}

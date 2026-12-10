@@ -1,0 +1,807 @@
+from datetime import date, timedelta
+import asyncio
+from io import BytesIO
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+from fastapi import HTTPException
+from starlette.datastructures import UploadFile
+from sqlalchemy import create_engine, select, func
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+import app.main  # noqa: F401
+from app.db import Base
+from app.models import User
+from app.procurement.models import Company
+from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
+from app.procurement.bank_models import BankAccount, BankStatement, BankStatementLine
+from app.procurement import banking, general_ledger, bank_fx_revaluation
+
+
+@pytest.fixture
+def bank_context(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    db = Session(engine, expire_on_commit=False)
+    user = User(phone="+971500000088", full_name="Bank Test", hashed_password="test-password", role="client")
+    company = Company(name="Bank Test Company", country="AE", currency="AED")
+    other = Company(name="Other Bank Company", country="AE", currency="AED")
+    db.add_all([user, company, other])
+    db.flush()
+    today = date.today()
+    period = FiscalPeriod(company_id=company.id, name="Bank Test Period",
+        start_date=today-timedelta(days=20), end_date=today+timedelta(days=20), status="open")
+    bank_gl = LedgerAccount(company_id=company.id,code="1011",name="Test Bank",account_type="asset",normal_balance="debit",system_key=None,is_active=True)
+    revenue = LedgerAccount(company_id=company.id,code="4010",name="Test Revenue",account_type="revenue",normal_balance="credit",system_key=None,is_active=True)
+    expense = LedgerAccount(company_id=company.id,code="6200",name="Bank Charges",account_type="expense",normal_balance="debit",system_key=None,is_active=True)
+    fx_gain = LedgerAccount(company_id=company.id,code="7000",name="Foreign Exchange Gain",account_type="revenue",normal_balance="credit",system_key="fx_gain",is_active=True)
+    db.add_all([period,bank_gl,revenue,expense,fx_gain]);db.flush()
+    entry=JournalEntry(company_id=company.id,period_id=period.id,entry_number="JE-BANK-1",
+        entry_date=today,description="Customer deposit",currency="AED",base_currency="AED",
+        exchange_rate=Decimal("1"),status="posted",reference_type="manual",reference_id=None,
+        idempotency_key=None,request_hash="a"*64,created_by=user.id,posted_by=user.id)
+    db.add(entry);db.flush()
+    db.add_all([
+        JournalLine(company_id=company.id,entry_id=entry.id,account_id=bank_gl.id,description="Deposit",debit=100,credit=0,base_debit=100,base_credit=0),
+        JournalLine(company_id=company.id,entry_id=entry.id,account_id=revenue.id,description="Revenue",debit=0,credit=100,base_debit=0,base_credit=100),
+    ])
+    db.commit()
+    monkeypatch.setattr(banking,"require_company_access",lambda *args,**kwargs:SimpleNamespace(role="company_admin"))
+    monkeypatch.setattr(general_ledger,"require_company_access",lambda *args,**kwargs:SimpleNamespace(role="company_admin"))
+    yield {"db":db,"user":user,"company":company,"other":other,"period":period,"bank_gl":bank_gl,"revenue":revenue,"expense":expense,"fx_gain":fx_gain}
+    db.close();Base.metadata.drop_all(engine);engine.dispose()
+
+
+def test_deleting_draft_bank_fx_reversal_clears_audit_link(bank_context):
+    from app.procurement.bank_models import BankAccount, BankFXRevaluation
+
+    c = bank_context
+    bank = BankAccount(
+        company_id=c["company"].id, account_code="USD-001",
+        bank_name="Test Bank", display_name="USD Account",
+        currency="USD", ledger_account_id=c["bank_gl"].id, status="active",
+    )
+    c["db"].add(bank)
+    c["db"].flush()
+    original = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-FX-ORIGINAL", entry_date=date.today(),
+        description="Posted FX valuation", currency="USD", base_currency="AED",
+        exchange_rate=Decimal("3.67"), status="posted",
+        reference_type="bank_fx_revaluation", reference_id="fx-audit-delete",
+        idempotency_key="bank-fx-entry:fx-audit-delete",
+        request_hash="d" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(original)
+    c["db"].flush()
+    reversal = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-FX-REVERSAL", entry_date=date.today(),
+        description="Draft FX reversal", currency="USD", base_currency="AED",
+        exchange_rate=Decimal("3.67"), status="draft",
+        reference_type="reversal", reference_id=original.id,
+        idempotency_key=f"reversal:{original.id}",
+        request_hash="e" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(reversal)
+    c["db"].flush()
+    audit = BankFXRevaluation(
+        id="fx-audit-delete", company_id=c["company"].id,
+        bank_account_id=bank.id, valuation_date=date.today(),
+        bank_currency="USD", base_currency="AED",
+        foreign_balance=Decimal("100"), carrying_value_before=Decimal("367"),
+        closing_rate=Decimal("3.70"), target_carrying_value=Decimal("370"),
+        delta_base=Decimal("3"), rate_source="approved_manual",
+        rate_reference="Test rate source", rate_identity="f" * 64,
+        idempotency_key="bank-fx:test-delete", status="posted",
+        journal_entry_id=original.id, reversal_entry_id=reversal.id,
+        created_by=c["user"].id,
+    )
+    c["db"].add(audit)
+    c["db"].commit()
+
+    general_ledger.delete_draft_entry(
+        c["company"].id, reversal.id, c["user"], c["db"],
+    )
+
+    c["db"].refresh(audit)
+    assert audit.status == "posted"
+    assert audit.reversal_entry_id is None
+    assert c["db"].get(JournalEntry, reversal.id) is None
+
+
+def test_posted_bank_fx_reversal_updates_revaluation_audit_status(bank_context, monkeypatch):
+    from app.procurement.bank_models import BankAccount, BankFXRevaluation
+    from app.procurement.bank_fx_revaluation import RevaluationPrepare
+
+    c = bank_context
+    monkeypatch.setattr(
+        bank_fx_revaluation, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"),
+    )
+    usd_ledger = LedgerAccount(
+        company_id=c["company"].id, code="1013", name="USD Bank",
+        account_type="asset", normal_balance="debit", system_key=None, is_active=True,
+    )
+    fx_loss = LedgerAccount(
+        company_id=c["company"].id, code="7011", name="FX Loss",
+        account_type="expense", normal_balance="debit", system_key="fx_loss", is_active=True,
+    )
+    c["db"].add_all([usd_ledger, fx_loss])
+    c["db"].flush()
+    bank = BankAccount(
+        company_id=c["company"].id, account_code="USD-POST",
+        bank_name="Test Bank", display_name="USD Operating",
+        currency="USD", ledger_account_id=usd_ledger.id, status="active",
+    )
+    c["db"].add(bank)
+    c["db"].flush()
+    source = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-USD-POST", entry_date=date.today(),
+        description="USD bank opening balance", currency="USD",
+        base_currency="AED", exchange_rate=Decimal("3.67"),
+        status="posted", reference_type="manual", reference_id=None,
+        idempotency_key=None, request_hash="8" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(source)
+    c["db"].flush()
+    c["db"].add_all([
+        JournalLine(
+            company_id=c["company"].id, entry_id=source.id,
+            account_id=usd_ledger.id, description="USD bank debit",
+            debit=Decimal("100"), credit=Decimal("0"),
+            base_debit=Decimal("367"), base_credit=Decimal("0"),
+        ),
+        JournalLine(
+            company_id=c["company"].id, entry_id=source.id,
+            account_id=c["revenue"].id, description="Opening offset",
+            debit=Decimal("0"), credit=Decimal("100"),
+            base_debit=Decimal("0"), base_credit=Decimal("367"),
+        ),
+    ])
+    c["db"].commit()
+
+    prepared = bank_fx_revaluation.prepare_revaluation(
+        c["company"].id,
+        RevaluationPrepare(
+            bank_account_id=bank.id, valuation_date=date.today(),
+            closing_rate=Decimal("3.70"), rate_source="approved_manual",
+            rate_reference="Approved month-end rate",
+        ),
+        c["user"], c["db"],
+    )
+    posted = bank_fx_revaluation.post_revaluation(
+        c["company"].id, prepared["id"], c["user"], c["db"],
+    )
+    assert posted["status"] == "posted"
+
+    reversal = bank_fx_revaluation.prepare_revaluation_reversal(
+        c["company"].id, prepared["id"], c["period"].id,
+        date.today(), c["user"], c["db"],
+    )
+    reversal_result = general_ledger.post_entry(
+        c["company"].id, reversal["reversal_entry_id"], c["user"], c["db"],
+    )
+    audit = c["db"].scalar(select(BankFXRevaluation).where(
+        BankFXRevaluation.company_id == c["company"].id,
+        BankFXRevaluation.id == prepared["id"],
+    ))
+    assert reversal_result["status"] == "posted"
+    assert audit.status == "reversed"
+    assert audit.reversed_at is not None
+
+
+def test_bank_fx_revaluation_can_be_reprepared_after_void(bank_context, monkeypatch):
+    from app.procurement.bank_models import BankAccount
+    from app.procurement.bank_fx_revaluation import RevaluationPrepare, RevaluationVoid
+
+    c = bank_context
+    monkeypatch.setattr(
+        bank_fx_revaluation, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"),
+    )
+    usd_ledger = LedgerAccount(
+        company_id=c["company"].id, code="1012", name="USD Bank",
+        account_type="asset", normal_balance="debit", system_key=None, is_active=True,
+    )
+    fx_loss = LedgerAccount(
+        company_id=c["company"].id, code="7010", name="FX Loss",
+        account_type="expense", normal_balance="debit", system_key="fx_loss", is_active=True,
+    )
+    c["db"].add_all([usd_ledger, fx_loss])
+    c["db"].flush()
+    bank = BankAccount(
+        company_id=c["company"].id, account_code="USD-REVAL",
+        bank_name="Test Bank", display_name="USD Operating",
+        currency="USD", ledger_account_id=usd_ledger.id, status="active",
+    )
+    c["db"].add(bank)
+    c["db"].flush()
+    source = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-USD-OPEN", entry_date=date.today(),
+        description="USD bank opening balance", currency="USD",
+        base_currency="AED", exchange_rate=Decimal("3.67"),
+        status="posted", reference_type="manual", reference_id=None,
+        idempotency_key=None, request_hash="9" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(source)
+    c["db"].flush()
+    c["db"].add_all([
+        JournalLine(
+            company_id=c["company"].id, entry_id=source.id,
+            account_id=usd_ledger.id, description="USD bank debit",
+            debit=Decimal("100"), credit=Decimal("0"),
+            base_debit=Decimal("367"), base_credit=Decimal("0"),
+        ),
+        JournalLine(
+            company_id=c["company"].id, entry_id=source.id,
+            account_id=c["revenue"].id, description="Opening offset",
+            debit=Decimal("0"), credit=Decimal("100"),
+            base_debit=Decimal("0"), base_credit=Decimal("367"),
+        ),
+    ])
+    c["db"].commit()
+    payload = RevaluationPrepare(
+        bank_account_id=bank.id, valuation_date=date.today(),
+        closing_rate=Decimal("3.70"), rate_source="approved_manual",
+        rate_reference="Approved closing rate",
+    )
+
+    first = bank_fx_revaluation.prepare_revaluation(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    assert first["status"] == "prepared"
+    bank_fx_revaluation.void_prepared_revaluation(
+        c["company"].id, first["id"],
+        RevaluationVoid(reason="Incorrect reference rate"),
+        c["user"], c["db"],
+    )
+    second = bank_fx_revaluation.prepare_revaluation(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    third = bank_fx_revaluation.prepare_revaluation(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+
+    assert second["status"] == "prepared"
+    assert second["id"] != first["id"]
+    assert third["id"] == second["id"]
+
+
+def test_bank_fx_revaluation_draft_journal_cannot_be_deleted_directly(bank_context):
+    c = bank_context
+    journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=c["period"].id,
+        entry_number="JE-FX-DRAFT-DELETE",
+        entry_date=date.today(),
+        description="Prepared bank FX valuation",
+        currency="USD",
+        base_currency="AED",
+        exchange_rate=Decimal("3.67"),
+        status="draft",
+        reference_type="bank_fx_revaluation",
+        reference_id="fx-audit-record",
+        idempotency_key="bank-fx-entry:fx-audit-record",
+        request_hash="c" * 64,
+        created_by=c["user"].id,
+    )
+    c["db"].add(journal)
+    c["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.delete_draft_entry(
+            c["company"].id, journal.id, c["user"], c["db"],
+        )
+    assert error.value.status_code == 409
+    assert "controlled bank FX revaluation workflow" in error.value.detail
+
+
+def test_bank_fx_revaluation_rejects_target_over_numeric_precision():
+    with pytest.raises(HTTPException, match="supported ledger precision"):
+        bank_fx_revaluation._calculate_target(
+            Decimal("90000000000000"),
+            Decimal("0"),
+            Decimal("2"),
+        )
+
+
+def test_bank_fx_revaluation_calculates_target_at_high_decimal_precision():
+    rate, target, delta = bank_fx_revaluation._calculate_target(
+        Decimal("123456789.1234"),
+        Decimal("100.0000"),
+        Decimal("1.12345678"),
+    )
+    assert rate == Decimal("1.12345678")
+    assert target == Decimal("138698366.7777")
+    assert delta == Decimal("138698266.7777")
+
+
+def test_general_ledger_rejects_reserved_inventory_and_closing_reference_types(bank_context):
+    c=bank_context
+    for reference_type in ("inventory_cost","opening_balance","year_end_close","ar_credit_note"):
+        payload=general_ledger.JournalEntryCreate(
+            period_id=c["period"].id,entry_date=date.today(),
+            description="Reserved source journal",currency="AED",
+            exchange_rate=Decimal("1"),reference_type=reference_type,
+            reference_id="not-a-controlled-source",
+            lines=[
+                general_ledger.JournalLineInput(
+                    account_id=c["bank_gl"].id,description="Debit",debit=Decimal("10"),
+                ),
+                general_ledger.JournalLineInput(
+                    account_id=c["revenue"].id,description="Credit",credit=Decimal("10"),
+                ),
+            ],
+        )
+        with pytest.raises(HTTPException) as error:
+            general_ledger.create_entry(c["company"].id,payload,c["user"],c["db"])
+        assert error.value.status_code==422
+        assert "reserved for controlled source workflows" in error.value.detail
+
+
+def test_general_ledger_rejects_bank_fx_idempotency_namespace(bank_context):
+    c = bank_context
+    payload = general_ledger.JournalEntryCreate(
+        period_id=c["period"].id,
+        entry_date=date.today(),
+        description="Attempt to reuse bank FX key",
+        currency="AED",
+        exchange_rate=Decimal("1"),
+        reference_type="manual",
+        idempotency_key="bank-fx-entry:fx-123",
+        lines=[
+            general_ledger.JournalLineInput(
+                account_id=c["bank_gl"].id, description="Debit", debit=Decimal("10"),
+            ),
+            general_ledger.JournalLineInput(
+                account_id=c["revenue"].id, description="Credit", credit=Decimal("10"),
+            ),
+        ],
+    )
+    with pytest.raises(HTTPException) as error:
+        general_ledger.create_entry(c["company"].id, payload, c["user"], c["db"])
+    assert error.value.status_code == 422
+    assert "controlled inventory or bank FX workflow" in error.value.detail
+
+
+def test_general_ledger_rejects_inventory_cost_idempotency_namespace(bank_context):
+    c = bank_context
+    payload = general_ledger.JournalEntryCreate(
+        period_id=c["period"].id,
+        entry_date=date.today(),
+        description="Attempt to reuse controlled inventory key",
+        currency="AED",
+        exchange_rate=Decimal("1"),
+        reference_type="manual",
+        idempotency_key="inventory_cost:movement-123",
+        lines=[
+            general_ledger.JournalLineInput(
+                account_id=c["bank_gl"].id, description="Debit", debit=Decimal("10"),
+            ),
+            general_ledger.JournalLineInput(
+                account_id=c["revenue"].id, description="Credit", credit=Decimal("10"),
+            ),
+        ],
+    )
+    with pytest.raises(HTTPException) as error:
+        general_ledger.create_entry(c["company"].id, payload, c["user"], c["db"])
+    assert error.value.status_code == 422
+    assert "inventory_cost idempotency namespace" in error.value.detail
+
+
+def test_inventory_cost_journal_cannot_post_without_valuation_source(bank_context):
+    c = bank_context
+    journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=c["period"].id,
+        entry_number="JE-INVENTORY-MISSING-SOURCE",
+        entry_date=date.today(),
+        description="Orphan inventory valuation journal",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="draft",
+        reference_type="inventory_cost",
+        reference_id="missing-inventory-movement",
+        idempotency_key="inventory_cost:missing-inventory-movement",
+        request_hash="b" * 64,
+        created_by=c["user"].id,
+    )
+    c["db"].add(journal)
+    c["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(
+            c["company"].id, journal.id, c["user"], c["db"],
+        )
+
+    assert error.value.status_code == 409
+    assert "no matching immutable stock movement and valuation record" in error.value.detail
+
+
+def test_bank_statement_matches_posted_gl_and_reconciles(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-01",bank_name="Example Bank",display_name="Operating account",
+        account_last4="1234",currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-001",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Deposit",
+            external_reference="EXT-1",direction="inflow",amount=Decimal("100"))]),
+        c["user"],c["db"])
+    line=statement["lines"][0]
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    matched=banking.match_statement_line(c["company"].id,statement["id"],line["id"],
+        banking.MatchInput(journal_line_id=journal_line.id),c["user"],c["db"])
+    assert matched["status"]=="matched"
+    done=banking.reconcile_statement(c["company"].id,statement["id"],c["user"],c["db"])
+    assert done["status"]=="reconciled"
+    assert done["matched_count"]==1
+
+
+def test_bank_matching_rejects_amount_mismatch_and_cross_company(bank_context):
+    c=bank_context;today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-02",bank_name="Example Bank",display_name="Payroll account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    # A ledger account cannot be assigned to a second active bank account.
+    assert account["currency"]=="AED"
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-002",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("90"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Wrong amount",
+            direction="inflow",amount=Decimal("90"))]),c["user"],c["db"])
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    with pytest.raises(HTTPException) as exc:
+        banking.match_statement_line(c["company"].id,statement["id"],statement["lines"][0]["id"],
+            banking.MatchInput(journal_line_id=journal_line.id),c["user"],c["db"])
+    assert exc.value.status_code==422
+    with pytest.raises(HTTPException) as missing:
+        banking.get_statement(c["other"].id,statement["id"],c["user"],c["db"])
+    assert missing.value.status_code==404
+
+
+def test_bank_reconciliation_cannot_close_with_unmatched_transactions(bank_context):
+    c=bank_context;today=date.today()
+    account=BankAccount(company_id=c["company"].id,account_code="BANK-03",bank_name="Bank",
+        display_name="Test account",currency="AED",ledger_account_id=c["bank_gl"].id,status="active")
+    c["db"].add(account);c["db"].commit();c["db"].refresh(account)
+    statement=BankStatement(company_id=c["company"].id,bank_account_id=account.id,
+        statement_number="ST-003",period_start=today,period_end=today,opening_balance=0,
+        closing_balance=100,status="open")
+    c["db"].add(statement);c["db"].flush()
+    c["db"].add(BankStatementLine(company_id=c["company"].id,statement_id=statement.id,
+        transaction_date=today,description="Unmatched",direction="inflow",amount=100,status="unmatched"))
+    c["db"].commit()
+    with pytest.raises(HTTPException) as exc:
+        banking.reconcile_statement(c["company"].id,statement.id,c["user"],c["db"])
+    assert exc.value.status_code==409
+
+
+def test_bank_auto_match_only_matches_unique_exact_pairs(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-AUTO",bank_name="Example Bank",display_name="Auto match account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-AUTO",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Unique deposit",
+            external_reference="AUTO-1",direction="inflow",amount=Decimal("100"))]),
+        c["user"],c["db"])
+    result=banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
+    assert result["matched_count"]==1
+    assert result["unmatched_count"]==0
+    assert result["statement"]["lines"][0]["status"]=="matched"
+
+
+def test_bank_auto_match_leaves_ambiguous_statement_rows_unmatched(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-AMB",bank_name="Example Bank",display_name="Ambiguous account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-AMB",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("200"),
+        lines=[
+            banking.StatementLineInput(transaction_date=today,description="Duplicate deposit A",
+                external_reference="AMB-1",direction="inflow",amount=Decimal("100")),
+            banking.StatementLineInput(transaction_date=today,description="Duplicate deposit B",
+                external_reference="AMB-2",direction="inflow",amount=Decimal("100")),
+        ]),c["user"],c["db"])
+    result=banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
+    assert result["matched_count"]==0
+    assert result["unmatched_count"]==2
+    assert all(line["status"]=="unmatched" for line in result["statement"]["lines"])
+
+
+def test_foreign_currency_bank_account_reconciles_transaction_currency_not_base(bank_context):
+    c=bank_context;today=date.today()
+    usd_bank_gl=LedgerAccount(company_id=c["company"].id,code="1020",name="USD Bank",
+        account_type="asset",normal_balance="debit",system_key="bank",is_active=True)
+    db=c["db"]
+    revenue=db.scalar(select(LedgerAccount).where(LedgerAccount.company_id==c["company"].id,LedgerAccount.code=="4010"))
+    db.add(usd_bank_gl);db.flush()
+    entry=JournalEntry(company_id=c["company"].id,period_id=c["period"].id,
+        entry_number="JE-BANK-USD-1",entry_date=today,description="USD customer deposit",
+        currency="USD",base_currency="AED",exchange_rate=Decimal("3.67"),
+        status="posted",reference_type="manual",reference_id=None,
+        idempotency_key=None,request_hash="b"*64,created_by=c["user"].id,posted_by=c["user"].id)
+    db.add(entry);db.flush()
+    db.add_all([
+        JournalLine(company_id=c["company"].id,entry_id=entry.id,account_id=usd_bank_gl.id,
+            description="USD deposit",debit=Decimal("100"),credit=Decimal("0"),
+            base_debit=Decimal("367"),base_credit=Decimal("0")),
+        JournalLine(company_id=c["company"].id,entry_id=entry.id,account_id=revenue.id,
+            description="USD revenue",debit=Decimal("0"),credit=Decimal("100"),
+            base_debit=Decimal("0"),base_credit=Decimal("367")),
+    ])
+    db.commit()
+
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-USD",bank_name="International Bank",display_name="USD operating",
+        currency="USD",ledger_account_id=usd_bank_gl.id),c["user"],db)
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-USD-01",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="USD deposit",
+            direction="inflow",amount=Decimal("100"))]),c["user"],db)
+    candidates=banking.reconciliation_candidates(c["company"].id,statement["id"],c["user"],db)
+    assert candidates[0]["amount"]=="100.0000"
+    assert candidates[0]["currency"]=="USD"
+    result=banking.auto_match_statement(c["company"].id,statement["id"],c["user"],db)
+    assert result["matched_count"]==1
+    done=banking.reconcile_statement(c["company"].id,statement["id"],c["user"],db)
+    assert done["status"]=="reconciled"
+
+
+def test_foreign_currency_bank_account_rejects_mixed_currency_gl_history(bank_context):
+    c=bank_context
+    with pytest.raises(HTTPException) as error:
+        banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+            account_code="BANK-USD-BAD",bank_name="Bank",display_name="Wrong currency ledger",
+            currency="USD",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    assert error.value.status_code==409
+
+
+def test_bank_csv_import_parser_accepts_direction_and_amount_columns():
+    raw = """transaction_date,description,reference,direction,amount
+2026-12-01,Customer deposit,REF-1,credit,1250.50
+02/12/2026,Supplier payment,REF-2,debit,250.25
+2026-12-03,Incoming transfer,REF-3,CR,75.00
+2026-12-04,Outgoing transfer,REF-4,DR,10.00
+""".encode("utf-8")
+    lines = banking._parse_statement_csv(raw)
+    assert len(lines) == 4
+    assert lines[0].direction == "inflow"
+    assert lines[0].amount == Decimal("1250.50")
+    assert lines[1].direction == "outflow"
+    assert lines[1].transaction_date == date(2026, 12, 2)
+    assert lines[2].direction == "inflow"
+    assert lines[3].direction == "outflow"
+
+
+def test_bank_csv_import_parser_accepts_debit_credit_columns_and_rejects_ambiguous_rows():
+    raw = """date,description,debit,credit
+2026-12-01,Customer deposit,,100.00
+2026-12-02,Supplier payment,25.00,
+""".encode("utf-8")
+    lines = banking._parse_statement_csv(raw)
+    assert [line.direction for line in lines] == ["inflow", "outflow"]
+    assert [line.amount for line in lines] == [Decimal("100.00"), Decimal("25.00")]
+
+    invalid = """date,description,debit,credit
+2026-12-01,Ambiguous,10.00,10.00
+""".encode("utf-8")
+    with pytest.raises(HTTPException) as error:
+        banking._parse_statement_csv(invalid)
+    assert error.value.status_code == 422
+
+
+def test_ofx_statement_parser_reads_signed_transactions_and_references():
+    raw = b"""<OFX>
+<BANKTRANLIST>
+<STMTTRN>
+<TRNTYPE>CREDIT
+<DTPOSTED>20261201000000[-4:GMT]
+<TRNAMT>100.50
+<FITID>OFX-1
+<NAME>Customer deposit
+</STMTTRN>
+<STMTTRN>
+<TRNTYPE>DEBIT
+<DTPOSTED>20261202000000[-4:GMT]
+<TRNAMT>-25.25
+<FITID>OFX-2
+<MEMO>Supplier payment
+</STMTTRN>
+</BANKTRANLIST>
+</OFX>"""
+    lines = banking._parse_statement_ofx(raw)
+    assert [line.direction for line in lines] == ["inflow", "outflow"]
+    assert [line.amount for line in lines] == [Decimal("100.50"), Decimal("25.25")]
+    assert lines[0].external_reference == "OFX-1"
+    assert lines[1].description.startswith("Supplier payment")
+
+
+def test_mt940_statement_parser_reads_credit_and_debit_lines():
+    raw = b""":20:STATEMENT-1
+:25:ACCOUNT-123
+:60F:C261201AED0,00
+:61:261202C100,50NTRFNONREF//MT-1
+:86:Customer deposit
+:61:261203D25,25NTRFNONREF//MT-2
+:86:Supplier payment
+:62F:C261203AED75,25
+"""
+    lines = banking._parse_statement_mt940(raw)
+    assert [line.direction for line in lines] == ["inflow", "outflow"]
+    assert [line.amount for line in lines] == [Decimal("100.50"), Decimal("25.25")]
+    assert [line.external_reference for line in lines] == ["MT-1", "MT-2"]
+    assert lines[0].description == "Customer deposit"
+
+
+def test_posting_rejects_wrong_currency_on_linked_bank_ledger(bank_context, monkeypatch):
+    c=bank_context;today=date.today()
+    account=BankAccount(company_id=c["company"].id,account_code="BANK-CUR",
+        bank_name="Currency Bank",display_name="AED bank account",currency="AED",
+        ledger_account_id=c["bank_gl"].id,status="active")
+    c["db"].add(account)
+    entry=JournalEntry(company_id=c["company"].id,period_id=c["period"].id,
+        entry_number="JE-BANK-USD",entry_date=today,description="Wrong currency test",
+        currency="USD",base_currency="AED",exchange_rate=Decimal("3.67"),
+        status="draft",reference_type="manual",reference_id=None,
+        idempotency_key="bank-currency-mismatch",request_hash="d"*64,
+        created_by=c["user"].id)
+    c["db"].add(entry);c["db"].flush()
+    c["db"].add_all([
+        JournalLine(company_id=c["company"].id,entry_id=entry.id,account_id=c["bank_gl"].id,
+            description="Bank debit",debit=Decimal("100"),credit=Decimal("0"),
+            base_debit=Decimal("367"),base_credit=Decimal("0")),
+        JournalLine(company_id=c["company"].id,entry_id=entry.id,account_id=c["revenue"].id,
+            description="Revenue credit",debit=Decimal("0"),credit=Decimal("100"),
+            base_debit=Decimal("0"),base_credit=Decimal("367")),
+    ])
+    c["db"].commit()
+    monkeypatch.setattr(general_ledger,"require_company_access",
+        lambda *args,**kwargs:SimpleNamespace(role="company_admin"))
+    with pytest.raises(HTTPException) as exc:
+        general_ledger.post_entry(c["company"].id,entry.id,c["user"],c["db"])
+    assert exc.value.status_code==422
+    assert c["db"].get(JournalEntry,entry.id).status=="draft"
+
+
+def test_bank_csv_upload_creates_company_scoped_statement(bank_context):
+    c=bank_context;today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-UPLOAD",bank_name="Upload Bank",display_name="Uploaded statement",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    raw=f"date,description,reference,direction,amount\n{today.isoformat()},Customer deposit,CSV-1,CR,100.00\n".encode("utf-8")
+    upload=UploadFile(filename="statement.csv",file=BytesIO(raw))
+    result=asyncio.run(banking.import_statement_csv(
+        company_id=c["company"].id,bank_account_id=account["id"],
+        statement_number="CSV-UPLOAD-01",period_start=today,period_end=today,
+        opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        file=upload,user=c["user"],db=c["db"]))
+    assert result["status"]=="open"
+    assert result["unmatched_count"]==1
+    assert result["lines"][0]["external_reference"]=="CSV-1"
+    assert result["lines"][0]["direction"]=="inflow"
+
+
+
+def test_bank_fee_prepares_balanced_idempotent_draft_journal(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-FEE",bank_name="Example Bank",display_name="Operating account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-FEE",period_start=today,
+        period_end=today,opening_balance=Decimal("100"),closing_balance=Decimal("95"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Monthly bank fee",
+            external_reference="FEE-1",direction="outflow",amount=Decimal("5"))]),
+        c["user"],c["db"])
+    line=statement["lines"][0]
+    payload=banking.BankLineJournalInput(
+        period_id=c["period"].id,counter_account_id=c["expense"].id,
+        category="bank_fee",exchange_rate=Decimal("1"))
+    prepared=banking.prepare_statement_line_journal(
+        c["company"].id,statement["id"],line["id"],payload,c["user"],c["db"])
+    assert prepared["status"]=="draft"
+    entry=c["db"].get(JournalEntry,prepared["journal_entry_id"])
+    lines=c["db"].scalars(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.entry_id==entry.id)).all()
+    fee=next(x for x in lines if x.account_id==c["expense"].id)
+    bank=next(x for x in lines if x.account_id==c["bank_gl"].id)
+    assert fee.debit==Decimal("5.0000") and fee.credit==Decimal("0.0000")
+    assert bank.credit==Decimal("5.0000") and bank.debit==Decimal("0.0000")
+    assert entry.status=="draft"
+    repeated=banking.prepare_statement_line_journal(
+        c["company"].id,statement["id"],line["id"],payload,c["user"],c["db"])
+    assert repeated["journal_entry_id"]==entry.id
+    assert c["db"].scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id==c["company"].id,
+        JournalEntry.reference_type=="bank_statement_line",
+        JournalEntry.reference_id==line["id"]))==1
+
+
+def test_bank_fee_category_rejects_incoming_transaction(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-FEE-IN",bank_name="Example Bank",display_name="Operating account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-FEE-IN",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("5"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Incoming transfer",
+            direction="inflow",amount=Decimal("5"))]),c["user"],c["db"])
+    with pytest.raises(HTTPException) as error:
+        banking.prepare_statement_line_journal(
+            c["company"].id,statement["id"],statement["lines"][0]["id"],
+            banking.BankLineJournalInput(period_id=c["period"].id,
+                counter_account_id=c["expense"].id,category="bank_fee",
+                exchange_rate=Decimal("1")),c["user"],c["db"])
+    assert error.value.status_code==422
+
+
+
+def test_bank_statement_journal_rejects_unsupported_fx_gain_category():
+    # Realized FX belongs to the controlled AR/AP settlement workflows.
+    # The generic statement-line journal must not book the full foreign amount
+    # as an FX gain/loss; only bank_fee, bank_interest, and other are supported.
+    with pytest.raises(ValidationError):
+        banking.BankLineJournalInput(
+            period_id="period-id",
+            counter_account_id="fx-account-id",
+            category="fx_gain",
+            exchange_rate=Decimal("3.67"),
+        )
+
+
+def test_manual_match_concurrency_conflict_returns_409(bank_context, monkeypatch):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-RACE",bank_name="Example Bank",display_name="Race account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-RACE",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Deposit",
+            direction="inflow",amount=Decimal("100"))]),c["user"],c["db"])
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    def conflict():
+        raise banking.IntegrityError("unique match", {}, RuntimeError("concurrent match"))
+    monkeypatch.setattr(c["db"],"commit",conflict)
+    with pytest.raises(HTTPException) as exc:
+        banking.match_statement_line(c["company"].id,statement["id"],
+            statement["lines"][0]["id"],banking.MatchInput(journal_line_id=journal_line.id),
+            c["user"],c["db"])
+    assert exc.value.status_code==409
+
+
+def test_auto_match_concurrency_conflict_returns_409(bank_context, monkeypatch):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-RACE-AUTO",bank_name="Example Bank",display_name="Race auto account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-RACE-AUTO",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Deposit",
+            direction="inflow",amount=Decimal("100"))]),c["user"],c["db"])
+    def conflict():
+        raise banking.IntegrityError("unique match", {}, RuntimeError("concurrent match"))
+    monkeypatch.setattr(c["db"],"commit",conflict)
+    with pytest.raises(HTTPException) as exc:
+        banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
+    assert exc.value.status_code==409

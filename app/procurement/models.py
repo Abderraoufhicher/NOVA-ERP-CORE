@@ -1,0 +1,492 @@
+
+"""Core procurement database models for NOVA."""
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from uuid import uuid4
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+def generate_id() -> str:
+    return str(uuid4())
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Company(Base):
+    __tablename__ = "companies"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    legal_name: Mapped[str | None] = mapped_column(String(250))
+    country: Mapped[str] = mapped_column(
+        String(2), default="AE", nullable=False
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), default="AED", nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class CompanyMembership(Base):
+    __tablename__ = "company_memberships"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id",
+            "user_id",
+            name="uq_company_membership_user",
+        ),
+        UniqueConstraint("company_id", "id", name="uq_company_membership_company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(
+        String(40), default="procurement_user", nullable=False
+    )
+    can_approve_awards: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class EmailSenderProfile(Base):
+    """Company-scoped verified sender identities; provider credentials stay server-side."""
+    __tablename__ = "email_sender_profiles"
+    __table_args__ = (UniqueConstraint("company_id", "email", name="uq_email_sender_company_email"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    sender_name: Mapped[str] = mapped_column(String(120), nullable=False, default="NOVA Platform")
+    assignment_key: Mapped[str | None] = mapped_column(String(100))
+    verification_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    provider_sender_id: Mapped[int | None] = mapped_column()
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class EmailSenderAudit(Base):
+    """Immutable record of sender identity used for each RFQ email attempt."""
+    __tablename__ = "email_sender_audits"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    rfq_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfqs.id"), nullable=False, index=True)
+    sender_profile_id: Mapped[str | None] = mapped_column(ForeignKey("email_sender_profiles.id", ondelete="SET NULL"), nullable=True)
+    sender_email: Mapped[str] = mapped_column(String(254), nullable=False)
+    recipient_email: Mapped[str] = mapped_column(String(254), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ProcurementSupplier(Base):
+    __tablename__ = "procurement_suppliers"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id",
+            "supplier_code",
+            name="uq_supplier_company_code",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
+    )
+    supplier_code: Mapped[str | None] = mapped_column(String(60))
+    organization_number: Mapped[str | None] = mapped_column(String(100))
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    country: Mapped[str | None] = mapped_column(String(2))
+    email: Mapped[str | None] = mapped_column(String(254))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    whatsapp: Mapped[str | None] = mapped_column(String(40))
+    address: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class SupplierContact(Base):
+    __tablename__ = "supplier_contacts"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    supplier_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_suppliers.id"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    job_title: Mapped[str | None] = mapped_column(String(100))
+    email: Mapped[str | None] = mapped_column(String(254))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    whatsapp: Mapped[str | None] = mapped_column(String(40))
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class PurchaseRequest(Base):
+    __tablename__ = "purchase_requests"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id",
+            "request_number",
+            name="uq_purchase_request_company_number",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
+    )
+    request_number: Mapped[str] = mapped_column(
+        String(60), nullable=False, index=True
+    )
+    requested_by: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False
+    )
+    department: Mapped[str | None] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    priority: Mapped[str] = mapped_column(
+        String(20), default="normal", nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(30), default="draft", nullable=False
+    )
+    required_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejection_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PurchaseRequestItem(Base):
+    __tablename__ = "purchase_request_items"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    purchase_request_id: Mapped[str] = mapped_column(
+        ForeignKey("purchase_requests.id"), nullable=False, index=True
+    )
+    item_description: Mapped[str] = mapped_column(Text, nullable=False)
+    specification: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(String(120))
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False
+    )
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    estimated_unit_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4)
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), default="AED", nullable=False
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class ProcurementRFQ(Base):
+    __tablename__ = "procurement_rfqs"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id",
+            "rfq_number",
+            name="uq_procurement_rfq_company_number",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
+    )
+    purchase_request_id: Mapped[str] = mapped_column(
+        ForeignKey("purchase_requests.id"), nullable=False, index=True
+    )
+    rfq_number: Mapped[str] = mapped_column(
+        String(60), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(250), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    project_name: Mapped[str | None] = mapped_column(String(250))
+    cost_center: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(
+        String(30), default="draft", nullable=False
+    )
+    workflow_mode: Mapped[str] = mapped_column(String(20), default="manual", nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(3), default="AED", nullable=False
+    )
+    delivery_location: Mapped[str | None] = mapped_column(Text)
+    delivery_terms: Mapped[str | None] = mapped_column(Text)
+    payment_terms: Mapped[str | None] = mapped_column(Text)
+    closing_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    issued_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    created_by: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class ProcurementRFQItem(Base):
+    __tablename__ = "procurement_rfq_items"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
+    )
+    source_purchase_request_item_id: Mapped[str | None] = mapped_column(
+        ForeignKey("purchase_request_items.id"), nullable=True
+    )
+    item_description: Mapped[str] = mapped_column(Text, nullable=False)
+    specification: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(String(120))
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False
+    )
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(3), default="AED", nullable=False
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class ProcurementRFQSupplier(Base):
+    __tablename__ = "procurement_rfq_suppliers"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "rfq_id", "supplier_id", "communication_channel",
+            name="uq_procurement_rfq_supplier_channel",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
+    )
+    supplier_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_suppliers.id"), nullable=False, index=True
+    )
+    contact_id: Mapped[str | None] = mapped_column(
+        ForeignKey("supplier_contacts.id"), nullable=True
+    )
+    invitation_status: Mapped[str] = mapped_column(
+        String(30), default="pending", nullable=False
+    )
+    communication_channel: Mapped[str] = mapped_column(
+        String(30), default="email", nullable=False
+    )
+    invited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class ProcurementQuotation(Base):
+    __tablename__ = "procurement_quotations"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "rfq_supplier_id",
+            name="uq_procurement_quotation_rfq_supplier",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    rfq_supplier_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfq_suppliers.id"),
+        nullable=False,
+        index=True,
+    )
+    quotation_number: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(
+        String(30), default="submitted", nullable=False
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), default="AED", nullable=False
+    )
+    subtotal: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    discount_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4)
+    )
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    delivery_days: Mapped[int | None] = mapped_column()
+    payment_terms: Mapped[str | None] = mapped_column(Text)
+    delivery_terms: Mapped[str | None] = mapped_column(Text)
+    validity_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    supplier_notes: Mapped[str | None] = mapped_column(Text)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class ProcurementQuotationItem(Base):
+    __tablename__ = "procurement_quotation_items"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    quotation_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_quotations.id"), nullable=False, index=True
+    )
+    rfq_item_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfq_items.id"), nullable=False, index=True
+    )
+    quoted_description: Mapped[str | None] = mapped_column(Text)
+    quoted_specification: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False
+    )
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False
+    )
+    line_total: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), default="AED", nullable=False
+    )
+    lead_time_days: Mapped[int | None] = mapped_column()
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class SupplierCategory(Base):
+    __tablename__ = "supplier_categories"
+    __table_args__ = (UniqueConstraint("company_id", "name", name="uq_supplier_category_company_name"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SupplierCategoryLink(Base):
+    __tablename__ = "supplier_category_links"
+    __table_args__ = (UniqueConstraint("supplier_id", "category_id", name="uq_supplier_category_link"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    supplier_id: Mapped[str] = mapped_column(ForeignKey("procurement_suppliers.id"), nullable=False, index=True)
+    category_id: Mapped[str] = mapped_column(ForeignKey("supplier_categories.id"), nullable=False, index=True)
+
+
+class RFQAgentRun(Base):
+    __tablename__ = "rfq_agent_runs"
+    __table_args__ = (UniqueConstraint("rfq_id", "agent_key", name="uq_rfq_agent_run"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    rfq_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfqs.id"), nullable=False, index=True)
+    agent_key: Mapped[str] = mapped_column(String(60), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="not_configured", nullable=False)
+    result_summary: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class RFQCommunicationLog(Base):
+    __tablename__ = "rfq_communication_logs"
+    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_rfq_communication_idempotency"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    rfq_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfqs.id"), nullable=False, index=True)
+    rfq_supplier_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfq_suppliers.id"), nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    recipient: Mapped[str] = mapped_column(String(254), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="queued", nullable=False)
+    provider_message_id: Mapped[str | None] = mapped_column(String(200))
+    idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    error_summary: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentInstructionProfile(Base):
+    """Company-scoped operating instructions for the six NOVA procurement agents."""
+    __tablename__ = "agent_instruction_profiles"
+    __table_args__ = (UniqueConstraint("company_id", "agent_key", name="uq_agent_instruction_company_key"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    agent_key: Mapped[str] = mapped_column(String(60), nullable=False)
+    instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

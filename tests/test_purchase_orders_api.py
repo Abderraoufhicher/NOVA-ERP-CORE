@@ -1,0 +1,743 @@
+
+"""API tests for purchase orders generated from approved award decisions."""
+
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.db import Base, get_db
+from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def mock_supplier_rfq_delivery(monkeypatch):
+    monkeypatch.setattr(
+        "app.procurement.rfq_router.send_outlook_rfq",
+        lambda recipient, subject, body: "test-outlook-message",
+    )
+    monkeypatch.setattr(
+        "app.procurement.rfq_router.send_whatsapp_rfq",
+        lambda recipient, rfq_number, title, closing_date: "test-whatsapp-message",
+    )
+    monkeypatch.setattr(
+        "app.procurement.rfq_router.send_rfq_email",
+        lambda *args, **kwargs: "test-email-message",
+    )
+from app.models import User
+from app.procurement.models import CompanyMembership
+from app.procurement.purchase_orders import PurchaseOrderAudit
+from app.security import get_current_user
+
+
+@pytest.fixture
+def purchase_order_client():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+
+    TestingSession = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+    with TestingSession() as db:
+        user_one = User(
+            phone="+971531000001",
+            full_name="PO Admin",
+            hashed_password="test-hash",
+            role="client",
+        )
+        user_two = User(
+            phone="+971531000002",
+            full_name="PO Manager",
+            hashed_password="test-hash",
+            role="client",
+        )
+        user_three = User(
+            phone="+971531000003",
+            full_name="PO Viewer",
+            hashed_password="test-hash",
+            role="client",
+        )
+        user_four = User(
+            phone="+971531000004",
+            full_name="PO Non Member",
+            hashed_password="test-hash",
+            role="client",
+        )
+        db.add_all([user_one, user_two, user_three, user_four])
+        db.commit()
+        active_user = {"user": user_one}
+
+    active_user["session_factory"] = TestingSession
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def override_get_current_user():
+        return active_user["user"]
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = (
+        override_get_current_user
+    )
+
+    client = TestClient(app)
+
+    try:
+        yield (
+            client,
+            active_user,
+            user_one,
+            user_two,
+            user_three,
+            user_four,
+        )
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def add_membership(active_user, company_id, user_id, role):
+    SessionFactory = active_user["session_factory"]
+
+    with SessionFactory() as db:
+        membership = CompanyMembership(
+            company_id=company_id,
+            user_id=user_id,
+            role=role,
+            is_active=True,
+        )
+        db.add(membership)
+        db.commit()
+        db.refresh(membership)
+        return membership.id
+
+
+def prepare_closed_rfq_with_quotation(client):
+    company_response = client.post(
+        "/procurement/companies",
+        json={
+            "name": "Purchase Order Test Company",
+            "legal_name": "Purchase Order Test Company LLC",
+            "country": "AE",
+            "currency": "AED",
+        },
+    )
+    assert company_response.status_code == 201
+    company = company_response.json()
+    company_id = company["id"]
+
+    supplier_response = client.post(
+        f"/procurement/companies/{company_id}/suppliers",
+        json={
+            "supplier_code": "PO-SUP-001",
+            "name": "PO Steel Supplier",
+            "country": "AE",
+            "email": "po-supplier@example.com",
+            "phone": "+971531000005",
+        },
+    )
+    assert supplier_response.status_code == 201
+    supplier = supplier_response.json()
+
+    request_response = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json={
+            "department": "Procurement",
+            "description": "Steel materials for purchase order tests",
+            "priority": "normal",
+            "items": [
+                {
+                    "item_description": "Steel round bar",
+                    "specification": "ASTM A36",
+                    "category": "Structural Steel",
+                    "quantity": 10,
+                    "unit": "pcs",
+                    "estimated_unit_price": 25,
+                    "currency": "AED",
+                }
+            ],
+        },
+    )
+    assert request_response.status_code == 201
+    purchase_request = request_response.json()
+    approval_response = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{purchase_request['id']}/approve",
+        json={},
+    )
+    assert approval_response.status_code == 200
+
+    rfq_response = client.post(
+        f"/procurement/companies/{company_id}/rfqs",
+        json={
+            "purchase_request_id": purchase_request["id"],
+            "title": "Purchase Order Steel RFQ",
+            "description": "RFQ for purchase order tests",
+            "project_name": "NOVA Tower Project",
+            "cost_center": "CC-2026-001",
+            "currency": "AED",
+            "supplier_ids": [supplier["id"]],
+        },
+    )
+    assert rfq_response.status_code == 201
+    rfq = rfq_response.json()
+
+    assert len(rfq["items"]) == 1
+    assert len(rfq["suppliers"]) == 1
+
+    issue_rfq_response = client.post(
+        f"/procurement/companies/{company_id}"
+        f"/rfqs/{rfq['id']}/issue"
+    )
+    assert issue_rfq_response.status_code == 200
+
+    invitation = rfq["suppliers"][0]
+    rfq_item = rfq["items"][0]
+
+    quotation_response = client.post(
+        f"/procurement/companies/{company_id}"
+        f"/rfqs/{rfq['id']}"
+        f"/suppliers/{invitation['id']}/quotation",
+        json={
+            "quotation_number": "PO-QUOT-001",
+            "currency": "AED",
+            "tax_amount": 5,
+            "discount_amount": 2,
+            "delivery_days": 7,
+            "payment_terms": "30 days",
+            "delivery_terms": "Delivered to site",
+            "supplier_notes": "Offer for purchase order testing",
+            "items": [
+                {
+                    "rfq_item_id": rfq_item["id"],
+                    "quoted_description": "Steel round bar",
+                    "quoted_specification": "ASTM A36",
+                    "quantity": 10,
+                    "unit": "pcs",
+                    "unit_price": 25,
+                    "lead_time_days": 7,
+                    "notes": "Standard material",
+                }
+            ],
+        },
+    )
+    assert quotation_response.status_code == 201
+    quotation = quotation_response.json()
+
+    close_response = client.post(
+        f"/procurement/companies/{company_id}"
+        f"/rfqs/{rfq['id']}/close"
+    )
+    assert close_response.status_code == 200
+    assert close_response.json()["status"] == "closed"
+
+    award_response = client.post(
+        f"/procurement/companies/{company_id}"
+        f"/rfqs/{rfq['id']}/award-decisions",
+        json={
+            "quotation_id": quotation["id"],
+            "selection_reason": (
+                "Selected after reviewing price, delivery time, "
+                "payment terms and delivery conditions."
+            ),
+            "decision_notes": "Requires management approval.",
+            "comparison_snapshot": {
+                "comparison_method": "weighted_scoring",
+                "recommendation_is_non_binding": True,
+            },
+        },
+    )
+    assert award_response.status_code == 201
+    award = award_response.json()
+
+    return {
+        "company_id": company_id,
+        "supplier": supplier,
+        "purchase_request": purchase_request,
+        "rfq": rfq,
+        "quotation": quotation,
+        "award": award,
+    }
+
+
+def award_approval_url(data):
+    return (
+        f"/procurement/companies/{data['company_id']}"
+        f"/rfqs/{data['rfq']['id']}"
+        f"/award-decisions/{data['award']['id']}/approve"
+    )
+
+
+def purchase_order_create_url(data):
+    return (
+        f"/procurement/companies/{data['company_id']}"
+        f"/rfqs/{data['rfq']['id']}"
+        f"/awards/{data['award']['id']}/purchase-order"
+    )
+
+
+def purchase_orders_list_url(data):
+    return (
+        f"/procurement/companies/{data['company_id']}"
+        f"/purchase-orders"
+    )
+
+
+def approve_award(client, active_user, user_two, data):
+    add_membership(
+        active_user,
+        data["company_id"],
+        user_two.id,
+        "procurement_manager",
+    )
+    active_user["user"] = user_two
+
+    response = client.post(
+        award_approval_url(data),
+        json={"comment": "Approved after management review."},
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "approved"
+
+    return response.json()
+
+
+def test_purchase_order_cannot_be_created_before_award_approval(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    response = client.post(purchase_order_create_url(data))
+
+    assert response.status_code == 409
+    assert "approved" in response.json()["detail"].lower()
+
+
+def test_create_purchase_order_from_approved_award(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    response = client.post(purchase_order_create_url(data))
+
+    assert response.status_code == 201
+    result = response.json()
+
+    assert result["company_id"] == data["company_id"]
+    assert result["award_decision_id"] == data["award"]["id"]
+    assert result["rfq_id"] == data["rfq"]["id"]
+    assert result["quotation_id"] == data["quotation"]["id"]
+    assert result["supplier_id"] == data["supplier"]["id"]
+    assert result["status"] == "draft"
+    assert result["currency"] == "AED"
+
+    assert result["project_name"] == "NOVA Tower Project"
+    assert result["cost_center"] == "CC-2026-001"
+
+    assert result["supplier_name_snapshot"] == "PO Steel Supplier"
+    assert result["supplier_email_snapshot"] == (
+        "po-supplier@example.com"
+    )
+    assert result["quotation_number_snapshot"] == "PO-QUOT-001"
+
+    assert Decimal(str(result["subtotal"])) == Decimal("250")
+    assert Decimal(str(result["tax_amount"])) == Decimal("5")
+    assert Decimal(str(result["discount_amount"])) == Decimal("2")
+    assert Decimal(str(result["total_amount"])) == Decimal("253")
+
+    assert len(result["items"]) == 1
+    item = result["items"][0]
+
+    assert item["item_description"] == "Steel round bar"
+    assert item["specification"] == "ASTM A36"
+    assert item["category"] == "Structural Steel"
+    assert Decimal(str(item["quantity"])) == Decimal("10")
+    assert Decimal(str(item["unit_price"])) == Decimal("25")
+    assert Decimal(str(item["line_total"])) == Decimal("250")
+
+    assert result["award_snapshot"]["award_decision_id"] == (
+        data["award"]["id"]
+    )
+    assert result["award_snapshot"]["currency"] == "AED"
+
+
+def test_project_and_category_are_preserved_in_rfq(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    rfq = data["rfq"]
+
+    assert rfq["project_name"] == "NOVA Tower Project"
+    assert rfq["cost_center"] == "CC-2026-001"
+
+    assert len(rfq["items"]) == 1
+    assert rfq["items"][0]["category"] == "Structural Steel"
+
+
+def test_duplicate_purchase_order_for_same_award_is_rejected(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    first = client.post(purchase_order_create_url(data))
+    assert first.status_code == 201
+
+    second = client.post(purchase_order_create_url(data))
+
+    assert second.status_code == 409
+    assert "already exists" in second.json()["detail"].lower()
+
+
+def test_purchase_order_list_and_detail(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    listing = client.get(purchase_orders_list_url(data))
+
+    assert listing.status_code == 200
+    assert len(listing.json()) == 1
+    assert listing.json()[0]["id"] == order_id
+
+    draft_listing = client.get(
+        purchase_orders_list_url(data),
+        params={"status": "draft"},
+    )
+    assert draft_listing.status_code == 200
+    assert len(draft_listing.json()) == 1
+
+    issued_listing = client.get(
+        purchase_orders_list_url(data),
+        params={"status": "issued"},
+    )
+    assert issued_listing.status_code == 200
+    assert issued_listing.json() == []
+
+    detail = client.get(
+        f"{purchase_orders_list_url(data)}/{order_id}"
+    )
+
+    assert detail.status_code == 200
+    assert detail.json()["id"] == order_id
+
+
+def test_purchase_order_can_be_issued_by_procurement_manager(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    active_user["user"] = user_two
+
+    response = client.post(
+        f"{purchase_orders_list_url(data)}/{order_id}/issue",
+        json={
+            "comment": "Purchase order reviewed and released to supplier."
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+
+    assert result["id"] == order_id
+    assert result["status"] == "issued"
+    assert result["issued_by"] == user_two.id
+    assert result["issued_at"] is not None
+
+
+def test_purchase_order_cannot_be_issued_twice(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    active_user["user"] = user_two
+    issue_url = (
+        f"{purchase_orders_list_url(data)}/{order_id}/issue"
+    )
+
+    first = client.post(
+        issue_url,
+        json={"comment": "First issue to supplier."},
+    )
+    assert first.status_code == 200
+    assert first.json()["status"] == "issued"
+
+    second = client.post(
+        issue_url,
+        json={"comment": "Attempt to issue again."},
+    )
+
+    assert second.status_code == 409
+
+
+def test_viewer_cannot_issue_purchase_order(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    add_membership(
+        active_user,
+        data["company_id"],
+        user_three.id,
+        "viewer",
+    )
+    active_user["user"] = user_three
+
+    response = client.post(
+        f"{purchase_orders_list_url(data)}/{order_id}/issue",
+        json={"comment": "Viewer must not issue this order."},
+    )
+
+    assert response.status_code == 403
+
+
+def test_non_member_cannot_read_purchase_orders(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    active_user["user"] = user_four
+
+    response = client.get(purchase_orders_list_url(data))
+
+    assert response.status_code == 403
+
+
+def test_invalid_purchase_order_status_filter_is_rejected(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    response = client.get(
+        purchase_orders_list_url(data),
+        params={"status": "pending"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_purchase_order_creation_writes_audit_record(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        audits = db.scalars(
+            select(PurchaseOrderAudit).where(
+                PurchaseOrderAudit.purchase_order_id == order_id
+            )
+        ).all()
+
+        assert len(audits) == 1
+        assert audits[0].action == "created"
+        assert audits[0].actor_id == user_one.id
+        assert audits[0].before_state is None
+        assert audits[0].after_state["status"] == "draft"
+
+
+def test_purchase_order_issue_writes_audit_record(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    active_user["user"] = user_two
+    issued = client.post(
+        f"{purchase_orders_list_url(data)}/{order_id}/issue",
+        json={"comment": "Released after final approval."},
+    )
+    assert issued.status_code == 200
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        audits = db.scalars(
+            select(PurchaseOrderAudit)
+            .where(PurchaseOrderAudit.purchase_order_id == order_id)
+            .order_by(PurchaseOrderAudit.created_at)
+        ).all()
+
+        assert len(audits) == 2
+        assert [audit.action for audit in audits] == [
+            "created",
+            "issued",
+        ]
+        assert audits[1].actor_id == user_two.id
+        assert audits[1].before_state["status"] == "draft"
+        assert audits[1].after_state["status"] == "issued"
+
+
+
+def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = purchase_order_client
+    data = prepare_closed_rfq_with_quotation(client)
+
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order = created.json()
+
+    active_user["user"] = user_two
+    issued = client.post(
+        f"{purchase_orders_list_url(data)}/{order['id']}/issue",
+        json={"comment": "Approved for staged goods receipt."},
+    )
+    assert issued.status_code == 200
+
+    warehouse = client.post(
+        f"/procurement/companies/{data['company_id']}/inventory/warehouses",
+        json={"warehouse_code": "STAGED", "name": "Staged receipt warehouse"},
+    )
+    assert warehouse.status_code == 201
+    warehouse_id = warehouse.json()["id"]
+    po_line = order["items"][0]
+
+    first = client.post(
+        f"/procurement/companies/{data['company_id']}/inventory/receipts",
+        json={
+            "warehouse_id": warehouse_id,
+            "purchase_order_id": order["id"],
+            "purchase_order_type": "rfq",
+            "receipt_number": "GRN-RFQ-STAGED-001",
+            "lines": [{
+                "purchase_order_item_id": po_line["id"],
+                "quantity": "9.75",
+            }],
+        },
+    )
+    assert first.status_code == 201
+
+    over_receipt = client.post(
+        f"/procurement/companies/{data['company_id']}/inventory/receipts",
+        json={
+            "warehouse_id": warehouse_id,
+            "purchase_order_id": order["id"],
+            "purchase_order_type": "rfq",
+            "receipt_number": "GRN-RFQ-STAGED-OVER",
+            "lines": [{
+                "purchase_order_item_id": po_line["id"],
+                "quantity": "0.50",
+            }],
+        },
+    )
+    assert over_receipt.status_code == 409
+
+    final = client.post(
+        f"/procurement/companies/{data['company_id']}/inventory/receipts",
+        json={
+            "warehouse_id": warehouse_id,
+            "purchase_order_id": order["id"],
+            "purchase_order_type": "rfq",
+            "receipt_number": "GRN-RFQ-STAGED-002",
+            "lines": [{
+                "purchase_order_item_id": po_line["id"],
+                "quantity": "0.25",
+            }],
+        },
+    )
+    assert final.status_code == 201
+    assert Decimal(str(final.json()["lines"][0]["remaining_after_receipt"])) == Decimal("0")
+
+    detail = client.get(f"{purchase_orders_list_url(data)}/{order['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "received"

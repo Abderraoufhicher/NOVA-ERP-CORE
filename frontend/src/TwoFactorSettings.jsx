@@ -1,0 +1,84 @@
+import { useEffect, useState } from "react";
+import { ShieldCheck, LockKeyhole } from "lucide-react";
+import { getMfaStatus, beginOptionalMfaSetup, verifyOptionalMfaSetup, regenerateMfaBackupCodes } from "./services/api";
+
+const copy = {
+  ar: { title: "المصادقة الثنائية", password: "كلمة المرور الحالية", enabled: "مفعّلة", required: "مطلوبة حسب صلاحيات الحساب", off: "غير مفعّلة", enable: "تفعيل المصادقة الثنائية", intro: "استخدم Google Authenticator أو Microsoft Authenticator.", key: "مفتاح الإعداد", code: "رمز التحقق من التطبيق", verify: "تأكيد التفعيل", saving: "جارٍ الحفظ...", backup: "احفظ رموز الاسترداد؛ ستظهر مرة واحدة فقط.", regenerate: "إنشاء رموز استرداد جديدة", recoveryPassword: "كلمة المرور الحالية", recoveryCode: "رمز المصادقة الحالي", remaining: "رموز متبقية", error: "تعذر تحميل إعدادات الأمان." },
+  fr: { title: "Authentification à deux facteurs", password: "Mot de passe actuel", enabled: "Activée", required: "Obligatoire selon le rôle du compte", off: "Désactivée", enable: "Activer l’authentification à deux facteurs", intro: "Utilisez Google Authenticator ou Microsoft Authenticator.", key: "Clé de configuration", code: "Code de l’application", verify: "Confirmer l’activation", saving: "Enregistrement…", backup: "Conservez les codes de secours ; ils ne seront affichés qu’une seule fois.", regenerate: "Générer de nouveaux codes de secours", recoveryPassword: "Mot de passe actuel", recoveryCode: "Code actuel de l’application", remaining: "Codes restants", error: "Impossible de charger les paramètres de sécurité." },
+  en: { title: "Two-factor authentication", password: "Current password", enabled: "Enabled", required: "Required for this account role", off: "Not enabled", enable: "Enable two-factor authentication", intro: "Use Google Authenticator or Microsoft Authenticator.", key: "Setup key", code: "Authenticator code", verify: "Confirm activation", saving: "Saving…", backup: "Save these recovery codes; they are shown only once.", regenerate: "Generate new recovery codes", recoveryPassword: "Current password", recoveryCode: "Current authenticator code", remaining: "Codes remaining", error: "Could not load security settings." },
+};
+
+export default function TwoFactorSettings({ language = "en" }) {
+  const t = copy[language] || copy.en;
+  const [status, setStatus] = useState(null);
+  const [secret, setSecret] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [backup, setBackup] = useState([]);
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function refresh() {
+    try { setStatus(await getMfaStatus()); } catch { setError(t.error); }
+  }
+  useEffect(() => { refresh(); }, []);
+
+  async function start() {
+    setLoading(true); setError("");
+    try { const result = await beginOptionalMfaSetup(password); setSecret(result.secret || ""); setPassword(""); }
+    catch (e) { setError(e.message || t.error); }
+    finally { setLoading(false); }
+  }
+  async function confirm() {
+    if (!/^\d{6}$/.test(code.trim())) return;
+    setLoading(true); setError("");
+    try {
+      const result = await verifyOptionalMfaSetup(code.trim());
+      setBackup(result.backup_codes || []); setSecret(""); setCode("");
+      await refresh();
+    } catch (e) { setError(e.message || t.error); }
+    finally { setLoading(false); }
+  }
+
+
+  async function regenerate() {
+    if (!recoveryPassword || !/^\d{6}$/.test(recoveryCode.trim())) return;
+    setLoading(true); setError("");
+    try {
+      const result = await regenerateMfaBackupCodes(recoveryPassword, recoveryCode.trim());
+      setBackup(result.backup_codes || []);
+      setRecoveryPassword(""); setRecoveryCode("");
+      await refresh();
+    } catch (e) { setError(e.message || t.error); }
+    finally { setLoading(false); }
+  }
+
+  return <details style={{padding:"8px 9px",borderBottom:"1px solid var(--border)",marginBottom:7}}>
+    <summary style={{cursor:"pointer",display:"flex",alignItems:"center",gap:9,fontSize:12,fontWeight:700,color:"var(--text)"}}><ShieldCheck size={16}/>{t.title}</summary>
+    <div style={{display:"grid",gap:9,paddingTop:10,fontSize:11,color:"var(--muted)"}}>
+      {status && <div>{status.enabled ? t.enabled : status.required ? t.required : t.off}{status.enabled ? ` · ${t.remaining}: ${status.backup_codes_remaining ?? 0}` : ""}</div>}
+      {error && <div style={{color:"var(--danger)"}}>{error}</div>}
+      {!status?.enabled && !status?.required && !secret && !backup.length && <><label>{t.password}</label><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} style={{width:"100%",padding:10,border:"1px solid var(--border)",borderRadius:8,background:"var(--surface)",color:"var(--text)"}}/><button type="button" className="nova-menu-action" disabled={loading || !password} onClick={start}><LockKeyhole size={15}/>{loading ? t.saving : t.enable}</button></>}
+      {secret && <>
+        <span>{t.intro}</span><strong>{t.key}</strong>
+        <code style={{padding:9,borderRadius:8,background:"var(--surface-2)",overflowWrap:"anywhere",color:"var(--text)"}}>{secret}</code>
+        <input aria-label={t.code} value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" style={{width:"100%",padding:10,border:"1px solid var(--border)",borderRadius:8,background:"var(--surface)",color:"var(--text)"}} />
+        <button type="button" className="nova-menu-action" disabled={loading || code.length!==6} onClick={confirm}>{loading ? t.saving : t.verify}</button>
+      </>}
+      {status?.enabled && !backup.length && <>
+        <label>{t.recoveryPassword}</label>
+        <input type="password" autoComplete="current-password" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)} style={{width:"100%",padding:10,border:"1px solid var(--border)",borderRadius:8,background:"var(--surface)",color:"var(--text)"}}/>
+        <label>{t.recoveryCode}</label>
+        <input value={recoveryCode} onChange={e=>setRecoveryCode(e.target.value.replace(/[^0-9]/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" style={{width:"100%",padding:10,border:"1px solid var(--border)",borderRadius:8,background:"var(--surface)",color:"var(--text)"}}/>
+        <button type="button" className="nova-menu-action" disabled={loading || !recoveryPassword || recoveryCode.length!==6} onClick={regenerate}>{loading ? t.saving : t.regenerate}</button>
+      </>}
+      {!!backup.length && <>
+        <strong>{t.backup}</strong>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:5}}>{backup.map(x=><code key={x} style={{padding:7,borderRadius:6,background:"var(--surface-2)",color:"var(--text)",textAlign:"center"}}>{x}</code>)}</div>
+        <button type="button" className="nova-menu-action" onClick={()=>setBackup([])}>OK</button>
+      </>}
+    </div>
+  </details>;
+}

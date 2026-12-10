@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -16,7 +17,7 @@ from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine
 from app.procurement.general_ledger_models import LedgerAccount, FiscalPeriod, JournalEntry, JournalLine
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
 from app.procurement import accounts, tax, general_ledger, general_ledger
-from app.procurement.inventory_models import InventoryWarehouse, InventoryItem, InventoryMovement, InventoryBalance, InventoryValuationBalance, InventoryCostAdjustment, InventoryWACReplayAdjustment, ManualInventoryReceipt, ManualInventoryReceiptLine, InventoryCostTransaction, InventoryInvoiceCostSettlement
+from app.procurement.inventory_models import InventoryWarehouse, InventoryItem, InventoryMovement, InventoryBalance, InventoryBin, InventoryValuationBalance, InventoryCostAdjustment, InventoryWACReplayAdjustment, ManualInventoryReceipt, ManualInventoryReceiptLine, InventoryCostTransaction, InventoryInvoiceCostSettlement
 from app.procurement.inventory_costing import receive_cost, issue_cost, capitalize_nonrecoverable_tax, simulate_wac_replay, summarize_wac_replay, preview_nonrecoverable_inventory_tax_replay, transfer_cost, adjustment_in_cost
 
 
@@ -175,19 +176,24 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
         system_key="inventory", is_active=True)
     db.add_all([warehouse, item, inventory_account])
     db.flush()
+    bin_row = InventoryBin(company_id=company.id, warehouse_id=warehouse.id,
+        bin_code="DEFAULT", name="Default", is_default=True, is_active=True,
+        created_by=maker.id)
+    db.add(bin_row)
+    db.flush()
     period = FiscalPeriod(company_id=company.id, name="FY-INV-TAX",
         start_date=date.today()-timedelta(days=30),
         end_date=date.today()+timedelta(days=30), status="open")
     db.add(period)
     db.flush()
     receipt = InventoryMovement(company_id=company.id, warehouse_id=warehouse.id,
-        item_id=item.id, movement_type="receipt", quantity=Decimal("2"),
-        created_by=maker.id)
+        item_id=item.id, bin_id=bin_row.id, movement_type="receipt",
+        quantity=Decimal("2"), created_by=maker.id)
     db.add(receipt)
     db.flush()
     db.add(InventoryBalance(
         company_id=company.id, warehouse_id=warehouse.id,
-        item_id=item.id, quantity=Decimal("2"),
+        item_id=item.id, bin_id=bin_row.id, quantity=Decimal("2"),
     ))
     db.flush()
     receipt_tx = receive_cost(db, company_id=company.id, warehouse_id=warehouse.id,
@@ -202,8 +208,8 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
         })
     if issue_after_receipt:
         issue = InventoryMovement(company_id=company.id, warehouse_id=warehouse.id,
-            item_id=item.id, movement_type="issue", quantity=Decimal("1"),
-            created_by=maker.id)
+            item_id=item.id, bin_id=bin_row.id, movement_type="issue",
+            quantity=Decimal("1"), created_by=maker.id)
         db.add(issue)
         db.flush()
         balance = db.scalar(select(InventoryBalance).where(
@@ -307,7 +313,7 @@ def test_supplier_invoice_posting_rejects_reversed_receipt_grni_journal(ap_tax_c
         db,company.id,c["invoice"],
         accounts.InvoiceLinesCreate(lines=[accounts.InvoiceLineInput(
             manual_purchase_order_item_id=c["po_line"].id,quantity=Decimal("2"),
-            unit="hour",unit_price=Decimal("50"))])
+            unit="hour",unit_price=Decimal("50"),tax_code_id=c["code"].id)])
     )[0]
     period=FiscalPeriod(company_id=company.id,name="FY-RECEIPT-REVERSAL",
         start_date=date.today()-timedelta(days=1),
@@ -1933,6 +1939,8 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-PENDING-REVERSAL-INV", entry_date=date.today(),
@@ -1987,6 +1995,8 @@ def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_conte
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-LEGACY-REF-GUARD", entry_date=date.today(),
@@ -2024,6 +2034,8 @@ def test_partial_payment_rejects_legacy_reference_on_another_installment(ap_tax_
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-OTHER-LEGACY-REF", entry_date=date.today(),
@@ -2343,6 +2355,8 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         start_date=cutoff-timedelta(days=10),
         end_date=cutoff+timedelta(days=10), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-AGING-CUTOFF-INV", entry_date=cutoff-timedelta(days=2),

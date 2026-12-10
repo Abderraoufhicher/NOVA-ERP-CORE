@@ -274,7 +274,7 @@ def test_receipt_cost_blocks_existing_physical_to_valuation_mismatch(costing_db)
         InventoryBalance.company_id == ctx["company"].id,
         InventoryBalance.warehouse_id == warehouse.id,
         InventoryBalance.item_id == item.id,
-        InventoryBalance.bin_id.is_(None),
+        InventoryBalance.bin_id == ctx["bins"][warehouse.id].id,
     ))
     balance.quantity += Decimal("1")
     ctx["db"].flush()

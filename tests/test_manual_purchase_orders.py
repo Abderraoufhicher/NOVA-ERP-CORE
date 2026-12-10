@@ -1040,7 +1040,7 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
     )
     _refresh_match(db, price_variance_invoice)
     assert price_variance_invoice.match_status == "price_variance"
-    assert "discounted PO price" in price_variance_invoice.match_notes
+    assert "PO net unit price" in price_variance_invoice.match_notes
 
     tax_variance_invoice = AccountsInvoice(
         company_id=context["company"].id,

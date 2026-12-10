@@ -91,7 +91,7 @@ def execute_job(job: dict) -> dict:
             command = [sys.executable, "-I", "-B", "-S", "-c", "import os,sys,unittest; sys.path.insert(0, os.getcwd()); suite=unittest.defaultTestLoader.discover(\'tests\'); result=unittest.TextTestRunner(verbosity=2).run(suite); sys.exit(not result.wasSuccessful())"]
             phase = "tests"
         else:
-            command = ["/usr/local/bin/python", "-I", "-S", "-c", "print('Compilation passed; no tests/ directory supplied')"]
+            command = [sys.executable, "-I", "-S", "-c", "print('Compilation passed; no tests/ directory supplied')"]
             phase = "smoke"
         try:
             result = subprocess.run(

@@ -2855,6 +2855,7 @@ def prepare_partial_supplier_payment_ledger(
     payment.exchange_rate = rate
     payment.cash_account_id = cash.id
     payment.bank_account_id = selected_bank_account.id if selected_bank_account is not None else None
+    payment.carrying_base_amount = payable_base
     payment.status = "draft_journal"
     try:
         db.commit()

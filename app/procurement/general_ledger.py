@@ -592,7 +592,7 @@ def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depe
     ):
         raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
     if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):
-        raise HTTPException(422, "This idempotency namespace is reserved for a controlled inventory or bank FX workflow")
+        raise HTTPException(422, "The inventory_cost idempotency namespace is reserved for a controlled inventory workflow; bank FX uses its own controlled workflow namespace")
     rate = Decimal(payload.exchange_rate).quantize(Q8, rounding=ROUND_HALF_UP)
     if currency == base_currency and rate != Decimal("1"):
         raise HTTPException(422, "Exchange rate must equal 1 for the company base currency")

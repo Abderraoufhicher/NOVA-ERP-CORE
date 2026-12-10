@@ -141,13 +141,13 @@ def profile_upsert(company_id:str,payload:ProfileIn,user:User=Depends(get_curren
 @router.post("/codes",status_code=201)
 def code_create(company_id:str,payload:CodeIn,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
     access(db,company_id,user,True)
+    if payload.tax_point_basis not in {"document_date","invoice_date"}:
+        raise HTTPException(422,"This workflow currently supports invoice/document-date tax points only; payment, delivery and manual tax points require dedicated source-date workflows")
     if db.scalar(select(CompanyTaxProfile.id).where(CompanyTaxProfile.company_id==company_id)) is None: raise HTTPException(409,"Configure tax jurisdiction first")
     profile=db.scalar(select(CompanyTaxProfile).where(CompanyTaxProfile.company_id==company_id))
     if profile is None or profile.status=="suspended": raise HTTPException(409,"Tax profile is missing or suspended")
     regime,treatment,direction=payload.regime_type.lower(),payload.treatment.lower(),payload.supply_direction.lower()
     if regime not in REGIMES or treatment not in TREATMENTS or direction not in {"sales","purchase","both"}: raise HTTPException(422,"Invalid tax regime, treatment or supply direction")
-    if payload.tax_point_basis not in {"document_date","invoice_date"}:
-        raise HTTPException(422,"This workflow currently supports invoice/document-date tax points only; payment, delivery and manual tax points require dedicated source-date workflows")
     row=CompanyTaxCode(company_id=company_id,code=payload.code.upper(),name=payload.name,regime_type=regime,treatment=treatment,supply_direction=direction,recoverability_percent=payload.recoverability_percent,price_inclusive_default=payload.price_inclusive_default,tax_point_basis=payload.tax_point_basis,jurisdiction_notes=payload.jurisdiction_notes,created_by=user.id)
     db.add(row)
     try:

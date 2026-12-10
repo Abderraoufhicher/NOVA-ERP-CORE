@@ -72,7 +72,7 @@ def _ap_installment_carrying_base_amount(
     if not installments or all(row.id != installment.id for row in installments):
         raise HTTPException(409, "The installment is not part of the supplier invoice payment schedule")
 
-    expected_total = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
+    expected_total = _invoice_net_payable_amount(db, invoice)
     scheduled_total = sum(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in installments),
         Decimal("0"),
@@ -302,7 +302,7 @@ def _out(row: AccountsInvoice, db: Session | None = None):
         "invoice_date": row.invoice_date, "currency": row.currency,
         "subtotal": row.subtotal, "tax_amount": row.tax_amount,
         "total_amount": row.total_amount, "withholding_total": str(withholding_total),
-        "net_payable_amount": str(Decimal(str(row.total_amount)).quantize(Decimal("0.0001"))),
+        "net_payable_amount": str((Decimal(str(row.total_amount)) - withholding_total).quantize(Decimal("0.0001"))),
         "reverse_charge_total": str(reverse_charge_total),
         "status": row.status,
         "match_status": row.match_status, "match_notes": row.match_notes,
@@ -884,6 +884,16 @@ def _invoice_withholding_total(db: Session, invoice_id: str) -> Decimal:
     return Decimal(str(value or 0)).quantize(Decimal("0.0001"))
 
 
+def _invoice_net_payable_amount(db: Session, invoice: AccountsInvoice) -> Decimal:
+    """Return the supplier cash obligation after withholding retained by the buyer."""
+    gross_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
+    withholding = _invoice_withholding_total(db, invoice.id)
+    net_payable = (gross_payable - withholding).quantize(Decimal("0.0001"))
+    if net_payable < 0:
+        raise HTTPException(409, "Invoice withholding exceeds the recorded supplier invoice total")
+    return net_payable
+
+
 def _invoice_reverse_charge_total(db: Session, invoice_id: str) -> Decimal:
     value = db.scalar(select(func.coalesce(func.sum(AccountsInvoiceLine.tax_amount), 0)).where(
         AccountsInvoiceLine.invoice_id == invoice_id,
@@ -1407,7 +1417,7 @@ def supplier_ap_aging(
 
         if not installments:
             # Invoice total is already net of withholding and reverse charge.
-            unscheduled = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
+            unscheduled = _invoice_net_payable_amount(db, invoice)
             if unscheduled:
                 key = (invoice.currency, "unscheduled")
                 totals[key] = totals.get(key, Decimal("0")) + unscheduled
@@ -1996,7 +2006,7 @@ def schedule_installments(company_id: str, invoice_id: str, payload: Installment
         raise HTTPException(409, "A payment schedule already exists; existing installments cannot be overwritten")
     total = sum((item.amount for item in payload.installments), Decimal("0"))
     # Invoice total already represents the net supplier payable.
-    expected_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
+    expected_payable = _invoice_net_payable_amount(db, invoice)
     if total != expected_payable:
         raise HTTPException(422, "Installment amounts must add up exactly to the supplier net payable after withholding")
     rows = []
@@ -2213,7 +2223,7 @@ def record_installment_partial_payment(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in scheduled),
         Decimal("0"),
     )
-    invoice_total = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
+    invoice_total = _invoice_net_payable_amount(db, invoice)
     if scheduled_total != invoice_total:
         raise HTTPException(409, "The installment schedule no longer equals the supplier invoice net payable")
 
@@ -3376,7 +3386,7 @@ def prepare_invoice_ledger_posting(
 
     # Invoice total is already net of withholding and reverse-charge tax.
     # Withholding and reverse-charge output tax are credited separately below.
-    net_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
+    net_payable = _invoice_net_payable_amount(db, invoice)
     if net_payable <= 0:
         raise HTTPException(422, "Supplier net payable must be positive")
     # Keep invoice cost/tax allocations immutable; absorb only permitted FX
@@ -3659,7 +3669,7 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
         )
     ).all()
     already_requested = sum((Decimal(str(item.amount)) for item in existing), Decimal("0"))
-    net_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
+    net_payable = _invoice_net_payable_amount(db, invoice)
     if already_requested + payload.amount > net_payable:
         raise HTTPException(422, "Cheque requests cannot exceed the supplier net payable after withholding")
 
@@ -3752,7 +3762,7 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     ).with_for_update())
     if invoice is None or invoice.status != "approved":
         raise HTTPException(409, "The source supplier invoice is no longer approved")
-    if row.currency != invoice.currency or Decimal(str(row.amount)) > Decimal(str(invoice.total_amount)):
+    if row.currency != invoice.currency or Decimal(str(row.amount)) > _invoice_net_payable_amount(db, invoice):
         raise HTTPException(409, "The cheque request no longer agrees with the supplier invoice currency or net payable")
 
     invoice_journals = db.scalars(select(JournalEntry).where(

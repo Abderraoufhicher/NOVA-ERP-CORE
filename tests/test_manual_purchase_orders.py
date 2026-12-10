@@ -1240,7 +1240,6 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
     ))
     membership.role = "company_admin"
     db.commit()
-    post_pending_receipt_cost_journals(context)
 
     settlements = []
     for index, invoice_rate in enumerate((Decimal("3.7"), Decimal("3.9")), start=1):

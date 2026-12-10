@@ -75,12 +75,27 @@ def costing_db():
             is_active=True,
         )
         db.add_all([*warehouses, item])
+        db.flush()
+        bins = {
+            warehouse.id: InventoryBin(
+                company_id=company.id,
+                warehouse_id=warehouse.id,
+                bin_code="DEFAULT",
+                name="Default",
+                is_default=True,
+                is_active=True,
+                created_by=user.id,
+            )
+            for warehouse in warehouses
+        }
+        db.add_all(bins.values())
         db.commit()
         yield {
             "db": db,
             "user": user,
             "company": company,
             "warehouses": warehouses,
+            "bins": bins,
             "item": item,
         }
     Base.metadata.drop_all(engine)
@@ -106,13 +121,14 @@ def movement(context, warehouse, movement_type, quantity=Decimal("1")):
             InventoryBalance.company_id == context["company"].id,
             InventoryBalance.warehouse_id == warehouse.id,
             InventoryBalance.item_id == context["item"].id,
-            InventoryBalance.bin_id.is_(None),
+            InventoryBalance.bin_id == context["bins"][warehouse.id].id,
         ))
         if balance is None and movement_type in incoming_types:
             balance = InventoryBalance(
                 company_id=context["company"].id,
                 warehouse_id=warehouse.id,
                 item_id=context["item"].id,
+                bin_id=context["bins"][warehouse.id].id,
                 quantity=Decimal("0"),
             )
             context["db"].add(balance)

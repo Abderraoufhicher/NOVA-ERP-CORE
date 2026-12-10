@@ -4,14 +4,16 @@ name: NOVA Migration Safety Test
 on:
   push:
     branches:
-      - nova-repair
+      - main
+      - feat/bank-fx-revaluation-implementation
     paths:
       - ".github/workflows/test-migrations.yml"
       - "migrations/**"
       - "app/**"
   pull_request:
     branches:
-      - nova-repair
+      - main
+      - feat/bank-fx-revaluation-implementation
     paths:
       - ".github/workflows/test-migrations.yml"
       - "migrations/**"

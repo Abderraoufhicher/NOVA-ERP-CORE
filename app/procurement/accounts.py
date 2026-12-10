@@ -3779,7 +3779,7 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
         raise HTTPException(422, "Cheque number cannot be blank")
     duplicate_cheque = db.scalar(select(ChequeRequest.id).where(
         ChequeRequest.company_id == company_id,
-        ChequeRequest.cheque_number == cheque_number,
+        func.upper(func.trim(ChequeRequest.cheque_number)) == cheque_number,
         ChequeRequest.id != row.id,
     ).limit(1))
     if duplicate_cheque:

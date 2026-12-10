@@ -2521,7 +2521,7 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
     payments = [
         AccountsInstallmentPayment(
             company_id=c["company"].id, invoice_id=invoice.id,
-            installment_id=installment.id, amount=Decimal("0.3333"),
+            installment_id=installment.id, amount=Decimal("0.3334") if index == 3 else Decimal("0.3333"),
             currency="USD", payment_date=date.today(),
             external_payment_reference=f"PART-{index}", status="draft_journal",
             exchange_rate=Decimal("1.23445"), carrying_base_amount=Decimal("0.4115"),
@@ -2586,7 +2586,7 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
             invoice_id=invoice.id, amount=Decimal("0.3334") if index == 3 else Decimal("0.3333"),
             due_date=date.today() + timedelta(days=index), status="planned",
         )
-        for index in range(3)
+        for index in range(1, 4)
     ]
     c["db"].add_all(installments)
     c["db"].flush()

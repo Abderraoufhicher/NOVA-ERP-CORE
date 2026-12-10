@@ -1210,33 +1210,29 @@ def receive_purchase_order(
     # A fully received order moves to a distinct terminal receiving state.
     # AP linking explicitly accepts this state so supplier invoices can still
     # be matched and posted after the final goods receipt.
-    received_subquery = (
-        select(
-            receipt_line_model.purchase_order_item_id.label("po_item_id"),
-            func.coalesce(func.sum(receipt_line_model.quantity), 0).label("received_quantity"),
-        )
-        .join(receipt_model, receipt_model.id == receipt_line_model.receipt_id)
-        .where(
-            receipt_model.company_id == company_id,
-            receipt_model.purchase_order_id == order.id,
-            receipt_model.status == "posted",
-        )
-        .group_by(receipt_line_model.purchase_order_item_id)
-        .subquery()
-    )
+    # Flush the just-created receipt lines before evaluating the order-wide
+    # received quantity. Aggregate by each PO line to avoid stale subquery
+    # results when multiple partial receipts are posted in one session.
+    db.flush()
     order_lines = db.execute(
-        select(
-            item_model.id,
-            item_model.quantity,
-            func.coalesce(received_subquery.c.received_quantity, 0),
-        )
-        .outerjoin(received_subquery, received_subquery.c.po_item_id == item_model.id)
+        select(item_model.id, item_model.quantity)
         .where(item_model.purchase_order_id == order.id)
     ).all()
-    fully_received = bool(order_lines) and all(
-        Decimal(str(received_qty or 0)) >= Decimal(str(ordered_qty))
-        for _item_id, ordered_qty, received_qty in order_lines
-    )
+    fully_received = bool(order_lines)
+    for po_item_id, ordered_qty in order_lines:
+        received_qty = db.scalar(
+            select(func.coalesce(func.sum(receipt_line_model.quantity), 0))
+            .join(receipt_model, receipt_model.id == receipt_line_model.receipt_id)
+            .where(
+                receipt_model.company_id == company_id,
+                receipt_model.purchase_order_id == order.id,
+                receipt_model.status == "posted",
+                receipt_line_model.purchase_order_item_id == po_item_id,
+            )
+        )
+        if Decimal(str(received_qty or 0)) < Decimal(str(ordered_qty)):
+            fully_received = False
+            break
     if fully_received and order.status == "issued":
         before_state = {"status": "issued"}
         order.status = "received"

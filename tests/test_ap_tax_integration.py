@@ -2122,9 +2122,10 @@ def test_partial_supplier_payment_posts_realized_fx_and_reversal_reopens_only_th
         cash_account_id=cash.id, journal_entry_id=payment_journal.id,
         recorded_by=c["maker"].id,
     )
+    db.add(payment)
+    db.flush()
     payment_journal.reference_id = payment.id
     payment_journal.idempotency_key = f"ap-payment:{payment.id}"
-    db.add(payment)
     db.add_all([
         JournalLine(
             company_id=company.id, entry_id=payment_journal.id, account_id=c["payable"].id,
@@ -2307,6 +2308,8 @@ def test_period_close_flags_posted_partial_payment_with_draft_journal(ap_tax_con
         reference_type="supplier_payment", reference_id="partial-close-inconsistent",
         request_hash="5"*64, created_by=c["maker"].id,
     )
+    db.add(journal)
+    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=c["invoice"].id,
         installment_id=installment.id, amount=Decimal("25.0000"),
@@ -2317,7 +2320,7 @@ def test_period_close_flags_posted_partial_payment_with_draft_journal(ap_tax_con
         cash_account_id=cash.id, journal_entry_id=journal.id,
         recorded_by=c["maker"].id,
     )
-    db.add_all([journal, payment])
+    db.add(payment)
     db.flush()
     journal.reference_id = payment.id
     db.commit()
@@ -2453,8 +2456,9 @@ def test_supplier_statement_resolves_partial_payment_journal_to_supplier(ap_tax_
         cash_account_id=cash.id, journal_entry_id=journal.id,
         recorded_by=c["maker"].id,
     )
-    journal.reference_id = payment.id
     c["db"].add(payment)
+    c["db"].flush()
+    journal.reference_id = payment.id
     c["db"].add(JournalLine(
         company_id=c["company"].id, entry_id=journal.id,
         account_id=c["payable"].id, description="Partial AP settlement",
@@ -2502,11 +2506,10 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
             c["db"], invoice, installment, payment, Decimal("1.23445"),
         )
         allocations.append(allocated)
-        payment.carrying_base_amount = allocated
 
     assert allocations == [Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115")]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
-    assert [payment.carrying_base_amount for payment in payments] == allocations
+    assert all(payment.carrying_base_amount is None for payment in payments)
 
 
 def test_ap_partial_payment_carrying_allocation_requires_prior_payment_snapshot(ap_tax_context):

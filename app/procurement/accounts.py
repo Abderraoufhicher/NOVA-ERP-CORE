@@ -138,19 +138,18 @@ def _installment_payment_carrying_base_amount(
         cumulative += Decimal(str(row.amount)).quantize(Decimal("0.0001"))
         if cumulative > Decimal(str(installment.amount)).quantize(Decimal("0.0001")):
             raise HTTPException(409, "Active supplier payments exceed their installment amount")
+        cumulative_carrying = _ap_base_currency_amount(cumulative, invoice_exchange_rate)
+        allocated = cumulative_carrying - prior_carrying
+        if row.carrying_base_amount is not None:
+            stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
+            if stored != allocated:
+                raise HTTPException(409, "A supplier payment carrying-value allocation conflicts with its cumulative position")
         if row.id == payment.id:
-            cumulative_carrying = _ap_base_currency_amount(cumulative, invoice_exchange_rate)
-            allocated = cumulative_carrying - prior_carrying
             if allocated <= 0:
                 raise HTTPException(422, "Payment carrying value is too small to represent in company base currency")
-            payment.carrying_base_amount = allocated
+            # Persist only when the payment enters the draft-journal lifecycle.
             return allocated
-        if row.carrying_base_amount is None:
-            raise HTTPException(
-                409,
-                "Prepare earlier supplier payments in this installment first so their carrying-value allocations remain immutable",
-            )
-        prior_carrying += Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
+        prior_carrying = cumulative_carrying
     raise HTTPException(409, "The supplier payment carrying value could not be allocated")
 
 
@@ -515,7 +514,13 @@ def _refresh_invoice_line_match(
                 f"{line.description}: invoiced {billed_qty} {po_line.unit}, received {received_qty} {po_line.unit}"
             )
 
-    if awaiting:
+    if awaiting and price_variances:
+        row.match_status = "exception"
+        row.match_notes = (
+            "Invoice price differs from the purchase order while posted receipt quantities are still incomplete: "
+            + "; ".join(price_variances[:5] + awaiting[:5])
+        )
+    elif awaiting:
         row.match_status = "awaiting_receipt"
         row.match_notes = "Waiting for sufficient posted receipts: " + "; ".join(awaiting[:5])
     elif price_variances:

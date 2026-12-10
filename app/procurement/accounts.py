@@ -3774,6 +3774,17 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     if row.status != "approved":
         raise HTTPException(409, "Only procurement-approved cheque requests can be executed by accounts")
 
+    cheque_number = payload.cheque_number.strip().upper()
+    if not cheque_number:
+        raise HTTPException(422, "Cheque number cannot be blank")
+    duplicate_cheque = db.scalar(select(ChequeRequest.id).where(
+        ChequeRequest.company_id == company_id,
+        ChequeRequest.cheque_number == cheque_number,
+        ChequeRequest.id != row.id,
+    ).limit(1))
+    if duplicate_cheque:
+        raise HTTPException(409, "This cheque number has already been used by another request in this company")
+
     # A cheque must never be issued against an AP liability that has not been
     # posted, or that is being/has been reversed since the request was created.
     invoice = db.scalar(select(AccountsInvoice).where(
@@ -3849,7 +3860,7 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
                 continue
             raise HTTPException(409, "An unreversed supplier payment journal already exists for this installment")
     row.status = "executed"
-    row.cheque_number = payload.cheque_number.strip()
+    row.cheque_number = cheque_number
     row.execution_note = payload.note.strip() if payload.note else None
     row.executed_by = user.id
     row.executed_at = datetime.now(timezone.utc)

@@ -739,11 +739,10 @@ def _inventory_receipt_cost_for_po_line(
         receipt_journal = db.get(JournalEntry, tx.journal_entry_id)
         if receipt_journal is None:
             raise HTTPException(409, "A receipt valuation journal is missing; GRNI cannot be cleared safely")
-        expected_accounting_status = "posted" if receipt_journal.status == "posted" else "draft_created"
-        if receipt_journal.status not in ("draft", "posted") or tx.accounting_status != expected_accounting_status:
+        if receipt_journal.status != "posted" or tx.accounting_status != "posted":
             raise HTTPException(
                 409,
-                "The inventory receipt valuation journal and cost transaction are not in a valid draft or posted lifecycle state.",
+                "The inventory receipt valuation journal and cost transaction must both be posted before GRNI can be cleared by a supplier invoice.",
             )
     item_ids = {receipt_line.item_id for _tx, _movement, receipt_line, _receipt in rows}
     if len(item_ids) != 1:

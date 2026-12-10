@@ -1479,7 +1479,7 @@ def test_ap_withholding_and_reverse_charge_do_not_create_false_po_tax_variance(a
             uploaded_by=c["maker"].id,
         )
         invoice.tax_amount = Decimal("0")
-        invoice.total_amount = Decimal("100")
+        invoice.total_amount = Decimal("95") if treatment == "withholding" else Decimal("100")
         c["db"].add(invoice) if index == 2 else None
         c["db"].flush()
         accounts._persist_invoice_lines(

@@ -3864,6 +3864,17 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     row.execution_note = payload.note.strip() if payload.note else None
     row.executed_by = user.id
     row.executed_at = datetime.now(timezone.utc)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        duplicate_cheque = db.scalar(select(ChequeRequest.id).where(
+            ChequeRequest.company_id == company_id,
+            func.upper(func.trim(ChequeRequest.cheque_number)) == cheque_number,
+            ChequeRequest.id != row.id,
+        ).limit(1))
+        if duplicate_cheque:
+            raise HTTPException(409, "This cheque number has already been used by another request in this company")
+        raise
     db.refresh(row)
     return _cheque_out(db, row)

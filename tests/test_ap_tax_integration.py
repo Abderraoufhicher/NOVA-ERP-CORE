@@ -2618,7 +2618,7 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
     invoice.total_amount = Decimal("1.0000")
     installments = [
         AccountsInstallment(
-            invoice_id=invoice.id, amount=Decimal("0.3334") if index == 3 else Decimal("0.3334") if index == 3 else Decimal("0.3333"),
+            invoice_id=invoice.id, amount=Decimal("0.3334") if index == 3 else Decimal("0.3333"),
             due_date=date.today() + timedelta(days=index), status="planned",
         )
         for index in range(1, 4)

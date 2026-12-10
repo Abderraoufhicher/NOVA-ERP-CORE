@@ -3,6 +3,7 @@ name: NOVA Automated Tests
 on:
   push:
     branches:
+      - main
       - nova-repair
       - feat/bank-fx-revaluation-implementation
   pull_request:

@@ -2489,8 +2489,9 @@ def test_supplier_statement_resolves_partial_payment_journal_to_supplier(ap_tax_
         cash_account_id=cash.id, journal_entry_id=journal.id,
         recorded_by=c["maker"].id,
     )
-    journal.reference_id = payment.id
     c["db"].add(payment)
+    c["db"].flush()
+    journal.reference_id = payment.id
     c["db"].add(JournalLine(
         company_id=c["company"].id, entry_id=journal.id,
         account_id=c["payable"].id, description="Partial AP settlement",

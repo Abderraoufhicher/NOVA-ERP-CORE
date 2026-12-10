@@ -1271,6 +1271,43 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
             db=db,
             user=context["manager"],
         )
+        if index == 1:
+            with pytest.raises(HTTPException) as pending_receipt:
+                prepare_invoice_ledger_posting(
+                    company_id=context["company"].id,
+                    invoice_id=invoice.id,
+                    payload=InvoiceLedgerPosting(
+                        period_id=period.id,
+                        payable_account_id=payable.id,
+                        exchange_rate=invoice_rate,
+                        allocations=[{
+                            "invoice_line_id": db.scalar(select(AccountsInvoiceLine.id).where(
+                                AccountsInvoiceLine.invoice_id == invoice.id
+                            )),
+                            "account_id": db.scalar(select(LedgerAccount.id).where(
+                                LedgerAccount.company_id == context["company"].id,
+                                LedgerAccount.system_key == "inventory",
+                            )),
+                            "amount": Decimal("5"),
+                        }],
+                    ),
+                    db=db,
+                    user=context["manager"],
+                )
+            assert pending_receipt.value.status_code == 409
+            receipt_journals = db.scalars(select(JournalEntry).where(
+                JournalEntry.company_id == context["company"].id,
+                JournalEntry.reference_type == "inventory_cost",
+            ).order_by(JournalEntry.entry_date, JournalEntry.id)).all()
+            assert len(receipt_journals) == 2
+            for receipt_journal in receipt_journals:
+                post_entry(
+                    company_id=context["company"].id,
+                    entry_id=receipt_journal.id,
+                    user=context["manager"],
+                    db=db,
+                )
+
         result = prepare_invoice_ledger_posting(
             company_id=context["company"].id,
             invoice_id=invoice.id,
@@ -1298,27 +1335,6 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
             JournalEntry.reference_type == "supplier_invoice",
             JournalEntry.reference_id == invoice.id,
         ))
-        if index == 1:
-            with pytest.raises(HTTPException) as error:
-                post_entry(
-                    company_id=context["company"].id,
-                    entry_id=invoice_journal.id,
-                    user=context["manager"],
-                    db=db,
-                )
-            assert error.value.status_code == 409
-            receipt_journals = db.scalars(select(JournalEntry).where(
-                JournalEntry.company_id == context["company"].id,
-                JournalEntry.reference_type == "inventory_cost",
-            ).order_by(JournalEntry.entry_date, JournalEntry.id)).all()
-            assert len(receipt_journals) == 2
-            for receipt_journal in receipt_journals:
-                post_entry(
-                    company_id=context["company"].id,
-                    entry_id=receipt_journal.id,
-                    user=context["manager"],
-                    db=db,
-                )
         post_entry(
             company_id=context["company"].id,
             entry_id=invoice_journal.id,

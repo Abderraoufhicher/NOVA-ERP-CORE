@@ -70,4 +70,4 @@ jobs:
 
       - name: Run privileged isolation tests
         run: |
-          sudo -E python -m pytest -q tests/test_developer_runner_worker.py -k "executes_valid_python_as_unprivileged_child or compile_error_is_reported"
+          sudo "$(python -c 'import sys; print(sys.executable)')" -m pytest -q tests/test_developer_runner_worker.py -k "executes_valid_python_as_unprivileged_child or compile_error_is_reported"

@@ -1073,7 +1073,14 @@ async def upload_invoice(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409, "This supplier invoice number already exists in this company") from exc
+        constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        sqlite_duplicate = (
+            "unique constraint failed: accounts_invoices.company_id, accounts_invoices.supplier_id, accounts_invoices.invoice_number"
+            in str(exc.orig).lower()
+        )
+        if constraint_name == "uq_accounts_invoice_company_supplier_number" or sqlite_duplicate:
+            raise HTTPException(409, "This supplier invoice number already exists in this company") from exc
+        raise
     except Exception:
         db.rollback()
         raise

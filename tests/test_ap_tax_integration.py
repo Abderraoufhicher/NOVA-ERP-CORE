@@ -1083,7 +1083,7 @@ def test_ap_withholding_posts_net_supplier_payable_and_liability(ap_tax_context,
     c["code"].treatment="withholding"
     c["code"].regime_type="withholding"
     c["code"].withholding_payable_account_id=withholding_account.id
-    c["invoice"].tax_amount=Decimal("5")
+    c["invoice"].tax_amount=Decimal("0")
     c["invoice"].total_amount=Decimal("95")
     c["db"].flush()
 
@@ -1139,7 +1139,7 @@ def test_ap_withholding_installments_must_equal_net_payable(ap_tax_context, monk
     c["code"].treatment="withholding"
     c["code"].regime_type="withholding"
     c["code"].withholding_payable_account_id=withholding_account.id
-    c["invoice"].tax_amount=Decimal("5")
+    c["invoice"].tax_amount=Decimal("0")
     c["invoice"].total_amount=Decimal("95")
     c["invoice"].status="approved"
     accounts._persist_invoice_lines(c["db"],c["company"].id,c["invoice"],

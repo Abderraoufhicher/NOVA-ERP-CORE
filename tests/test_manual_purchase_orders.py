@@ -1221,7 +1221,7 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
         db=db,
     )
     assert first_receipt["lines"][0]["item_id"] == second_receipt["lines"][0]["item_id"]
-    post_pending_receipt_cost_journals(context)
+
 
     payable = LedgerAccount(
         company_id=context["company"].id,
@@ -1240,6 +1240,7 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
     ))
     membership.role = "accounts_manager"
     db.commit()
+    post_pending_receipt_cost_journals(context)
 
     settlements = []
     for index, invoice_rate in enumerate((Decimal("3.7"), Decimal("3.9")), start=1):

@@ -517,7 +517,7 @@ def _refresh_invoice_line_match(
     if awaiting and price_variances:
         row.match_status = "exception"
         row.match_notes = (
-            "Invoice price differs from the purchase order while posted receipt quantities are still incomplete: "
+            "Invoice price differs from the discounted PO price while posted receipt quantities are still incomplete: "
             + "; ".join(price_variances[:5] + awaiting[:5])
         )
     elif awaiting:

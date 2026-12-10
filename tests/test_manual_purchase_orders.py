@@ -1249,42 +1249,32 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
             db=db,
             user=context["manager"],
         )
-        result = prepare_invoice_ledger_posting(
-            company_id=context["company"].id,
-            invoice_id=invoice.id,
-            payload=InvoiceLedgerPosting(
-                period_id=period.id,
-                payable_account_id=payable.id,
-                exchange_rate=invoice_rate,
-                allocations=[{
-                    "invoice_line_id": db.scalar(select(AccountsInvoiceLine.id).where(
-                        AccountsInvoiceLine.invoice_id == invoice.id
-                    )),
-                    "account_id": db.scalar(select(LedgerAccount.id).where(
-                        LedgerAccount.company_id == context["company"].id,
-                        LedgerAccount.system_key == "inventory",
-                    )),
-                    "amount": Decimal("5"),
-                }],
-            ),
-            db=db,
-            user=context["manager"],
+        posting_payload = InvoiceLedgerPosting(
+            period_id=period.id,
+            payable_account_id=payable.id,
+            exchange_rate=invoice_rate,
+            allocations=[{
+                "invoice_line_id": db.scalar(select(AccountsInvoiceLine.id).where(
+                    AccountsInvoiceLine.invoice_id == invoice.id
+                )),
+                "account_id": db.scalar(select(LedgerAccount.id).where(
+                    LedgerAccount.company_id == context["company"].id,
+                    LedgerAccount.system_key == "inventory",
+                )),
+                "amount": Decimal("5"),
+            }],
         )
-        assert result["inventory_grni_lines_settled"] == 1
-        invoice_journal = db.scalar(select(JournalEntry).where(
-            JournalEntry.company_id == context["company"].id,
-            JournalEntry.reference_type == "supplier_invoice",
-            JournalEntry.reference_id == invoice.id,
-        ))
         if index == 1:
-            with pytest.raises(HTTPException) as error:
-                post_entry(
+            with pytest.raises(HTTPException) as preparation_error:
+                prepare_invoice_ledger_posting(
                     company_id=context["company"].id,
-                    entry_id=invoice_journal.id,
-                    user=context["manager"],
+                    invoice_id=invoice.id,
+                    payload=posting_payload,
                     db=db,
+                    user=context["manager"],
                 )
-            assert error.value.status_code == 409
+            assert preparation_error.value.status_code == 409
+            db.rollback()
             receipt_journals = db.scalars(select(JournalEntry).where(
                 JournalEntry.company_id == context["company"].id,
                 JournalEntry.reference_type == "inventory_cost",
@@ -1297,6 +1287,19 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
                     user=context["manager"],
                     db=db,
                 )
+        result = prepare_invoice_ledger_posting(
+            company_id=context["company"].id,
+            invoice_id=invoice.id,
+            payload=posting_payload,
+            db=db,
+            user=context["manager"],
+        )
+        assert result["inventory_grni_lines_settled"] == 1
+        invoice_journal = db.scalar(select(JournalEntry).where(
+            JournalEntry.company_id == context["company"].id,
+            JournalEntry.reference_type == "supplier_invoice",
+            JournalEntry.reference_id == invoice.id,
+        ))
         post_entry(
             company_id=context["company"].id,
             entry_id=invoice_journal.id,

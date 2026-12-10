@@ -123,6 +123,7 @@ def test_ap_active_tax_profile_rejects_manual_tax_line(ap_tax_context):
 
 def test_ap_tax_reconciliation_compares_snapshots_to_posted_gl(ap_tax_context, monkeypatch):
     c=ap_tax_context
+    c["invoice"].status="approved"
     monkeypatch.setattr(tax,"access",lambda *args,**kwargs: c["company"])
     payload=accounts.InvoiceLinesCreate(lines=[accounts.InvoiceLineInput(
         manual_purchase_order_item_id=c["po_line"].id,quantity=Decimal("2"),unit="hour",
@@ -996,9 +997,8 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
                 invoice_line_id=inv["line"].id,account_id=c["cost"].id,amount=Decimal("100"))]),
         c["db"],c["maker"])
     journal=c["db"].get(JournalEntry,result["id"])
-    journal.status="posted"
-    c["db"].commit()
     monkeypatch.setattr(general_ledger,"_member",lambda *args,**kwargs: None)
+    general_ledger.post_entry(c["company"].id,journal.id,c["maker"],c["db"])
     with pytest.raises(HTTPException) as error:
         general_ledger.reverse_entry(
             c["company"].id,journal.id,

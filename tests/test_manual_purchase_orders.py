@@ -659,10 +659,11 @@ def test_manual_po_partial_receipt_rejects_overreceipt_and_closes_on_final_recei
             purchase_order_id=issued["id"],
             purchase_order_type="manual",
             receipt_number="GRN-STAGED-002",
-            lines=[{
-                "purchase_order_item_id": po_line["id"],
-                "quantity": "0.25",
-            }],
+            lines=[
+                {"purchase_order_item_id": po_line["id"], "quantity": "0.25"},
+                {"purchase_order_item_id": issued["items"][1]["id"],
+                 "quantity": str(issued["items"][1]["quantity"])},
+            ],
         ),
         user=context["manager"],
         db=db,
@@ -995,7 +996,7 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
             receipt_number="GRN-3WAY-001",
             lines=[{
                 "purchase_order_item_id": po_line["id"],
-                "quantity": "1",
+                "quantity": "3",
             }],
         ),
         user=context["manager"],

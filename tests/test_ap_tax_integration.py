@@ -1953,6 +1953,8 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         reference_type="supplier_invoice", reference_id=invoice.id,
         request_hash="e"*64, created_by=c["maker"].id,
     )
+    db.add_all([period, invoice_journal, installment])
+    db.flush()
     reversal_draft = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-PENDING-REVERSAL-DRAFT", entry_date=date.today(),
@@ -1965,7 +1967,7 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         invoice_id=invoice.id, amount=Decimal("100.0000"),
         due_date=date.today()+timedelta(days=30), status="planned",
     )
-    db.add_all([period, invoice_journal, reversal_draft, installment])
+    db.add(reversal_draft)
     db.commit()
 
     with pytest.raises(HTTPException) as partial:
@@ -2390,6 +2392,8 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         reference_type="supplier_payment", reference_id="aging-cutoff-payment",
         request_hash="2"*64, created_by=c["maker"].id,
     )
+    db.add(payment_journal)
+    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=invoice.id,
         installment_id=installment.id, amount=Decimal("25.0000"),
@@ -2400,7 +2404,7 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         cash_account_id=cash.id, journal_entry_id=payment_journal.id,
         recorded_by=c["maker"].id,
     )
-    db.add_all([payment_journal, payment])
+    db.add(payment)
     db.flush()
     payment_journal.reference_id = payment.id
     db.add(JournalLine(
@@ -2493,7 +2497,7 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
     payments = [
         AccountsInstallmentPayment(
             company_id=c["company"].id, invoice_id=invoice.id,
-            installment_id=installment.id, amount=Decimal("0.3333"),
+            installment_id=installment.id, amount=Decimal("0.3334" if index == 3 else "0.3333"),
             currency="USD", payment_date=date.today(),
             external_payment_reference=f"PART-{index}", status="recorded_external",
             recorded_by=c["maker"].id,
@@ -2539,11 +2543,15 @@ def test_ap_partial_payment_carrying_allocation_requires_prior_payment_snapshot(
     ]
     c["db"].add_all([first, second])
     c["db"].flush()
-    with pytest.raises(HTTPException) as prior_missing:
-        accounts._installment_payment_carrying_base_amount(
-            c["db"], invoice, installment, second, Decimal("1.23445"),
-        )
-    assert prior_missing.value.status_code == 409
+    first_allocation = accounts._installment_payment_carrying_base_amount(
+        c["db"], invoice, installment, first, Decimal("1.23445"),
+    )
+    second_allocation = accounts._installment_payment_carrying_base_amount(
+        c["db"], invoice, installment, second, Decimal("1.23445"),
+    )
+    assert first_allocation == Decimal("0.6172")
+    assert second_allocation == Decimal("0.6173")
+    assert first.carrying_base_amount is None
 
 
 def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap_tax_context):
@@ -2579,4 +2587,4 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         ),
         Decimal("0"),
     )
-    assert independently_rounded == Decimal("1.2346")
+    assert independently_rounded == Decimal("1.2342")

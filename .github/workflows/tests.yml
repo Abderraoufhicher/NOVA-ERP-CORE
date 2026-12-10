@@ -39,6 +39,9 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install -r requirements-dev.txt
 
+      - name: Record tested revision
+        run: git rev-parse HEAD
+
       - name: Run test suite
         env:
           SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"

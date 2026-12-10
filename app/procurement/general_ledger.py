@@ -1560,7 +1560,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                 LedgerAccount.id == bank.ledger_account_id,
                 LedgerAccount.is_active.is_(True),
             ))
-            expected_fx_type = "income" if gain_or_loss_key == "fx_gain" else "expense"
+            expected_fx_type = "revenue" if gain_or_loss_key == "fx_gain" else "expense"
             expected_fx_normal_balance = "credit" if gain_or_loss_key == "fx_gain" else "debit"
             if (
                 bank_ledger is None

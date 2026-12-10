@@ -136,7 +136,6 @@ def _installment_payment_carrying_base_amount(
             allocated = cumulative_carrying - prior_carrying
             if allocated <= 0:
                 raise HTTPException(422, "Payment carrying value is too small to represent in company base currency")
-            payment.carrying_base_amount = allocated
             return allocated
         if row.carrying_base_amount is None:
             raise HTTPException(
@@ -2831,6 +2830,7 @@ def prepare_partial_supplier_payment_ledger(
 
     payment.journal_entry_id = entry_id
     payment.exchange_rate = rate
+    payment.carrying_base_amount = payable_base
     payment.cash_account_id = cash.id
     payment.bank_account_id = selected_bank_account.id if selected_bank_account is not None else None
     payment.status = "draft_journal"

@@ -1071,6 +1071,9 @@ async def upload_invoice(
             _persist_invoice_lines(db, company_id, row, parsed_lines)
             _refresh_match(db, row)
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "This supplier invoice number already exists in this company") from exc
     except Exception:
         db.rollback()
         raise

@@ -81,7 +81,6 @@ def upgrade() -> None:
             sa.Column("file_data", sa.LargeBinary(), nullable=False),
             sa.Column("uploaded_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-            sa.UniqueConstraint("cheque_request_id", name="uq_cheque_request_attachment_request"),
         )
 
     for table_name, index_name, columns in (
@@ -92,7 +91,10 @@ def upgrade() -> None:
         ("accounts_cheque_request_attachments", "ix_accounts_cheque_request_attachments_cheque_request_id", ["cheque_request_id"]),
     ):
         if index_name not in _indexes(table_name):
-            op.create_index(index_name, table_name, columns, unique=False)
+            op.create_index(
+                index_name, table_name, columns,
+                unique=(table_name == "accounts_cheque_request_attachments"),
+            )
 
 
 def downgrade() -> None:

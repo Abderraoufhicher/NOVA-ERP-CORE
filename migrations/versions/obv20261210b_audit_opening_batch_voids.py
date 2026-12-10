@@ -26,6 +26,17 @@ def upgrade():
     active_name = "uq_opening_batch_company_date_currency_active"
     old_unique_names = {item.get("name") for item in uniques}
     active_index_exists = any(item.get("name") == active_name for item in indexes)
+    # A previous deployment may have represented this uniqueness as a plain
+    # unique index rather than a table constraint. Remove that index too.
+    standalone_old_indexes = [
+        item for item in indexes
+        if item.get("unique")
+        and item.get("column_names") == ["company_id", "opening_date", "currency"]
+        and not item.get("duplicates_constraint")
+    ]
+    if old_name not in old_unique_names:
+        for item in standalone_old_indexes:
+            op.drop_index(item["name"], table_name="opening_balance_batches")
 
     with op.batch_alter_table("opening_balance_batches") as batch_op:
         if old_name in old_unique_names:

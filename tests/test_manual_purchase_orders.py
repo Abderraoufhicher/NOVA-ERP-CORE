@@ -659,10 +659,11 @@ def test_manual_po_partial_receipt_rejects_overreceipt_and_closes_on_final_recei
             purchase_order_id=issued["id"],
             purchase_order_type="manual",
             receipt_number="GRN-STAGED-002",
-            lines=[{
-                "purchase_order_item_id": po_line["id"],
-                "quantity": "0.25",
-            }],
+            lines=[
+                {"purchase_order_item_id": po_line["id"], "quantity": "0.25"},
+                {"purchase_order_item_id": issued["items"][1]["id"],
+                 "quantity": str(issued["items"][1]["quantity"])},
+            ],
         ),
         user=context["manager"],
         db=db,
@@ -1004,6 +1005,15 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
     _refresh_match(db, invoice)
     assert invoice.match_status == "matched"
     assert "Three-way match passed" in invoice.match_notes
+    receive_purchase_order(
+        company_id=context["company"].id,
+        data=ReceiptCreate(
+            warehouse_id=warehouse.id, purchase_order_id=issued["id"],
+            purchase_order_type="manual", receipt_number="GRN-3WAY-002",
+            lines=[{"purchase_order_item_id": po_line["id"], "quantity": "2"}],
+        ),
+        user=context["manager"], db=db,
+    )
 
     price_variance_invoice = AccountsInvoice(
         company_id=context["company"].id,
@@ -1185,7 +1195,6 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
         db=db,
     )
     assert first_receipt["lines"][0]["item_id"] == second_receipt["lines"][0]["item_id"]
-
     payable = LedgerAccount(
         company_id=context["company"].id,
         code="2000",

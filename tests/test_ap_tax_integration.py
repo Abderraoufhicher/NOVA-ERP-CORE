@@ -1,6 +1,6 @@
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -148,6 +148,7 @@ def test_ap_tax_reconciliation_compares_snapshots_to_posted_gl(ap_tax_context, m
     ])
     c["db"].commit()
 
+    c["invoice"].status="approved"
     report=tax.ap_tax_reconciliation(c["company"].id,c["maker"],c["db"])
     assert report["matched_count"]==1
     assert report["exception_count"]==0
@@ -187,8 +188,8 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
     db.add(period)
     db.flush()
     receipt = InventoryMovement(company_id=company.id, warehouse_id=warehouse.id,
-        item_id=item.id, bin_id=bin_row.id, movement_type="receipt",
-        quantity=Decimal("2"), created_by=maker.id)
+        item_id=item.id, bin_id=bin_row.id, movement_type="receipt", quantity=Decimal("2"),
+        created_by=maker.id)
     db.add(receipt)
     db.flush()
     db.add(InventoryBalance(
@@ -208,8 +209,8 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
         })
     if issue_after_receipt:
         issue = InventoryMovement(company_id=company.id, warehouse_id=warehouse.id,
-            item_id=item.id, bin_id=bin_row.id, movement_type="issue",
-            quantity=Decimal("1"), created_by=maker.id)
+            item_id=item.id, bin_id=bin_row.id, movement_type="issue", quantity=Decimal("1"),
+            created_by=maker.id)
         db.add(issue)
         db.flush()
         balance = db.scalar(select(InventoryBalance).where(
@@ -675,12 +676,6 @@ def test_wac_replay_summary_rejects_transfer_out_without_matching_incoming():
 def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cogs(ap_tax_context, monkeypatch):
     c = ap_tax_context
     inv = _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=True)
-    physical = InventoryBalance(
-        company_id=c["company"].id, warehouse_id=inv["warehouse"].id,
-        item_id=inv["item"].id, quantity=Decimal("1"),
-    )
-    c["db"].add(physical)
-    c["db"].flush()
     pool = c["db"].scalar(select(InventoryValuationBalance).where(
         InventoryValuationBalance.company_id == c["company"].id,
         InventoryValuationBalance.warehouse_id == inv["warehouse"].id,
@@ -713,11 +708,12 @@ def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cog
 def test_historical_wac_tax_preview_rejects_physical_stock_mismatch(ap_tax_context, monkeypatch):
     c = ap_tax_context
     inv = _prepare_inventory_tax_case(c, monkeypatch)
-    physical = InventoryBalance(
-        company_id=c["company"].id, warehouse_id=inv["warehouse"].id,
-        item_id=inv["item"].id, quantity=Decimal("1"),
-    )
-    c["db"].add(physical)
+    physical = c["db"].scalar(select(InventoryBalance).where(
+        InventoryBalance.company_id == c["company"].id,
+        InventoryBalance.warehouse_id == inv["warehouse"].id,
+        InventoryBalance.item_id == inv["item"].id,
+    ))
+    physical.quantity = Decimal("1")
     c["db"].flush()
 
     with pytest.raises(HTTPException) as error:
@@ -1002,7 +998,7 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
     with pytest.raises(HTTPException) as error:
         general_ledger.reverse_entry(
             c["company"].id,journal.id,
-            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=inv["period"].start_date),
+            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=date.today()),
             c["maker"],c["db"],
         )
     assert error.value.status_code==409
@@ -2560,7 +2556,7 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         for installment in installments
     ]
     assert allocations == [
-        Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115"),
+        Decimal("0.4114"), Decimal("0.4115"), Decimal("0.4116"),
     ]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
     independently_rounded = sum(

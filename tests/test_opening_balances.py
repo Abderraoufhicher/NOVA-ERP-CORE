@@ -47,9 +47,10 @@ def test_opening_batch_creates_balanced_gl_journal_and_posts( opening_context):
         batch_number="OB-START-001",opening_date=today,currency="AED",lines=[
             opening_balances.OpeningLineInput(account_id=c["cash"].id,debit=Decimal("5000")),
             opening_balances.OpeningLineInput(account_id=c["loan"].id,credit=Decimal("3000")),
+            opening_balances.OpeningLineInput(account_id=c["cash"].id,credit=Decimal("2000")),
         ]),c["maker"],c["db"])
     assert batch["total_debit"]=="5000.0000"
-    assert batch["total_credit"]=="3000.0000"
+    assert batch["total_credit"]=="5000.0000"
     approved=opening_balances.approve_opening_batch(c["company"].id,batch["id"],c["approver"],c["db"])
     assert approved["status"]=="approved"
     prepared=opening_balances.prepare_opening_journal(c["company"].id,batch["id"],

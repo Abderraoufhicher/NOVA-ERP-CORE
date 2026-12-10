@@ -1103,7 +1103,7 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
             raise HTTPException(409, "Supplier invoice date is outside the active tax profile period")
 
     seen, prepared = set(), []
-    subtotal_sum = tax_sum = total_sum = Decimal("0")
+    subtotal_sum = tax_sum = total_sum = withholding_sum = Decimal("0")
     for line in payload.lines:
         if po_type == "award":
             if not line.purchase_order_item_id or line.manual_purchase_order_item_id:
@@ -1208,6 +1208,7 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         subtotal_sum += line_subtotal
         tax_sum += line_tax
         total_sum += line_total
+        withholding_sum += Decimal(str(snap["withholding_amount"] or 0))
         prepared.append(AccountsInvoiceLine(
             company_id=company_id, invoice_id=invoice.id,
             purchase_order_item_id=line.purchase_order_item_id,
@@ -1229,8 +1230,10 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         raise HTTPException(422, "Invoice line subtotals do not equal the invoice subtotal")
     if abs(tax_sum - Decimal(str(invoice.tax_amount))) > tolerance:
         raise HTTPException(422, "Invoice line taxes do not equal the invoice tax amount")
-    if abs(total_sum - Decimal(str(invoice.total_amount))) > tolerance:
-        raise HTTPException(422, "Invoice line totals do not equal the invoice total")
+    # Invoice total is the net supplier payable; withholding is deducted from
+    # gross invoice-line totals and posted separately to its liability account.
+    if abs((total_sum - withholding_sum) - Decimal(str(invoice.total_amount))) > tolerance:
+        raise HTTPException(422, "Invoice line totals less withholding do not equal the net invoice payable")
     db.add_all(prepared)
     db.flush()
     return prepared

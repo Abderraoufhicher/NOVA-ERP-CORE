@@ -258,7 +258,7 @@ def test_grni_cannot_be_cleared_until_receipt_valuation_journal_is_posted(ap_tax
         reference_id=c["po"].id,created_by=maker.id)
     db.add(movement);db.flush()
     bin_row = InventoryBin(company_id=company.id, warehouse_id=warehouse.id,
-        bin_code="DEFAULT", name="Default bin", is_default=True, created_by=maker.id)
+        bin_code="GRNI-DEFAULT", name="Default bin", is_default=True, created_by=maker.id)
     db.add(bin_row); db.flush()
     db.add(InventoryBalance(company_id=company.id,warehouse_id=warehouse.id,
         item_id=item.id,bin_id=bin_row.id,quantity=Decimal("2")))
@@ -316,7 +316,7 @@ def test_supplier_invoice_posting_rejects_reversed_receipt_grni_journal(ap_tax_c
         db,company.id,c["invoice"],
         accounts.InvoiceLinesCreate(lines=[accounts.InvoiceLineInput(
             manual_purchase_order_item_id=c["po_line"].id,quantity=Decimal("2"),
-            unit="hour",unit_price=Decimal("50"))])
+            unit="hour",unit_price=Decimal("50"),tax_code_id=c["code"].id)])
     )[0]
     period=FiscalPeriod(company_id=company.id,name="FY-RECEIPT-REVERSAL",
         start_date=date.today()-timedelta(days=1),
@@ -824,7 +824,7 @@ def test_historical_wac_tax_preview_preserves_company_value_across_warehouse_tra
     source_balance.quantity -= Decimal("1")
     destination_bin = InventoryBin(
         company_id=c["company"].id, warehouse_id=destination.id,
-        bin_code="DEFAULT", name="Default bin", is_default=True, created_by=c["maker"].id,
+        bin_code="TRANSFER-DEST", name="Default bin", is_default=True, created_by=c["maker"].id,
     )
     c["db"].add(destination_bin); c["db"].flush()
     c["db"].add(InventoryBalance(
@@ -1014,7 +1014,7 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
     with pytest.raises(HTTPException) as error:
         general_ledger.reverse_entry(
             c["company"].id,journal.id,
-            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=inv["period"].start_date),
+            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=date.today()),
             c["maker"],c["db"],
         )
     assert error.value.status_code==409
@@ -1060,7 +1060,7 @@ def test_ap_withholding_posts_net_supplier_payable_and_liability(ap_tax_context,
     c["code"].regime_type="withholding"
     c["code"].withholding_payable_account_id=withholding_account.id
     c["invoice"].tax_amount=Decimal("5")
-    c["invoice"].total_amount=Decimal("100")
+    c["invoice"].total_amount=Decimal("95")
     c["db"].flush()
 
     lines=accounts._persist_invoice_lines(c["db"],c["company"].id,c["invoice"],

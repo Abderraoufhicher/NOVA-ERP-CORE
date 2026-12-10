@@ -1171,7 +1171,7 @@ def test_ap_reverse_charge_posts_input_and_output_tax_without_inflating_supplier
     c["code"].treatment="reverse_charge"
     c["code"].output_tax_account_id=output_account.id
     c["invoice"].tax_amount=Decimal("0")
-    c["invoice"].total_amount=Decimal("95")
+    c["invoice"].total_amount=Decimal("100")
     c["db"].flush()
 
     line=accounts._persist_invoice_lines(c["db"],c["company"].id,c["invoice"],

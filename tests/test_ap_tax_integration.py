@@ -16,7 +16,7 @@ from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine
 from app.procurement.general_ledger_models import LedgerAccount, FiscalPeriod, JournalEntry, JournalLine
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
 from app.procurement import accounts, tax, general_ledger
-from app.procurement.inventory_models import InventoryWarehouse, InventoryItem, InventoryMovement, InventoryBalance, InventoryValuationBalance, InventoryCostAdjustment, InventoryWACReplayAdjustment, ManualInventoryReceipt, ManualInventoryReceiptLine, InventoryCostTransaction, InventoryInvoiceCostSettlement
+from app.procurement.inventory_models import InventoryWarehouse, InventoryBin, InventoryItem, InventoryMovement, InventoryBalance, InventoryValuationBalance, InventoryCostAdjustment, InventoryWACReplayAdjustment, ManualInventoryReceipt, ManualInventoryReceiptLine, InventoryCostTransaction, InventoryInvoiceCostSettlement
 from app.procurement.inventory_costing import receive_cost, issue_cost, capitalize_nonrecoverable_tax, simulate_wac_replay, summarize_wac_replay, preview_nonrecoverable_inventory_tax_replay, transfer_cost, adjustment_in_cost
 
 
@@ -126,6 +126,7 @@ def test_ap_tax_reconciliation_compares_snapshots_to_posted_gl(ap_tax_context, m
         manual_purchase_order_item_id=c["po_line"].id,quantity=Decimal("2"),unit="hour",
         unit_price=Decimal("50"),tax_code_id=c["code"].id)])
     line=accounts._persist_invoice_lines(c["db"],c["company"].id,c["invoice"],payload)[0]
+    c["invoice"].status = "approved"
     period=FiscalPeriod(company_id=c["company"].id,name="FY-RECON",
         start_date=date.today()-timedelta(days=30),end_date=date.today()+timedelta(days=30),status="open")
     c["db"].add(period);c["db"].flush()
@@ -174,6 +175,12 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
         system_key="inventory", is_active=True)
     db.add_all([warehouse, item, inventory_account])
     db.flush()
+    bin_row = InventoryBin(
+        company_id=company.id, warehouse_id=warehouse.id, bin_code="DEFAULT",
+        name="Default bin", is_default=True, is_active=True, created_by=maker.id,
+    )
+    db.add(bin_row)
+    db.flush()
     period = FiscalPeriod(company_id=company.id, name="FY-INV-TAX",
         start_date=date.today()-timedelta(days=30),
         end_date=date.today()+timedelta(days=30), status="open")
@@ -186,7 +193,7 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
     db.flush()
     db.add(InventoryBalance(
         company_id=company.id, warehouse_id=warehouse.id,
-        item_id=item.id, quantity=Decimal("2"),
+        item_id=item.id, bin_id=bin_row.id, quantity=Decimal("2"),
     ))
     db.flush()
     receipt_tx = receive_cost(db, company_id=company.id, warehouse_id=warehouse.id,
@@ -250,8 +257,11 @@ def test_grni_cannot_be_cleared_until_receipt_valuation_journal_is_posted(ap_tax
         source_receipt_line_id=receipt_line.id,reference_type="manual_purchase_order",
         reference_id=c["po"].id,created_by=maker.id)
     db.add(movement);db.flush()
+    bin_row = InventoryBin(company_id=company.id, warehouse_id=warehouse.id,
+        bin_code="DEFAULT", name="Default bin", is_default=True, created_by=maker.id)
+    db.add(bin_row); db.flush()
     db.add(InventoryBalance(company_id=company.id,warehouse_id=warehouse.id,
-        item_id=item.id,quantity=Decimal("2")))
+        item_id=item.id,bin_id=bin_row.id,quantity=Decimal("2")))
     db.flush()
     tx=receive_cost(db,company_id=company.id,warehouse_id=warehouse.id,
         item_id=item.id,movement=movement,quantity=Decimal("2"),
@@ -670,7 +680,7 @@ def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cog
     inv = _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=True)
     physical = InventoryBalance(
         company_id=c["company"].id, warehouse_id=inv["warehouse"].id,
-        item_id=inv["item"].id, quantity=Decimal("1"),
+        item_id=inv["item"].id, bin_id=inv["bin"].id, quantity=Decimal("1"),
     )
     c["db"].add(physical)
     c["db"].flush()
@@ -808,9 +818,14 @@ def test_historical_wac_tax_preview_preserves_company_value_across_warehouse_tra
         InventoryBalance.item_id == inv["item"].id,
     ).with_for_update())
     source_balance.quantity -= Decimal("1")
+    destination_bin = InventoryBin(
+        company_id=c["company"].id, warehouse_id=destination.id,
+        bin_code="DEFAULT", name="Default bin", is_default=True, created_by=c["maker"].id,
+    )
+    c["db"].add(destination_bin); c["db"].flush()
     c["db"].add(InventoryBalance(
         company_id=c["company"].id, warehouse_id=destination.id,
-        item_id=inv["item"].id, quantity=Decimal("1"),
+        item_id=inv["item"].id, bin_id=destination_bin.id, quantity=Decimal("1"),
     ))
     c["db"].flush()
     transfer_cost(

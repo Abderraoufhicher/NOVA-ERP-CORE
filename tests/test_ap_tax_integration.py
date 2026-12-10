@@ -2591,3 +2591,28 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_supplier_invoice_uploader_cannot_review_own_invoice(ap_tax_context, monkeypatch, decision):
+    c = ap_tax_context
+    invoice = c["invoice"]
+    invoice.status = "pending_review"
+    invoice.match_status = "matched"
+    monkeypatch.setattr(accounts, "_refresh_match", lambda db, row: None)
+
+    review = getattr(accounts, f"{decision}_invoice")
+    with pytest.raises(HTTPException) as forbidden:
+        review(
+            c["company"].id,
+            invoice.id,
+            accounts.InvoiceReview(note="Review attempt"),
+            c["db"],
+            c["maker"],
+        )
+
+    assert forbidden.value.status_code == 403
+    c["db"].refresh(invoice)
+    assert invoice.status == "pending_review"
+    assert invoice.reviewed_by is None
+    assert invoice.reviewed_at is None

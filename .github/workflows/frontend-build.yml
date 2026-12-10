@@ -4,14 +4,15 @@ name: NOVA Frontend Build
 on:
   push:
     branches:
-      - nova-repair
+      - main
+      - feat/bank-fx-revaluation-implementation
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"
 
   pull_request:
     branches:
-      - nova-repair
+      - main
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"

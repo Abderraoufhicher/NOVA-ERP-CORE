@@ -4,7 +4,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, inspect, pool
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -77,11 +77,11 @@ def run_migrations_online() -> None:
             )
 
             with context.begin_transaction():
-                try:
+                if inspect(connection).has_table("alembic_version"):
                     before = connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version ORDER BY version_num"
                     ).scalars().all()
-                except Exception:
+                else:
                     before = ["alembic_version_not_present"]
                 print("NOVA Alembic revisions before upgrade:", before)
                 context.run_migrations()

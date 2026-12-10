@@ -6,6 +6,7 @@ on:
       - main
       - nova-repair
       - feat/bank-fx-revaluation-implementation
+      - ci/validate-postgres-migrations
   pull_request:
     branches:
       - nova-repair
@@ -55,6 +56,16 @@ jobs:
 
       - name: Record tested revision
         run: git rev-parse HEAD
+
+      - name: Validate PostgreSQL migration chain
+        env:
+          SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
+          DATABASE_URL: "postgresql+psycopg://nova_test_user:nova_test_password@localhost:5432/nova_test"
+        run: |
+          alembic upgrade head
+          alembic current
+          alembic heads
+
 
       - name: Run test suite
         env:

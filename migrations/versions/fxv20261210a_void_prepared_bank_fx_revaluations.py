@@ -16,7 +16,7 @@ def upgrade():
             sa.Column(
                 "voided_by",
                 sa.Integer(),
-                sa.ForeignKey("users.id"),
+                sa.ForeignKey("users.id", name="fk_bank_fx_revaluations_voided_by_users"),
                 nullable=True,
             )
         )

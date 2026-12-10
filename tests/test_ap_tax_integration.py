@@ -1272,10 +1272,6 @@ def test_supplier_installment_posts_realized_fx_loss_against_invoice_carrying_va
         due_date=date.today(), status="paid", external_payment_reference="BANK-FX-001",
         paid_at=datetime.now(timezone.utc), recorded_by=c["maker"].id)
     c["db"].add(installment)
-    c["db"].add(CompanyMembership(
-        company_id=c["company"].id, user_id=c["maker"].id,
-        role="company_admin", is_active=True,
-    ))
     c["db"].commit()
     result = accounts.prepare_installment_ledger_payment(
         c["company"].id, c["invoice"].id, installment.id,
@@ -1985,6 +1981,8 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         reference_type="supplier_invoice", reference_id=invoice.id,
         request_hash="e"*64, created_by=c["maker"].id,
     )
+    db.add(invoice_journal)
+    db.flush()
     db.add(invoice_journal)
     db.flush()
     reversal_draft = JournalEntry(

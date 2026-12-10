@@ -2345,17 +2345,19 @@ def test_period_close_flags_posted_partial_payment_with_draft_journal(ap_tax_con
         reference_type="supplier_payment", reference_id="partial-close-inconsistent",
         request_hash="5"*64, created_by=c["maker"].id,
     )
+    db.add(journal)
+    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=c["invoice"].id,
         installment_id=installment.id, amount=Decimal("25.0000"),
         currency="AED", payment_date=today,
         external_payment_reference="CLOSE-INCONSISTENT-001",
-        status="posted", exchange_rate=Decimal("1"),
+        status="draft_journal", exchange_rate=Decimal("1"),
         carrying_base_amount=Decimal("25.0000"),
         cash_account_id=cash.id, journal_entry_id=journal.id,
         recorded_by=c["maker"].id,
     )
-    db.add_all([journal, payment])
+    db.add(payment)
     db.flush()
     journal.reference_id = payment.id
     db.commit()
@@ -2421,6 +2423,8 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         reference_type="supplier_payment", reference_id="aging-cutoff-payment",
         request_hash="2"*64, created_by=c["maker"].id,
     )
+    db.add(payment_journal)
+    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=invoice.id,
         installment_id=installment.id, amount=Decimal("25.0000"),
@@ -2431,7 +2435,7 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         cash_account_id=cash.id, journal_entry_id=payment_journal.id,
         recorded_by=c["maker"].id,
     )
-    db.add_all([payment_journal, payment])
+    db.add(payment)
     db.flush()
     payment_journal.reference_id = payment.id
     db.add(JournalLine(

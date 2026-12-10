@@ -735,7 +735,7 @@ def _inventory_receipt_cost_for_po_line(
         ):
             raise HTTPException(
                 409,
-                "A posted receipt has mismatched item, warehouse, purchase-order, quantity, or currency/exchange-rate links across its receipt line, stock movement, order, and valuation record. Reconcile it before clearing GRNI.",
+                "A posted receipt has mismatched item, warehouse, or quantity, purchase-order, or currency/exchange-rate links across its receipt line, stock movement, order, and valuation record. Reconcile it before clearing GRNI.",
             )
         if Decimal(str(tx.total_cost)) <= 0:
             continue

@@ -85,12 +85,14 @@ def _ap_installment_carrying_base_amount(
     cumulative_transaction_amount = Decimal("0")
     prior_carrying_amount = Decimal("0")
     for index, row in enumerate(installments):
-        if index == len(installments) - 1:
-            cumulative_transaction_amount = expected_total
-        else:
-            cumulative_transaction_amount += Decimal(str(row.amount)).quantize(Decimal("0.0001"))
+        cumulative_transaction_amount += Decimal(str(row.amount)).quantize(Decimal("0.0001"))
+        normalized_cumulative_amount = (
+            expected_total
+            if index == len(installments) - 1
+            else (cumulative_transaction_amount * expected_total / scheduled_total)
+        )
         cumulative_carrying_amount = _ap_base_currency_amount(
-            cumulative_transaction_amount, invoice_exchange_rate,
+            normalized_cumulative_amount, invoice_exchange_rate,
         )
         if row.id == installment.id:
             allocated = cumulative_carrying_amount - prior_carrying_amount

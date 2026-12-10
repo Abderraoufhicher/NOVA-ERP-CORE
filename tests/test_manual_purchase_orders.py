@@ -996,7 +996,7 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
             receipt_number="GRN-3WAY-001",
             lines=[{
                 "purchase_order_item_id": po_line["id"],
-                "quantity": "3",
+                "quantity": "1",
             }],
         ),
         user=context["manager"],

@@ -15,7 +15,7 @@ from app.procurement.manual_purchase_orders import ManualPurchaseOrder, ManualPu
 from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine, AccountsInstallment, AccountsInstallmentPayment, ChequeRequest
 from app.procurement.general_ledger_models import LedgerAccount, FiscalPeriod, JournalEntry, JournalLine
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
-from app.procurement import accounts, tax, general_ledger
+from app.procurement import accounts, tax, general_ledger, general_ledger
 from app.procurement.inventory_models import InventoryWarehouse, InventoryItem, InventoryMovement, InventoryBalance, InventoryValuationBalance, InventoryCostAdjustment, InventoryWACReplayAdjustment, ManualInventoryReceipt, ManualInventoryReceiptLine, InventoryCostTransaction, InventoryInvoiceCostSettlement
 from app.procurement.inventory_costing import receive_cost, issue_cost, capitalize_nonrecoverable_tax, simulate_wac_replay, summarize_wac_replay, preview_nonrecoverable_inventory_tax_replay, transfer_cost, adjustment_in_cost
 
@@ -68,6 +68,7 @@ def ap_tax_context(monkeypatch):
         content_type="application/pdf",file_size=4,file_data=b"test",uploaded_by=maker.id)
     db.add(invoice);db.commit()
     monkeypatch.setattr(accounts,"_member",lambda *args,**kwargs: None)
+    monkeypatch.setattr(general_ledger,"require_company_access",lambda *args,**kwargs: SimpleNamespace(role="company_admin"))
     yield {"db":db,"maker":maker,"approver":approver,"company":company,"supplier":supplier,
         "po":po,"po_line":po_line,"invoice":invoice,"code":code,"rule":rule,
         "input_account":input_account,"payable":payable,"cost":cost}
@@ -1414,7 +1415,7 @@ def test_ap_withholding_and_reverse_charge_do_not_create_false_po_tax_variance(a
 
     for index, treatment in enumerate(("withholding", "reverse_charge"), start=1):
         c["code"].treatment = treatment
-        c["code"].regime_type = treatment
+        c["code"].regime_type = "withholding" if treatment == "withholding" else "vat_gst"
         c["code"].withholding_payable_account_id = (
             withholding_account.id if treatment == "withholding" else None
         )
@@ -1644,7 +1645,10 @@ def test_supplier_statement_reports_original_and_base_currency_balances(ap_tax_c
         reference_type="supplier_invoice", reference_id=c["invoice"].id,
         request_hash="d"*64, created_by=c["maker"].id, posted_by=c["maker"].id,
     )
-    c["db"].add_all([period, journal])
+    c["db"].add(period)
+    c["db"].flush()
+    journal.period_id = period.id
+    c["db"].add(journal)
     c["db"].flush()
     c["db"].add_all([
         JournalLine(company_id=c["company"].id, entry_id=journal.id,

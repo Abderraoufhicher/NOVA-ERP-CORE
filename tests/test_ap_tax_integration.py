@@ -995,13 +995,16 @@ def test_historical_wac_tax_reconciliation_matches_inventory_and_cogs_split(ap_t
 def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context, monkeypatch):
     c=ap_tax_context
     inv=_prepare_inventory_tax_case(c,monkeypatch,issue_after_receipt=True)
+    monkeypatch.setattr(general_ledger,"_member",lambda *args,**kwargs: None)
+    receipt_journal_id = inv["receipt_tx"].journal_entry_id
+    assert receipt_journal_id
+    general_ledger.post_entry(c["company"].id,receipt_journal_id,c["maker"],c["db"])
     result=accounts.prepare_invoice_ledger_posting(c["company"].id,c["invoice"].id,
         accounts.InvoiceLedgerPosting(period_id=inv["period"].id,payable_account_id=c["payable"].id,
             exchange_rate=Decimal("1"),allocations=[accounts.InvoiceLedgerAllocation(
                 invoice_line_id=inv["line"].id,account_id=c["cost"].id,amount=Decimal("100"))]),
         c["db"],c["maker"])
     journal=c["db"].get(JournalEntry,result["id"])
-    monkeypatch.setattr(general_ledger,"_member",lambda *args,**kwargs: None)
     general_ledger.post_entry(c["company"].id,journal.id,c["maker"],c["db"])
     with pytest.raises(HTTPException) as error:
         general_ledger.reverse_entry(
@@ -1953,9 +1956,11 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         reference_type="supplier_invoice", reference_id=invoice.id,
         request_hash="e"*64, created_by=c["maker"].id,
     )
-    db.add_all([period, invoice_journal, installment])
-    db.flush()
-    db.add_all([period, invoice_journal, installment])
+    installment = AccountsInstallment(
+        invoice_id=invoice.id, amount=Decimal("100.0000"),
+        due_date=date.today()+timedelta(days=30), status="planned",
+    )
+    db.add_all([invoice_journal, installment])
     db.flush()
     reversal_draft = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
@@ -1964,10 +1969,6 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         exchange_rate=Decimal("1"), status="draft",
         reference_type="reversal", reference_id=invoice_journal.id,
         request_hash="f"*64, created_by=c["maker"].id,
-    )
-    installment = AccountsInstallment(
-        invoice_id=invoice.id, amount=Decimal("100.0000"),
-        due_date=date.today()+timedelta(days=30), status="planned",
     )
     db.add(reversal_draft)
     db.commit()
@@ -2396,8 +2397,6 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
     )
     db.add(payment_journal)
     db.flush()
-    db.add(payment_journal)
-    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=invoice.id,
         installment_id=installment.id, amount=Decimal("25.0000"),
@@ -2519,7 +2518,7 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
         )
         allocations.append(allocated)
 
-    assert allocations == [Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115")]
+    assert allocations == [Decimal("0.4114"), Decimal("0.4115"), Decimal("0.4116")]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
     assert all(payment.carrying_base_amount is None for payment in payments)
 

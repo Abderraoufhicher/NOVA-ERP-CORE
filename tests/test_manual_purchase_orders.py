@@ -1238,7 +1238,7 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
         CompanyMembership.company_id == context["company"].id,
         CompanyMembership.user_id == context["manager"].id,
     ))
-    membership.role = "accounts_manager"
+    membership.role = "company_admin"
     db.commit()
     post_pending_receipt_cost_journals(context)
 

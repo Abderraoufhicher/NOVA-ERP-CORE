@@ -1637,6 +1637,8 @@ def test_supplier_statement_reports_original_and_base_currency_balances(ap_tax_c
         company_id=c["company"].id, name="AP-STATEMENT-FX",
         start_date=today-timedelta(days=5), end_date=today+timedelta(days=5), status="open",
     )
+    c["db"].add(period)
+    c["db"].flush()
     journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-STATEMENT-FX", entry_date=today,
@@ -1930,6 +1932,8 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-PENDING-REVERSAL-INV", entry_date=date.today(),
@@ -1984,6 +1988,8 @@ def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_conte
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-LEGACY-REF-GUARD", entry_date=date.today(),
@@ -2021,6 +2027,8 @@ def test_partial_payment_rejects_legacy_reference_on_another_installment(ap_tax_
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-OTHER-LEGACY-REF", entry_date=date.today(),
@@ -2340,6 +2348,8 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         start_date=cutoff-timedelta(days=10),
         end_date=cutoff+timedelta(days=10), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-AGING-CUTOFF-INV", entry_date=cutoff-timedelta(days=2),

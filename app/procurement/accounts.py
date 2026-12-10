@@ -1230,7 +1230,7 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
     # Reverse-charge tax is calculated outside the supplier consideration,
     # so calculate_tax already keeps it out of gross_amount. Only withholding
     # is deducted from the line gross total to reach the supplier payable.
-    if abs((total_sum - withholding_sum) - Decimal(str(invoice.total_amount)) > tolerance:
+    if abs((total_sum - withholding_sum) - Decimal(str(invoice.total_amount))) > tolerance:
         raise HTTPException(422, "Invoice line totals less withholding do not equal the net invoice payable")
     db.add_all(prepared)
     db.flush()

@@ -4,10 +4,11 @@ name: NOVA Automated Tests
 on:
   push:
     branches:
-      - nova-repair
+      - main
+      - feat/bank-fx-revaluation-implementation
   pull_request:
     branches:
-      - nova-repair
+      - main
   workflow_dispatch:
 
 permissions:

@@ -2609,7 +2609,7 @@ def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(a
     def simulate_unique_constraint_race():
         raise IntegrityError("INSERT accounts_invoices", {}, Exception("duplicate key"))
 
-    monkeypatch.setattr(c["db"], "commit", simulate_unique_constraint_race)
+    monkeypatch.setattr(c["db"], "flush", simulate_unique_constraint_race)
     with pytest.raises(HTTPException) as conflict:
         asyncio.run(accounts.upload_invoice(
             c["company"].id,

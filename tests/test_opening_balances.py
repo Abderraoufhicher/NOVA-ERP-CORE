@@ -47,7 +47,6 @@ def test_opening_batch_creates_balanced_gl_journal_and_posts( opening_context):
         batch_number="OB-START-001",opening_date=today,currency="AED",lines=[
             opening_balances.OpeningLineInput(account_id=c["cash"].id,debit=Decimal("5000")),
             opening_balances.OpeningLineInput(account_id=c["loan"].id,credit=Decimal("5000")),
-            opening_balances.OpeningLineInput(account_id=c["cash"].id,credit=Decimal("2000")),
         ]),c["maker"],c["db"])
     assert batch["total_debit"]=="5000.0000"
     assert batch["total_credit"]=="5000.0000"

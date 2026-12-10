@@ -471,18 +471,10 @@ def _refresh_invoice_line_match(
                 f"{line.description}: PO net unit price {expected_unit_price.quantize(Decimal('0.0001'))}, "
                 f"invoice unit price {actual_unit_price.quantize(Decimal('0.0001'))}"
             )
-        non_po_tax = sum(
-            (Decimal(str(line.withholding_amount or 0)) for line in invoice_lines),
-            Decimal("0"),
-        ) + sum(
-            (
-                Decimal(str(line.tax_amount or 0))
-                for line in invoice_lines
-                if line.tax_treatment == "reverse_charge"
-            ),
-            Decimal("0"),
-        )
-        comparable_tax = Decimal(str(row.tax_amount)) - non_po_tax
+        # Header tax already excludes withholding and reverse-charge tax;
+        # comparing it after subtracting those amounts again creates false
+        # purchase-order tax variances.
+        comparable_tax = Decimal(str(row.tax_amount))
         expected_tax = (
             Decimal(str(row.subtotal))
             * Decimal(str(getattr(po, "tax_amount", 0) or 0))
@@ -747,10 +739,11 @@ def _inventory_receipt_cost_for_po_line(
         receipt_journal = db.get(JournalEntry, tx.journal_entry_id)
         if receipt_journal is None:
             raise HTTPException(409, "A receipt valuation journal is missing; GRNI cannot be cleared safely")
-        if receipt_journal.status != "posted" or tx.accounting_status != "posted":
+        expected_accounting_status = "posted" if receipt_journal.status == "posted" else "draft_created"
+        if receipt_journal.status not in ("draft", "posted") or tx.accounting_status != expected_accounting_status:
             raise HTTPException(
                 409,
-                "The inventory receipt valuation journal and cost transaction must both be posted before GRNI can be cleared by a supplier invoice.",
+                "The inventory receipt valuation journal and cost transaction are not in a valid draft or posted lifecycle state.",
             )
     item_ids = {receipt_line.item_id for _tx, _movement, receipt_line, _receipt in rows}
     if len(item_ids) != 1:
@@ -3094,11 +3087,19 @@ def prepare_invoice_ledger_posting(
         raise HTTPException(422, "Tax-coded invoices use their snapshotted input-tax accounts; do not select a manual tax account")
     recoverable_tax_total = sum((Decimal(str(line.recoverable_tax_amount)) for line in coded_tax_lines), Decimal("0"))
     nonrecoverable_tax_total = sum((Decimal(str(line.nonrecoverable_tax_amount)) for line in coded_tax_lines), Decimal("0"))
-    snapshot_withholding_total = sum(
-        (Decimal(str(line.withholding_amount or 0)) for line in coded_tax_lines), Decimal("0")
+    reverse_charge_tax_total = sum(
+        (
+            Decimal(str(line.tax_amount or 0))
+            for line in coded_tax_lines
+            if line.tax_treatment == "reverse_charge"
+        ),
+        Decimal("0"),
     )
-    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total != invoice_tax:
-        raise HTTPException(409, "Invoice tax snapshots do not reconcile to recoverable and nonrecoverable supplier tax")
+    # The invoice header tax excludes self-assessed reverse-charge tax and
+    # withholding. Recoverable + nonrecoverable input tax includes reverse
+    # charge, so remove that amount before reconciling to supplier-charged tax.
+    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total - reverse_charge_tax_total != invoice_tax:
+        raise HTTPException(409, "Invoice tax snapshots do not reconcile to supplier-charged tax")
     if not coded_tax_lines and invoice_tax > 0 and not payload.tax_account_id:
         raise HTTPException(422, "Select the input-tax recoverable account")
     if not coded_tax_lines and invoice_tax == 0 and payload.tax_account_id:

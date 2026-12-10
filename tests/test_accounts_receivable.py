@@ -15,6 +15,7 @@ from app.models import User
 from app.procurement.models import Company
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine
 from app.procurement.ar_models import ARCustomer, ARInvoice, ARPayment, ARInvoiceLine, ARCreditNote, ARCreditNoteLine
+from app.procurement.bank_models import BankAccount
 from app.procurement.general_ledger_models import LedgerAccount
 from app.procurement import ar, general_ledger
 
@@ -29,6 +30,20 @@ def ar_context(monkeypatch):
     other_company = Company(name="Other AR Company", country="AE", currency="AED")
     db.add_all([user, company, other_company])
     db.flush()
+    bank_gl = LedgerAccount(
+        company_id=company.id, code="1010", name="AR Test Bank",
+        account_type="asset", normal_balance="debit", system_key="bank", is_active=True,
+    )
+    db.add(bank_gl)
+    db.flush()
+    db.add_all([
+        BankAccount(company_id=company.id, account_code="AR-AED", bank_name="Test Bank",
+                    display_name="AR AED Account", currency="AED", ledger_account_id=bank_gl.id,
+                    status="active"),
+        BankAccount(company_id=company.id, account_code="AR-USD", bank_name="Test Bank",
+                    display_name="AR USD Account", currency="USD", ledger_account_id=bank_gl.id,
+                    status="active"),
+    ])
     today = date.today()
     period = FiscalPeriod(company_id=company.id, name="AR Test Period",
                           start_date=today - timedelta(days=30),

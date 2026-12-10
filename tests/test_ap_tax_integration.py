@@ -2614,7 +2614,7 @@ def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(a
             for row in c["db"].new
         )
         if invoice_is_pending:
-            raise IntegrityError("INSERT accounts_invoices", {}, Exception("duplicate key violates uq_accounts_invoice_company_supplier_number"))
+            raise IntegrityError("INSERT accounts_invoices", {}, Exception("UNIQUE constraint failed: accounts_invoices.company_id, accounts_invoices.supplier_id, accounts_invoices.invoice_number"))
         return original_flush(*args, **kwargs)
 
     monkeypatch.setattr(c["db"], "flush", simulate_unique_constraint_race)

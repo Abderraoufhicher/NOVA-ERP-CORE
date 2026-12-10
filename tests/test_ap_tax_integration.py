@@ -2614,7 +2614,7 @@ def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(a
             for row in c["db"].new
         )
         if invoice_is_pending:
-            raise IntegrityError("INSERT accounts_invoices", {}, Exception("duplicate key"))
+            raise IntegrityError("INSERT accounts_invoices", {}, Exception("duplicate key violates uq_accounts_invoice_company_supplier_number"))
         return original_flush(*args, **kwargs)
 
     monkeypatch.setattr(c["db"], "flush", simulate_unique_constraint_race)
@@ -2640,3 +2640,47 @@ def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(a
         AccountsInvoice.company_id == c["company"].id,
         AccountsInvoice.invoice_number == "SUP-CONCURRENT-001",
     )) is None
+
+
+def test_invoice_upload_does_not_mislabel_other_integrity_errors_as_duplicate(ap_tax_context, monkeypatch):
+    import asyncio
+
+    c = ap_tax_context
+
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    monkeypatch.setattr(accounts, "_member", lambda *args, **kwargs: None)
+    original_flush = c["db"].flush
+
+    def simulate_foreign_key_failure(*args, **kwargs):
+        invoice_is_pending = any(
+            isinstance(row, AccountsInvoice) and row.invoice_number == "SUP-FK-FAIL-001"
+            for row in c["db"].new
+        )
+        if invoice_is_pending:
+            raise IntegrityError("INSERT accounts_invoices", {}, Exception("foreign key constraint failed"))
+        return original_flush(*args, **kwargs)
+
+    monkeypatch.setattr(c["db"], "flush", simulate_foreign_key_failure)
+    with pytest.raises(IntegrityError):
+        asyncio.run(accounts.upload_invoice(
+            c["company"].id,
+            "SUP-FK-FAIL-001",
+            c["supplier"].id,
+            "AED",
+            Decimal("100.0000"),
+            Decimal("0.0000"),
+            Decimal("100.0000"),
+            c["po"].id,
+            "manual",
+            None,
+            None,
+            PDFUpload(),
+            c["db"],
+            c["maker"],
+        ))

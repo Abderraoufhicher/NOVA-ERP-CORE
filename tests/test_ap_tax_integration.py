@@ -1955,6 +1955,8 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
     )
     db.add_all([period, invoice_journal, installment])
     db.flush()
+    db.add_all([period, invoice_journal, installment])
+    db.flush()
     reversal_draft = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-PENDING-REVERSAL-DRAFT", entry_date=date.today(),
@@ -2394,6 +2396,8 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
     )
     db.add(payment_journal)
     db.flush()
+    db.add(payment_journal)
+    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=invoice.id,
         installment_id=installment.id, amount=Decimal("25.0000"),
@@ -2520,7 +2524,7 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
     assert all(payment.carrying_base_amount is None for payment in payments)
 
 
-def test_ap_partial_payment_carrying_allocation_requires_prior_payment_snapshot(ap_tax_context):
+def test_ap_partial_payment_carrying_allocation_uses_cumulative_prior_amounts(ap_tax_context):
     c = ap_tax_context
     invoice = c["invoice"]
     invoice.total_amount = Decimal("1.0000")

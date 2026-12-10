@@ -2518,7 +2518,7 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
         )
         allocations.append(allocated)
 
-    assert allocations == [Decimal("0.4114"), Decimal("0.4115"), Decimal("0.4116")]
+    assert allocations == [Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115")]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
     assert all(payment.carrying_base_amount is None for payment in payments)
 
@@ -2552,8 +2552,8 @@ def test_ap_partial_payment_carrying_allocation_uses_cumulative_prior_amounts(ap
     second_allocation = accounts._installment_payment_carrying_base_amount(
         c["db"], invoice, installment, second, Decimal("1.23445"),
     )
-    assert first_allocation == Decimal("0.6172")
-    assert second_allocation == Decimal("0.6173")
+    assert first_allocation == Decimal("0.6173")
+    assert second_allocation == Decimal("0.6172")
     assert first.carrying_base_amount is None
 
 

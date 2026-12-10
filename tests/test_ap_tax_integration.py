@@ -30,6 +30,10 @@ def ap_tax_context(monkeypatch):
     approver=User(phone="+971500000082",full_name="AP Tax Approver",hashed_password="test",role="client")
     company=Company(name="AP Tax Company",country="AE",currency="AED")
     db.add_all([maker,approver,company]);db.flush()
+    db.add(CompanyMembership(
+        company_id=company.id, user_id=maker.id, role="company_admin", is_active=True,
+    ))
+    db.flush()
     supplier=ProcurementSupplier(company_id=company.id,name="AP Tax Supplier",supplier_code="AP-TAX-01")
     db.add(supplier);db.flush()
     po=ManualPurchaseOrder(company_id=company.id,supplier_id=supplier.id,po_number="MPO-TAX-01",
@@ -177,12 +181,18 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
         system_key="inventory", is_active=True)
     db.add_all([warehouse, item, inventory_account])
     db.flush()
-    bin_row = InventoryBin(
-        company_id=company.id, warehouse_id=warehouse.id, bin_code="DEFAULT",
-        name="Default bin", is_default=True, is_active=True, created_by=maker.id,
-    )
-    db.add(bin_row)
-    db.flush()
+    bin_row = db.scalar(select(InventoryBin).where(
+        InventoryBin.company_id == company.id,
+        InventoryBin.warehouse_id == warehouse.id,
+        InventoryBin.is_default.is_(True),
+    ))
+    if bin_row is None:
+        bin_row = InventoryBin(
+            company_id=company.id, warehouse_id=warehouse.id, bin_code="TAX-DEFAULT",
+            name="Default bin", is_default=True, is_active=True, created_by=maker.id,
+        )
+        db.add(bin_row)
+        db.flush()
     period = FiscalPeriod(company_id=company.id, name="FY-INV-TAX",
         start_date=date.today()-timedelta(days=30),
         end_date=date.today()+timedelta(days=30), status="open")
@@ -259,9 +269,15 @@ def test_grni_cannot_be_cleared_until_receipt_valuation_journal_is_posted(ap_tax
         source_receipt_line_id=receipt_line.id,reference_type="manual_purchase_order",
         reference_id=c["po"].id,created_by=maker.id)
     db.add(movement);db.flush()
-    bin_row = InventoryBin(company_id=company.id, warehouse_id=warehouse.id,
-        bin_code="GRNI-DEFAULT", name="Default bin", is_default=True, created_by=maker.id)
-    db.add(bin_row); db.flush()
+    bin_row = db.scalar(select(InventoryBin).where(
+        InventoryBin.company_id == company.id,
+        InventoryBin.warehouse_id == warehouse.id,
+        InventoryBin.is_default.is_(True),
+    ))
+    if bin_row is None:
+        bin_row = InventoryBin(company_id=company.id, warehouse_id=warehouse.id,
+            bin_code="GRNI-DEFAULT", name="Default bin", is_default=True, created_by=maker.id)
+        db.add(bin_row); db.flush()
     db.add(InventoryBalance(company_id=company.id,warehouse_id=warehouse.id,
         item_id=item.id,bin_id=bin_row.id,quantity=Decimal("2")))
     db.flush()
@@ -824,11 +840,17 @@ def test_historical_wac_tax_preview_preserves_company_value_across_warehouse_tra
         InventoryBalance.item_id == inv["item"].id,
     ).with_for_update())
     source_balance.quantity -= Decimal("1")
-    destination_bin = InventoryBin(
-        company_id=c["company"].id, warehouse_id=destination.id,
-        bin_code="TRANSFER-DEST", name="Default bin", is_default=True, created_by=c["maker"].id,
-    )
-    c["db"].add(destination_bin); c["db"].flush()
+    destination_bin = c["db"].scalar(select(InventoryBin).where(
+        InventoryBin.company_id == c["company"].id,
+        InventoryBin.warehouse_id == destination.id,
+        InventoryBin.is_default.is_(True),
+    ))
+    if destination_bin is None:
+        destination_bin = InventoryBin(
+            company_id=c["company"].id, warehouse_id=destination.id,
+            bin_code="TRANSFER-DEST", name="Default bin", is_default=True, created_by=c["maker"].id,
+        )
+        c["db"].add(destination_bin); c["db"].flush()
     c["db"].add(InventoryBalance(
         company_id=c["company"].id, warehouse_id=destination.id,
         item_id=inv["item"].id, bin_id=destination_bin.id, quantity=Decimal("1"),

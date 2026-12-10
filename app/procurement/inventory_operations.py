@@ -68,7 +68,7 @@ def _require_existing_cost_transaction(
     ):
         raise HTTPException(
             409,
-            "The existing stock movement has no matching base-currency valuation record; reconcile it before treating this request as an idempotent replay.",
+            "The existing stock movement has no matching valuation record in the base-currency cost ledger; reconcile it before treating this request as an idempotent replay.",
         )
 
     if tx.journal_entry_id:

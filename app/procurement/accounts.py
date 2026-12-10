@@ -77,13 +77,18 @@ def _ap_installment_carrying_base_amount(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in installments),
         Decimal("0"),
     )
-    if scheduled_total != expected_total:
+    # Permit only a one-unit fourth-decimal shortfall; the final installment
+    # absorbs that rounding remainder so total carrying value remains exact.
+    if scheduled_total > expected_total or expected_total - scheduled_total > Decimal("0.0001"):
         raise HTTPException(409, "The supplier installment schedule no longer equals the invoice net payable")
 
     cumulative_transaction_amount = Decimal("0")
     prior_carrying_amount = Decimal("0")
-    for row in installments:
-        cumulative_transaction_amount += Decimal(str(row.amount)).quantize(Decimal("0.0001"))
+    for index, row in enumerate(installments):
+        if index == len(installments) - 1:
+            cumulative_transaction_amount = expected_total
+        else:
+            cumulative_transaction_amount += Decimal(str(row.amount)).quantize(Decimal("0.0001"))
         cumulative_carrying_amount = _ap_base_currency_amount(
             cumulative_transaction_amount, invoice_exchange_rate,
         )
@@ -736,7 +741,7 @@ def _inventory_receipt_cost_for_po_line(
         ):
             raise HTTPException(
                 409,
-                "A posted receipt has mismatched item, warehouse, purchase-order, quantity, or currency/exchange-rate links across its receipt line, stock movement, order, and valuation record. Reconcile it before clearing GRNI.",
+                "A posted receipt has mismatched item, warehouse, or quantity (including purchase-order and currency/exchange-rate link inconsistencies) across its receipt line, stock movement, order, and valuation record. Reconcile it before clearing GRNI.",
             )
         if Decimal(str(tx.total_cost)) <= 0:
             continue

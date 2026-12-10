@@ -592,7 +592,7 @@ def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depe
     ):
         raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
     if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):
-        raise HTTPException(422, "The inventory_cost idempotency namespace is reserved for a controlled inventory workflow; bank FX uses its own controlled workflow namespace")
+        raise HTTPException(422, "This idempotency namespace is reserved for a controlled inventory or bank FX workflow; the inventory_cost idempotency namespace is restricted to the inventory costing workflow")
     rate = Decimal(payload.exchange_rate).quantize(Q8, rounding=ROUND_HALF_UP)
     if currency == base_currency and rate != Decimal("1"):
         raise HTTPException(422, "Exchange rate must equal 1 for the company base currency")
@@ -1560,7 +1560,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                 LedgerAccount.id == bank.ledger_account_id,
                 LedgerAccount.is_active.is_(True),
             ))
-            expected_fx_type = "income" if gain_or_loss_key == "fx_gain" else "expense"
+            expected_fx_type = "revenue" if gain_or_loss_key == "fx_gain" else "expense"
             expected_fx_normal_balance = "credit" if gain_or_loss_key == "fx_gain" else "debit"
             if (
                 bank_ledger is None

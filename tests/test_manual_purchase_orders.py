@@ -164,6 +164,18 @@ def create_payload(supplier_id):
     )
 
 
+def post_pending_receipt_cost_journals(context):
+    db = context["db"]
+    company_id = context["company"].id
+    pending = db.scalars(select(InventoryCostTransaction).where(
+        InventoryCostTransaction.company_id == company_id,
+        InventoryCostTransaction.journal_entry_id.is_not(None),
+        InventoryCostTransaction.accounting_status == "draft_created",
+    )).all()
+    for transaction in pending:
+        post_entry(company_id, transaction.journal_entry_id, context["manager"], db)
+
+
 def create_order(context):
     return create_manual_purchase_order(
         company_id=context["company"].id,
@@ -1007,6 +1019,7 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
         user=context["manager"],
         db=db,
     )
+    post_pending_receipt_cost_journals(context)
     _refresh_match(db, invoice)
     assert invoice.match_status == "matched"
     assert "Three-way match passed" in invoice.match_notes
@@ -1026,6 +1039,7 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
         user=context["manager"],
         db=db,
     )
+    post_pending_receipt_cost_journals(context)
 
     price_variance_invoice = AccountsInvoice(
         company_id=context["company"].id,
@@ -1207,6 +1221,7 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
         db=db,
     )
     assert first_receipt["lines"][0]["item_id"] == second_receipt["lines"][0]["item_id"]
+    post_pending_receipt_cost_journals(context)
 
     payable = LedgerAccount(
         company_id=context["company"].id,

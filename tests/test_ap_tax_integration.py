@@ -2634,3 +2634,59 @@ def test_cheque_eligible_invoice_does_not_expose_foreign_company_supplier_or_po(
     assert result[0]["purchase_order_number"] is None
     assert "CONFIDENTIAL FOREIGN SUPPLIER" not in str(result)
     assert "FOREIGN-PO-SECRET" not in str(result)
+
+
+def test_create_cheque_request_rejects_foreign_company_purchase_order(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    db = c["db"]
+    monkeypatch.setattr(accounts, "_cheque_member", lambda *args, **kwargs: None)
+    foreign_company = Company(name="Foreign PO Company", country="AE", currency="AED")
+    db.add(foreign_company)
+    db.flush()
+    foreign_supplier = ProcurementSupplier(
+        company_id=foreign_company.id,
+        name="Foreign PO Supplier",
+        supplier_code="FOREIGN-PO-SUP-01",
+    )
+    db.add(foreign_supplier)
+    db.flush()
+    foreign_po = ManualPurchaseOrder(
+        company_id=foreign_company.id,
+        supplier_id=foreign_supplier.id,
+        po_number="FOREIGN-PO-REQUEST-SECRET",
+        status="issued",
+        currency="AED",
+        subtotal=Decimal("100"),
+        tax_amount=Decimal("0"),
+        discount_amount=Decimal("0"),
+        total_amount=Decimal("100"),
+        supplier_name_snapshot=foreign_supplier.name,
+        created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=c["invoice"].id,
+        amount=Decimal(str(c["invoice"].total_amount)),
+        due_date=date.today(),
+        status="planned",
+    )
+    c["invoice"].status = "approved"
+    c["invoice"].manual_purchase_order_id = foreign_po.id
+    db.add_all([foreign_po, installment])
+    db.commit()
+
+    with pytest.raises(HTTPException) as foreign_po_error:
+        accounts.create_cheque_request(
+            c["company"].id,
+            accounts.ChequeRequestCreate(
+                invoice_id=c["invoice"].id,
+                installment_id=installment.id,
+                amount=Decimal(str(installment.amount)),
+                reason="Supplier settlement",
+            ),
+            db,
+            c["maker"],
+        )
+    assert foreign_po_error.value.status_code == 409
+    assert db.scalar(select(ChequeRequest).where(
+        ChequeRequest.invoice_id == c["invoice"].id
+    )) is None

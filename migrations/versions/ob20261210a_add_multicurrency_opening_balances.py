@@ -29,12 +29,20 @@ def upgrade():
     target_columns = ["company_id", "opening_date", "currency"]
 
     unique_names = {item.get("name") for item in uniques}
-    equivalent_unique = any(
+    equivalent_constraint = any(
         item.get("column_names") == target_columns for item in uniques
-    ) or any(
-        item.get("unique") and item.get("column_names") == target_columns
-        for item in indexes
     )
+    standalone_indexes = [
+        item for item in indexes
+        if item.get("unique")
+        and item.get("column_names") == target_columns
+        and not item.get("duplicates_constraint")
+    ]
+    # Normalize a standalone unique index into a named UNIQUE constraint so
+    # the following void-audit migration can replace it with a partial index.
+    if not equivalent_constraint:
+        for item in standalone_indexes:
+            op.drop_index(item["name"], table_name="opening_balance_batches")
 
     with op.batch_alter_table("opening_balance_batches") as batch_op:
         if legacy_name in unique_names:
@@ -43,7 +51,7 @@ def upgrade():
             batch_op.add_column(
                 sa.Column("exchange_rate", sa.Numeric(18, 8), nullable=False, server_default="1")
             )
-        if not equivalent_unique and target_name not in unique_names:
+        if not equivalent_constraint and target_name not in unique_names:
             batch_op.create_unique_constraint(target_name, target_columns)
 
 

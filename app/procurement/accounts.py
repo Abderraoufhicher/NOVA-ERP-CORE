@@ -132,13 +132,26 @@ def _installment_payment_carrying_base_amount(
     )).all()
     if not payments or all(row.id != payment.id for row in payments):
         raise HTTPException(409, "The supplier payment is not part of this active installment")
+    installment_amount = Decimal(str(installment.amount)).quantize(Decimal("0.0001"))
+    installment_carrying = _ap_installment_carrying_base_amount(
+        db, invoice, installment, invoice_exchange_rate,
+    )
+    active_total = sum(
+        (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in payments),
+        Decimal("0"),
+    )
+    rounding_complete = Decimal("0") <= installment_amount - active_total <= Decimal("0.0001")
     cumulative = Decimal("0")
     prior_carrying = Decimal("0")
-    for row in payments:
+    for index, row in enumerate(payments):
         cumulative += Decimal(str(row.amount)).quantize(Decimal("0.0001"))
-        if cumulative > Decimal(str(installment.amount)).quantize(Decimal("0.0001")):
+        if cumulative > installment_amount:
             raise HTTPException(409, "Active supplier payments exceed their installment amount")
-        cumulative_carrying = _ap_base_currency_amount(cumulative, invoice_exchange_rate)
+        cumulative_carrying = (
+            installment_carrying
+            if rounding_complete and index == len(payments) - 1
+            else _ap_base_currency_amount(cumulative, invoice_exchange_rate)
+        )
         allocated = cumulative_carrying - prior_carrying
         if row.carrying_base_amount is not None:
             stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
@@ -514,22 +527,16 @@ def _refresh_invoice_line_match(
                 f"{line.description}: invoiced {billed_qty} {po_line.unit}, received {received_qty} {po_line.unit}"
             )
 
-    if awaiting and price_variances:
-        row.match_status = "exception"
+    if price_variances:
+        row.match_status = "price_variance"
         row.match_notes = (
-            "Invoice price differs from the discounted PO price while posted receipt quantities are still incomplete: "
+            "Manager approval with a written variance justification is required for the discounted PO price; "
+            "the invoice will post the difference to the inventory purchase-price-variance account. "
             + "; ".join(price_variances[:5] + awaiting[:5])
         )
     elif awaiting:
         row.match_status = "awaiting_receipt"
         row.match_notes = "Waiting for sufficient posted receipts: " + "; ".join(awaiting[:5])
-    elif price_variances:
-        row.match_status = "price_variance"
-        row.match_notes = (
-            "Manager approval with a written variance justification is required; "
-            "the invoice will post the difference to the inventory purchase-price-variance account. "
-            + "; ".join(price_variances[:5])
-        )
     else:
         row.match_status = "matched"
         row.match_notes = (

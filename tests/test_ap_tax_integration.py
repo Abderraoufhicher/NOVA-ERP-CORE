@@ -1009,7 +1009,7 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
     with pytest.raises(HTTPException) as error:
         general_ledger.reverse_entry(
             c["company"].id,journal.id,
-            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=date.today()),
+            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=journal.entry_date),
             c["maker"],c["db"],
         )
     assert error.value.status_code==409

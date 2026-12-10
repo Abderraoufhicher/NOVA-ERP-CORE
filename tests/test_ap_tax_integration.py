@@ -2593,8 +2593,9 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
     assert independently_rounded == Decimal("1.2342")
 
 
-def test_cheque_eligible_invoice_does_not_expose_foreign_company_supplier_or_po(ap_tax_context):
+def test_cheque_eligible_invoice_does_not_expose_foreign_company_supplier_or_po(ap_tax_context, monkeypatch):
     c = ap_tax_context
+    monkeypatch.setattr(accounts, "_cheque_member", lambda *args, **kwargs: None)
     db = c["db"]
     foreign_company = Company(name="Foreign AP Company", country="AE", currency="AED")
     db.add(foreign_company)
@@ -2669,9 +2670,11 @@ def test_create_cheque_request_rejects_foreign_company_purchase_order(ap_tax_con
         due_date=date.today(),
         status="planned",
     )
+    db.add(foreign_po)
+    db.flush()  # Ensure the generated PO id is assigned before linking the invoice.
     c["invoice"].status = "approved"
     c["invoice"].manual_purchase_order_id = foreign_po.id
-    db.add_all([foreign_po, installment])
+    db.add(installment)
     db.commit()
 
     with pytest.raises(HTTPException) as foreign_po_error:

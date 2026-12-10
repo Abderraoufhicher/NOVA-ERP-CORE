@@ -36,14 +36,17 @@ def ar_context(monkeypatch):
     )
     db.add(bank_gl)
     db.flush()
-    db.add_all([
-        BankAccount(company_id=company.id, account_code="AR-AED", bank_name="Test Bank",
-                    display_name="AR AED Account", currency="AED", ledger_account_id=bank_gl.id,
-                    status="active"),
-        BankAccount(company_id=company.id, account_code="AR-USD", bank_name="Test Bank",
-                    display_name="AR USD Account", currency="USD", ledger_account_id=bank_gl.id,
-                    status="active"),
-    ])
+    bank_aed = BankAccount(
+        company_id=company.id, account_code="AR-AED", bank_name="Test Bank",
+        display_name="AR AED Account", currency="AED", ledger_account_id=bank_gl.id,
+        status="active",
+    )
+    bank_usd = BankAccount(
+        company_id=company.id, account_code="AR-USD", bank_name="Test Bank",
+        display_name="AR USD Account", currency="USD", ledger_account_id=bank_gl.id,
+        status="active",
+    )
+    db.add_all([bank_aed, bank_usd])
     today = date.today()
     period = FiscalPeriod(company_id=company.id, name="AR Test Period",
                           start_date=today - timedelta(days=30),
@@ -52,7 +55,7 @@ def ar_context(monkeypatch):
     db.commit()
     monkeypatch.setattr(ar, "require_company_access", lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
     monkeypatch.setattr(general_ledger, "require_company_access", lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
-    yield {"db": db, "user": user, "company": company, "other_company": other_company, "period": period}
+    yield {"db": db, "user": user, "company": company, "other_company": other_company, "period": period, "bank_aed": bank_aed, "bank_usd": bank_usd}
     db.close()
     Base.metadata.drop_all(engine)
     engine.dispose()
@@ -199,7 +202,7 @@ def test_customer_receipt_posts_realized_fx_gain_against_invoice_carrying_value(
         ar.PaymentCreate(
             payment_reference="FX-RCPT-001", customer_id=customer["id"],
             payment_date=date.today(), currency="USD", exchange_rate=Decimal("3.7"),
-            amount=Decimal("100"),
+            bank_account_id=ctx["bank_usd"].id, amount=Decimal("100"),
             allocations=[ar.PaymentAllocationInput(invoice_id=invoice["id"], amount=Decimal("100"))],
         ),
         ctx["user"], ctx["db"],

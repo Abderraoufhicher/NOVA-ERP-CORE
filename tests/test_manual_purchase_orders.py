@@ -1195,19 +1195,6 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
         db=db,
     )
     assert first_receipt["lines"][0]["item_id"] == second_receipt["lines"][0]["item_id"]
-    receipt_journals = db.scalars(select(JournalEntry).where(
-        JournalEntry.company_id == context["company"].id,
-        JournalEntry.reference_type == "inventory_cost",
-    ).order_by(JournalEntry.entry_date, JournalEntry.id)).all()
-    assert len(receipt_journals) == 2
-    for receipt_journal in receipt_journals:
-        post_entry(
-            company_id=context["company"].id,
-            entry_id=receipt_journal.id,
-            user=context["manager"],
-            db=db,
-        )
-
     payable = LedgerAccount(
         company_id=context["company"].id,
         code="2000",
@@ -1298,6 +1285,27 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
             JournalEntry.reference_type == "supplier_invoice",
             JournalEntry.reference_id == invoice.id,
         ))
+        if index == 1:
+            with pytest.raises(HTTPException) as error:
+                post_entry(
+                    company_id=context["company"].id,
+                    entry_id=invoice_journal.id,
+                    user=context["manager"],
+                    db=db,
+                )
+            assert error.value.status_code == 409
+            receipt_journals = db.scalars(select(JournalEntry).where(
+                JournalEntry.company_id == context["company"].id,
+                JournalEntry.reference_type == "inventory_cost",
+            ).order_by(JournalEntry.entry_date, JournalEntry.id)).all()
+            assert len(receipt_journals) == 2
+            for receipt_journal in receipt_journals:
+                post_entry(
+                    company_id=context["company"].id,
+                    entry_id=receipt_journal.id,
+                    user=context["manager"],
+                    db=db,
+                )
         post_entry(
             company_id=context["company"].id,
             entry_id=invoice_journal.id,

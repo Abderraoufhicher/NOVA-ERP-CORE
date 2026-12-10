@@ -2019,7 +2019,7 @@ def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_conte
         due_date=date.today()+timedelta(days=30), status="planned",
         external_payment_reference="LEGACY-TRANSFER-REFERENCE",
     )
-    db.add_all([period, invoice_journal, installment])
+    db.add_all([invoice_journal, installment])
     db.commit()
 
     with pytest.raises(HTTPException) as duplicate:
@@ -2605,6 +2605,8 @@ def test_legacy_installment_payment_rejects_whitespace_only_external_reference(a
         end_date=date.today()+timedelta(days=5),
         status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id,
         period_id=period.id,

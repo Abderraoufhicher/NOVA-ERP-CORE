@@ -2313,6 +2313,9 @@ def record_installment_partial_payment(
 @router.post("/{invoice_id}/installments/{installment_id}/record-payment")
 def record_installment_payment(company_id: str, invoice_id: str, installment_id: str, payload: PaymentRecord, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _member(db, company_id, user, MANAGER_ROLES)
+    reference = payload.external_payment_reference.strip()
+    if not reference:
+        raise HTTPException(422, "An external payment reference is required")
     invoice_probe = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id, AccountsInvoice.company_id == company_id
     ))
@@ -2357,7 +2360,7 @@ def record_installment_payment(company_id: str, invoice_id: str, installment_id:
     if invoice_reversal:
         raise HTTPException(409, "The supplier invoice journal has been reversed; payment cannot be recorded")
     row.status = "payment_pending_ledger"
-    row.external_payment_reference = payload.external_payment_reference.strip()
+    row.external_payment_reference = reference
     row.paid_at = datetime.now(timezone.utc)
     row.recorded_by = user.id
     db.commit()

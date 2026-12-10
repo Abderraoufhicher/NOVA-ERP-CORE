@@ -2591,3 +2591,43 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+@pytest.mark.asyncio
+async def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    monkeypatch.setattr(accounts, "_member", lambda *args, **kwargs: None)
+
+    def simulate_unique_constraint_race():
+        raise IntegrityError("INSERT accounts_invoices", {}, Exception("duplicate key"))
+
+    monkeypatch.setattr(c["db"], "commit", simulate_unique_constraint_race)
+    with pytest.raises(HTTPException) as conflict:
+        await accounts.upload_invoice(
+            c["company"].id,
+            "SUP-CONCURRENT-001",
+            c["supplier"].id,
+            "AED",
+            Decimal("100.0000"),
+            Decimal("0.0000"),
+            Decimal("100.0000"),
+            c["po"].id,
+            "manual",
+            None,
+            None,
+            PDFUpload(),
+            c["db"],
+            c["maker"],
+        )
+    assert conflict.value.status_code == 409
+    assert c["db"].scalar(select(AccountsInvoice).where(
+        AccountsInvoice.company_id == c["company"].id,
+        AccountsInvoice.invoice_number == "SUP-CONCURRENT-001",
+    )) is None

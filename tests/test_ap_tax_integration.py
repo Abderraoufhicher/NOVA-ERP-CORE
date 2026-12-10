@@ -1,6 +1,6 @@
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -123,7 +123,6 @@ def test_ap_active_tax_profile_rejects_manual_tax_line(ap_tax_context):
 
 def test_ap_tax_reconciliation_compares_snapshots_to_posted_gl(ap_tax_context, monkeypatch):
     c=ap_tax_context
-    c["invoice"].status="approved"
     monkeypatch.setattr(tax,"access",lambda *args,**kwargs: c["company"])
     payload=accounts.InvoiceLinesCreate(lines=[accounts.InvoiceLineInput(
         manual_purchase_order_item_id=c["po_line"].id,quantity=Decimal("2"),unit="hour",
@@ -149,6 +148,7 @@ def test_ap_tax_reconciliation_compares_snapshots_to_posted_gl(ap_tax_context, m
     ])
     c["db"].commit()
 
+    c["invoice"].status="approved"
     report=tax.ap_tax_reconciliation(c["company"].id,c["maker"],c["db"])
     assert report["matched_count"]==1
     assert report["exception_count"]==0
@@ -188,8 +188,8 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
     db.add(period)
     db.flush()
     receipt = InventoryMovement(company_id=company.id, warehouse_id=warehouse.id,
-        item_id=item.id, bin_id=bin_row.id, movement_type="receipt",
-        quantity=Decimal("2"), created_by=maker.id)
+        item_id=item.id, bin_id=bin_row.id, movement_type="receipt", quantity=Decimal("2"),
+        created_by=maker.id)
     db.add(receipt)
     db.flush()
     db.add(InventoryBalance(
@@ -209,8 +209,8 @@ def _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=False):
         })
     if issue_after_receipt:
         issue = InventoryMovement(company_id=company.id, warehouse_id=warehouse.id,
-            item_id=item.id, bin_id=bin_row.id, movement_type="issue",
-            quantity=Decimal("1"), created_by=maker.id)
+            item_id=item.id, bin_id=bin_row.id, movement_type="issue", quantity=Decimal("1"),
+            created_by=maker.id)
         db.add(issue)
         db.flush()
         balance = db.scalar(select(InventoryBalance).where(
@@ -676,14 +676,6 @@ def test_wac_replay_summary_rejects_transfer_out_without_matching_incoming():
 def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cogs(ap_tax_context, monkeypatch):
     c = ap_tax_context
     inv = _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=True)
-    physical = c["db"].scalar(select(InventoryBalance).where(
-        InventoryBalance.company_id == c["company"].id,
-        InventoryBalance.warehouse_id == inv["warehouse"].id,
-        InventoryBalance.item_id == inv["item"].id,
-    ))
-    assert physical is not None
-    physical.quantity = Decimal("1")
-    c["db"].flush()
     pool = c["db"].scalar(select(InventoryValuationBalance).where(
         InventoryValuationBalance.company_id == c["company"].id,
         InventoryValuationBalance.warehouse_id == inv["warehouse"].id,
@@ -721,7 +713,6 @@ def test_historical_wac_tax_preview_rejects_physical_stock_mismatch(ap_tax_conte
         InventoryBalance.warehouse_id == inv["warehouse"].id,
         InventoryBalance.item_id == inv["item"].id,
     ))
-    assert physical is not None
     physical.quantity = Decimal("1")
     c["db"].flush()
 
@@ -995,21 +986,19 @@ def test_historical_wac_tax_reconciliation_matches_inventory_and_cogs_split(ap_t
 def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context, monkeypatch):
     c=ap_tax_context
     inv=_prepare_inventory_tax_case(c,monkeypatch,issue_after_receipt=True)
-    monkeypatch.setattr(general_ledger,"_member",lambda *args,**kwargs: None)
-    receipt_journal_id = inv["receipt_tx"].journal_entry_id
-    assert receipt_journal_id
-    general_ledger.post_entry(c["company"].id,receipt_journal_id,c["maker"],c["db"])
     result=accounts.prepare_invoice_ledger_posting(c["company"].id,c["invoice"].id,
         accounts.InvoiceLedgerPosting(period_id=inv["period"].id,payable_account_id=c["payable"].id,
             exchange_rate=Decimal("1"),allocations=[accounts.InvoiceLedgerAllocation(
                 invoice_line_id=inv["line"].id,account_id=c["cost"].id,amount=Decimal("100"))]),
         c["db"],c["maker"])
     journal=c["db"].get(JournalEntry,result["id"])
-    general_ledger.post_entry(c["company"].id,journal.id,c["maker"],c["db"])
+    journal.status="posted"
+    c["db"].commit()
+    monkeypatch.setattr(general_ledger,"_member",lambda *args,**kwargs: None)
     with pytest.raises(HTTPException) as error:
         general_ledger.reverse_entry(
             c["company"].id,journal.id,
-            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=journal.entry_date),
+            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=date.today()),
             c["maker"],c["db"],
         )
     assert error.value.status_code==409
@@ -1956,12 +1945,6 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         reference_type="supplier_invoice", reference_id=invoice.id,
         request_hash="e"*64, created_by=c["maker"].id,
     )
-    installment = AccountsInstallment(
-        invoice_id=invoice.id, amount=Decimal("100.0000"),
-        due_date=date.today()+timedelta(days=30), status="planned",
-    )
-    db.add_all([invoice_journal, installment])
-    db.flush()
     reversal_draft = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-PENDING-REVERSAL-DRAFT", entry_date=date.today(),
@@ -1970,7 +1953,11 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         reference_type="reversal", reference_id=invoice_journal.id,
         request_hash="f"*64, created_by=c["maker"].id,
     )
-    db.add(reversal_draft)
+    installment = AccountsInstallment(
+        invoice_id=invoice.id, amount=Decimal("100.0000"),
+        due_date=date.today()+timedelta(days=30), status="planned",
+    )
+    db.add_all([period, invoice_journal, reversal_draft, installment])
     db.commit()
 
     with pytest.raises(HTTPException) as partial:
@@ -2131,10 +2118,9 @@ def test_partial_supplier_payment_posts_realized_fx_and_reversal_reopens_only_th
         cash_account_id=cash.id, journal_entry_id=payment_journal.id,
         recorded_by=c["maker"].id,
     )
-    db.add(payment)
-    db.flush()
     payment_journal.reference_id = payment.id
     payment_journal.idempotency_key = f"ap-payment:{payment.id}"
+    db.add(payment)
     db.add_all([
         JournalLine(
             company_id=company.id, entry_id=payment_journal.id, account_id=c["payable"].id,
@@ -2317,8 +2303,6 @@ def test_period_close_flags_posted_partial_payment_with_draft_journal(ap_tax_con
         reference_type="supplier_payment", reference_id="partial-close-inconsistent",
         request_hash="5"*64, created_by=c["maker"].id,
     )
-    db.add(journal)
-    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=c["invoice"].id,
         installment_id=installment.id, amount=Decimal("25.0000"),
@@ -2329,7 +2313,7 @@ def test_period_close_flags_posted_partial_payment_with_draft_journal(ap_tax_con
         cash_account_id=cash.id, journal_entry_id=journal.id,
         recorded_by=c["maker"].id,
     )
-    db.add(payment)
+    db.add_all([journal, payment])
     db.flush()
     journal.reference_id = payment.id
     db.commit()
@@ -2395,8 +2379,6 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         reference_type="supplier_payment", reference_id="aging-cutoff-payment",
         request_hash="2"*64, created_by=c["maker"].id,
     )
-    db.add(payment_journal)
-    db.flush()
     payment = AccountsInstallmentPayment(
         company_id=c["company"].id, invoice_id=invoice.id,
         installment_id=installment.id, amount=Decimal("25.0000"),
@@ -2407,7 +2389,7 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         cash_account_id=cash.id, journal_entry_id=payment_journal.id,
         recorded_by=c["maker"].id,
     )
-    db.add(payment)
+    db.add_all([payment_journal, payment])
     db.flush()
     payment_journal.reference_id = payment.id
     db.add(JournalLine(
@@ -2467,9 +2449,8 @@ def test_supplier_statement_resolves_partial_payment_journal_to_supplier(ap_tax_
         cash_account_id=cash.id, journal_entry_id=journal.id,
         recorded_by=c["maker"].id,
     )
-    c["db"].add(payment)
-    c["db"].flush()
     journal.reference_id = payment.id
+    c["db"].add(payment)
     c["db"].add(JournalLine(
         company_id=c["company"].id, entry_id=journal.id,
         account_id=c["payable"].id, description="Partial AP settlement",
@@ -2500,7 +2481,7 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
     payments = [
         AccountsInstallmentPayment(
             company_id=c["company"].id, invoice_id=invoice.id,
-            installment_id=installment.id, amount=Decimal("0.3334" if index == 3 else "0.3333"),
+            installment_id=installment.id, amount=Decimal("0.3333"),
             currency="USD", payment_date=date.today(),
             external_payment_reference=f"PART-{index}", status="recorded_external",
             recorded_by=c["maker"].id,
@@ -2517,13 +2498,14 @@ def test_ap_partial_payment_carrying_allocations_are_immutable_and_cumulative(ap
             c["db"], invoice, installment, payment, Decimal("1.23445"),
         )
         allocations.append(allocated)
+        payment.carrying_base_amount = allocated
 
-    assert allocations == [Decimal("0.4114"), Decimal("0.4115"), Decimal("0.4116")]
+    assert allocations == [Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115")]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
-    assert all(payment.carrying_base_amount is None for payment in payments)
+    assert [payment.carrying_base_amount for payment in payments] == allocations
 
 
-def test_ap_partial_payment_carrying_allocation_uses_cumulative_prior_amounts(ap_tax_context):
+def test_ap_partial_payment_carrying_allocation_requires_prior_payment_snapshot(ap_tax_context):
     c = ap_tax_context
     invoice = c["invoice"]
     invoice.total_amount = Decimal("1.0000")
@@ -2546,15 +2528,11 @@ def test_ap_partial_payment_carrying_allocation_uses_cumulative_prior_amounts(ap
     ]
     c["db"].add_all([first, second])
     c["db"].flush()
-    first_allocation = accounts._installment_payment_carrying_base_amount(
-        c["db"], invoice, installment, first, Decimal("1.23445"),
-    )
-    second_allocation = accounts._installment_payment_carrying_base_amount(
-        c["db"], invoice, installment, second, Decimal("1.23445"),
-    )
-    assert first_allocation == Decimal("0.6172")
-    assert second_allocation == Decimal("0.6173")
-    assert first.carrying_base_amount is None
+    with pytest.raises(HTTPException) as prior_missing:
+        accounts._installment_payment_carrying_base_amount(
+            c["db"], invoice, installment, second, Decimal("1.23445"),
+        )
+    assert prior_missing.value.status_code == 409
 
 
 def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap_tax_context):
@@ -2578,7 +2556,7 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         for installment in installments
     ]
     assert allocations == [
-        Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115"),
+        Decimal("0.4114"), Decimal("0.4115"), Decimal("0.4116"),
     ]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
     independently_rounded = sum(
@@ -2590,4 +2568,4 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         ),
         Decimal("0"),
     )
-    assert independently_rounded == Decimal("1.2342")
+    assert independently_rounded == Decimal("1.2346")

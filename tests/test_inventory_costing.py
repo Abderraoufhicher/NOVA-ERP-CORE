@@ -775,7 +775,7 @@ def test_inventory_cost_journal_replay_rejects_reversed_and_missing_links():
     from types import SimpleNamespace
 
     tx = SimpleNamespace(
-        journal_entry_id="journal-1", movement_id="movement-1", movement_type="issue",
+        journal_entry_id="journal-1", movement_id="movement-1",
         company_id="company-1", currency="AED", accounting_status="posted",
     )
     journal = SimpleNamespace(

@@ -132,14 +132,28 @@ def _installment_payment_carrying_base_amount(
     )).all()
     if not payments or all(row.id != payment.id for row in payments):
         raise HTTPException(409, "The supplier payment is not part of this active installment")
+    installment_amount = Decimal(str(installment.amount)).quantize(Decimal("0.0001"))
+    installment_carrying = _ap_installment_carrying_base_amount(
+        db, invoice, installment, invoice_exchange_rate,
+    )
     cumulative = Decimal("0")
     prior_carrying = Decimal("0")
-    for row in payments:
-        cumulative += Decimal(str(row.amount)).quantize(Decimal("0.0001"))
-        if cumulative > Decimal(str(installment.amount)).quantize(Decimal("0.0001")):
+    for index, row in enumerate(payments):
+        row_amount = Decimal(str(row.amount)).quantize(Decimal("0.0001"))
+        cumulative += row_amount
+        if cumulative > installment_amount:
             raise HTTPException(409, "Active supplier payments exceed their installment amount")
-        cumulative_carrying = _ap_base_currency_amount(cumulative, invoice_exchange_rate)
-        allocated = cumulative_carrying - prior_carrying
+        if index == len(payments) - 1 and cumulative == installment_amount:
+            # On full settlement, the last payment absorbs the installment's
+            # remaining base-currency rounding unit.
+            allocated = installment_carrying - prior_carrying
+        else:
+            # Round each partial payment from the installment's carrying value,
+            # not from the raw FX conversion of cumulative transaction amounts.
+            allocated = _ap_base_currency_amount(
+                installment_carrying * row_amount / installment_amount,
+                Decimal("1"),
+            )
         if row.carrying_base_amount is not None:
             stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
             if stored != allocated:
@@ -149,7 +163,7 @@ def _installment_payment_carrying_base_amount(
                 raise HTTPException(422, "Payment carrying value is too small to represent in company base currency")
             # Persist only when the payment enters the draft-journal lifecycle.
             return allocated
-        prior_carrying = cumulative_carrying
+        prior_carrying += allocated
     raise HTTPException(409, "The supplier payment carrying value could not be allocated")
 
 

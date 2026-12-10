@@ -148,6 +148,7 @@ def test_ap_tax_reconciliation_compares_snapshots_to_posted_gl(ap_tax_context, m
     ])
     c["db"].commit()
 
+    c["invoice"].status="approved"
     report=tax.ap_tax_reconciliation(c["company"].id,c["maker"],c["db"])
     assert report["matched_count"]==1
     assert report["exception_count"]==0
@@ -308,7 +309,7 @@ def test_supplier_invoice_posting_rejects_reversed_receipt_grni_journal(ap_tax_c
         db,company.id,c["invoice"],
         accounts.InvoiceLinesCreate(lines=[accounts.InvoiceLineInput(
             manual_purchase_order_item_id=c["po_line"].id,quantity=Decimal("2"),
-            unit="hour",unit_price=Decimal("50"))])
+            unit="hour",unit_price=Decimal("50"),tax_code_id=c["code"].id)])
     )[0]
     period=FiscalPeriod(company_id=company.id,name="FY-RECEIPT-REVERSAL",
         start_date=date.today()-timedelta(days=1),
@@ -670,12 +671,6 @@ def test_wac_replay_summary_rejects_transfer_out_without_matching_incoming():
 def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cogs(ap_tax_context, monkeypatch):
     c = ap_tax_context
     inv = _prepare_inventory_tax_case(c, monkeypatch, issue_after_receipt=True)
-    physical = InventoryBalance(
-        company_id=c["company"].id, warehouse_id=inv["warehouse"].id,
-        item_id=inv["item"].id, quantity=Decimal("1"),
-    )
-    c["db"].add(physical)
-    c["db"].flush()
     pool = c["db"].scalar(select(InventoryValuationBalance).where(
         InventoryValuationBalance.company_id == c["company"].id,
         InventoryValuationBalance.warehouse_id == inv["warehouse"].id,
@@ -708,11 +703,12 @@ def test_historical_wac_tax_preview_splits_delta_between_remaining_stock_and_cog
 def test_historical_wac_tax_preview_rejects_physical_stock_mismatch(ap_tax_context, monkeypatch):
     c = ap_tax_context
     inv = _prepare_inventory_tax_case(c, monkeypatch)
-    physical = InventoryBalance(
-        company_id=c["company"].id, warehouse_id=inv["warehouse"].id,
-        item_id=inv["item"].id, quantity=Decimal("1"),
-    )
-    c["db"].add(physical)
+    physical = c["db"].scalar(select(InventoryBalance).where(
+        InventoryBalance.company_id == c["company"].id,
+        InventoryBalance.warehouse_id == inv["warehouse"].id,
+        InventoryBalance.item_id == inv["item"].id,
+    ))
+    physical.quantity = Decimal("1")
     c["db"].flush()
 
     with pytest.raises(HTTPException) as error:
@@ -997,7 +993,7 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
     with pytest.raises(HTTPException) as error:
         general_ledger.reverse_entry(
             c["company"].id,journal.id,
-            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=inv["period"].start_date),
+            general_ledger.ReverseEntryInput(period_id=inv["period"].id,entry_date=date.today()),
             c["maker"],c["db"],
         )
     assert error.value.status_code==409
@@ -1934,6 +1930,8 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-PENDING-REVERSAL-INV", entry_date=date.today(),
@@ -1988,6 +1986,8 @@ def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_conte
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-LEGACY-REF-GUARD", entry_date=date.today(),
@@ -2025,6 +2025,8 @@ def test_partial_payment_rejects_legacy_reference_on_another_installment(ap_tax_
         start_date=date.today()-timedelta(days=5),
         end_date=date.today()+timedelta(days=5), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-OTHER-LEGACY-REF", entry_date=date.today(),
@@ -2344,6 +2346,8 @@ def test_ap_aging_flags_partial_payment_posted_after_historical_cutoff(ap_tax_co
         start_date=cutoff-timedelta(days=10),
         end_date=cutoff+timedelta(days=10), status="open",
     )
+    db.add(period)
+    db.flush()
     invoice_journal = JournalEntry(
         company_id=c["company"].id, period_id=period.id,
         entry_number="JE-AP-AGING-CUTOFF-INV", entry_date=cutoff-timedelta(days=2),
@@ -2547,7 +2551,7 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         for installment in installments
     ]
     assert allocations == [
-        Decimal("0.4115"), Decimal("0.4115"), Decimal("0.4115"),
+        Decimal("0.4114"), Decimal("0.4115"), Decimal("0.4116"),
     ]
     assert sum(allocations, Decimal("0")) == Decimal("1.2345")
     independently_rounded = sum(

@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from decimal import Decimal
 
 import pytest
@@ -68,6 +69,7 @@ def ap_tax_context(monkeypatch):
         content_type="application/pdf",file_size=4,file_data=b"test",uploaded_by=maker.id)
     db.add(invoice);db.commit()
     monkeypatch.setattr(accounts,"_member",lambda *args,**kwargs: None)
+    monkeypatch.setattr(accounts,"require_company_access",lambda *args,**kwargs: SimpleNamespace(role="company_admin"))
     yield {"db":db,"maker":maker,"approver":approver,"company":company,"supplier":supplier,
         "po":po,"po_line":po_line,"invoice":invoice,"code":code,"rule":rule,
         "input_account":input_account,"payable":payable,"cost":cost}

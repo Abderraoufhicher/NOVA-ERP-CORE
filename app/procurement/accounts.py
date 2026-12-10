@@ -1235,8 +1235,8 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         raise HTTPException(422, "Invoice line taxes less withholding and reverse charge do not equal invoice tax")
     # Invoice total is the net supplier payable; withholding is deducted from
     # gross invoice-line totals and posted separately to its liability account.
-    if abs((total_sum - withholding_sum) - Decimal(str(invoice.total_amount))) > tolerance:
-        raise HTTPException(422, "Invoice line totals less withholding do not equal the net invoice payable")
+    if abs((total_sum - withholding_sum - reverse_charge_sum) - Decimal(str(invoice.total_amount))) > tolerance:
+        raise HTTPException(422, "Invoice line totals less withholding and reverse-charge output tax do not equal the net invoice payable")
     db.add_all(prepared)
     db.flush()
     return prepared

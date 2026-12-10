@@ -1084,9 +1084,9 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
         supplier_id=context["supplier"].id,
         invoice_number="INV-3WAY-003",
         currency="AED",
-        subtotal=Decimal("97.5"),
+        subtotal=Decimal("100"),
         tax_amount=Decimal("4.5"),
-        total_amount=Decimal("102"),
+        total_amount=Decimal("104.5"),
         status="pending_review",
         match_status="not_matched",
         original_filename="invoice-3.pdf",
@@ -1105,12 +1105,12 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
             "manual_purchase_order_item_id": po_line["id"],
             "quantity": "1",
             "unit": po_line["unit"],
-            "unit_price": "97.5",
+            "unit_price": "100",
             "tax_amount": "4.5",
         }]),
     )
     _refresh_match(db, tax_variance_invoice)
-    assert tax_variance_invoice.match_status == "exception"
+    assert tax_variance_invoice.match_status == "exception", tax_variance_invoice.match_notes
     assert "tax variance" in tax_variance_invoice.match_notes
 
 

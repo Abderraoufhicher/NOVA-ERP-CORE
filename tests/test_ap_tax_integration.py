@@ -2606,8 +2606,16 @@ def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(a
 
     monkeypatch.setattr(accounts, "_member", lambda *args, **kwargs: None)
 
-    def simulate_unique_constraint_race():
-        raise IntegrityError("INSERT accounts_invoices", {}, Exception("duplicate key"))
+    original_flush = c["db"].flush
+
+    def simulate_unique_constraint_race(*args, **kwargs):
+        invoice_is_pending = any(
+            isinstance(row, AccountsInvoice) and row.invoice_number == "SUP-CONCURRENT-001"
+            for row in c["db"].new
+        )
+        if invoice_is_pending:
+            raise IntegrityError("INSERT accounts_invoices", {}, Exception("duplicate key"))
+        return original_flush(*args, **kwargs)
 
     monkeypatch.setattr(c["db"], "flush", simulate_unique_constraint_race)
     with pytest.raises(HTTPException) as conflict:

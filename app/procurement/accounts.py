@@ -323,9 +323,10 @@ def _refresh_invoice_line_match(
     tax = sum((Decimal(str(line.tax_amount)) for line in invoice_lines), Decimal("0"))
     total = sum((Decimal(str(line.line_total)) for line in invoice_lines), Decimal("0"))
     withholding = sum((Decimal(str(line.withholding_amount or 0)) for line in invoice_lines), Decimal("0"))
+    reverse_charge = sum((Decimal(str(line.tax_amount or 0)) for line in invoice_lines if line.tax_treatment == "reverse_charge"), Decimal("0"))
     if (
         abs(subtotal - Decimal(str(row.subtotal))) > tolerance
-        or abs(tax - Decimal(str(row.tax_amount))) > tolerance
+        or abs((tax - withholding - reverse_charge) - Decimal(str(row.tax_amount))) > tolerance
         or abs((total - withholding) - Decimal(str(row.total_amount))) > tolerance
     ):
         row.match_status = "exception"
@@ -552,10 +553,7 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
         row.match_notes = "Invoice currency differs from purchase order currency"
         return
     withholding_total = _invoice_withholding_total(db, row.id)
-    reverse_charge_total = db.scalar(select(func.coalesce(func.sum(AccountsInvoiceLine.tax_amount), 0)).where(
-        AccountsInvoiceLine.invoice_id == row.id, AccountsInvoiceLine.tax_treatment == "reverse_charge",
-    ))
-    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total - Decimal(str(reverse_charge_total or 0)) != Decimal(str(row.total_amount)):
+    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total != Decimal(str(row.total_amount)):
         row.match_status = "exception"
         row.match_notes = "Invoice subtotal plus tax does not equal invoice total"
         return
@@ -1104,7 +1102,7 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
             raise HTTPException(409, "Supplier invoice date is outside the active tax profile period")
 
     seen, prepared = set(), []
-    subtotal_sum = tax_sum = total_sum = withholding_sum = Decimal("0")
+    subtotal_sum = tax_sum = total_sum = withholding_sum = reverse_charge_sum = Decimal("0")
     for line in payload.lines:
         if po_type == "award":
             if not line.purchase_order_item_id or line.manual_purchase_order_item_id:
@@ -1210,6 +1208,8 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         tax_sum += line_tax
         total_sum += line_total
         withholding_sum += Decimal(str(snap["withholding_amount"] or 0))
+        if snap["tax_treatment"] == "reverse_charge":
+            reverse_charge_sum += line_tax
         prepared.append(AccountsInvoiceLine(
             company_id=company_id, invoice_id=invoice.id,
             purchase_order_item_id=line.purchase_order_item_id,
@@ -1229,8 +1229,10 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
     tolerance = Decimal("0.01")
     if abs(subtotal_sum - Decimal(str(invoice.subtotal))) > tolerance:
         raise HTTPException(422, "Invoice line subtotals do not equal the invoice subtotal")
-    if abs(tax_sum - Decimal(str(invoice.tax_amount))) > tolerance:
-        raise HTTPException(422, "Invoice line taxes do not equal the invoice tax amount")
+    # Withholding and reverse-charge amounts are not supplier-charged tax;
+    # keep them in line snapshots but exclude them from the invoice header tax.
+    if abs((tax_sum - withholding_sum - reverse_charge_sum) - Decimal(str(invoice.tax_amount))) > tolerance:
+        raise HTTPException(422, "Invoice line taxes less withholding and reverse charge do not equal invoice tax")
     # Invoice total is the net supplier payable; withholding is deducted from
     # gross invoice-line totals and posted separately to its liability account.
     if abs((total_sum - withholding_sum) - Decimal(str(invoice.total_amount))) > tolerance:

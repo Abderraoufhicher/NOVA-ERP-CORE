@@ -126,6 +126,7 @@ class Settings(BaseSettings):
         # any deployment-specific CORS origins configured in the environment.
         required = [
             "https://nova-platform-9imo.onrender.com",
+            "https://nova-platform-github-v2.onrender.com",
             "https://nova-platform-gitlab-preview.onrender.com",
             "https://nova-design-review-7cg9.onrender.com",
         ]

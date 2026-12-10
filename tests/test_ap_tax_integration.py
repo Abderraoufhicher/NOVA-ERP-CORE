@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 
 import app.main  # noqa: F401
@@ -2593,8 +2595,7 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
     assert independently_rounded == Decimal("1.2342")
 
 
-@pytest.mark.asyncio
-async def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(ap_tax_context, monkeypatch):
+def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(ap_tax_context, monkeypatch):
     c = ap_tax_context
     class PDFUpload:
         filename = "supplier-invoice.pdf"
@@ -2610,7 +2611,7 @@ async def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conf
 
     monkeypatch.setattr(c["db"], "commit", simulate_unique_constraint_race)
     with pytest.raises(HTTPException) as conflict:
-        await accounts.upload_invoice(
+        asyncio.run(accounts.upload_invoice(
             c["company"].id,
             "SUP-CONCURRENT-001",
             c["supplier"].id,
@@ -2625,7 +2626,7 @@ async def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conf
             PDFUpload(),
             c["db"],
             c["maker"],
-        )
+        ))
     assert conflict.value.status_code == 409
     assert c["db"].scalar(select(AccountsInvoice).where(
         AccountsInvoice.company_id == c["company"].id,

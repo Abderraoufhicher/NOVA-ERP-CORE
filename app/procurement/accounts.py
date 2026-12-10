@@ -322,10 +322,11 @@ def _refresh_invoice_line_match(
     subtotal = sum((Decimal(str(line.line_subtotal)) for line in invoice_lines), Decimal("0"))
     tax = sum((Decimal(str(line.tax_amount)) for line in invoice_lines), Decimal("0"))
     total = sum((Decimal(str(line.line_total)) for line in invoice_lines), Decimal("0"))
+    withholding = sum((Decimal(str(line.withholding_amount or 0)) for line in invoice_lines), Decimal("0"))
     if (
         abs(subtotal - Decimal(str(row.subtotal))) > tolerance
         or abs(tax - Decimal(str(row.tax_amount))) > tolerance
-        or abs(total - Decimal(str(row.total_amount))) > tolerance
+        or abs((total - withholding) - Decimal(str(row.total_amount))) > tolerance
     ):
         row.match_status = "exception"
         row.match_notes = "Invoice line subtotal, tax or total does not reconcile with the invoice header"

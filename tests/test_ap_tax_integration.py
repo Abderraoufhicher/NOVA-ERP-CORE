@@ -2591,3 +2591,46 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+def test_cheque_eligible_invoice_does_not_expose_foreign_company_supplier_or_po(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    foreign_company = Company(name="Foreign AP Company", country="AE", currency="AED")
+    db.add(foreign_company)
+    db.flush()
+    foreign_supplier = ProcurementSupplier(
+        company_id=foreign_company.id,
+        name="CONFIDENTIAL FOREIGN SUPPLIER",
+        supplier_code="FOREIGN-AP-01",
+    )
+    db.add(foreign_supplier)
+    db.flush()
+    foreign_po = ManualPurchaseOrder(
+        company_id=foreign_company.id,
+        supplier_id=foreign_supplier.id,
+        po_number="FOREIGN-PO-SECRET",
+        status="issued",
+        currency="AED",
+        subtotal=Decimal("100"),
+        tax_amount=Decimal("0"),
+        discount_amount=Decimal("0"),
+        total_amount=Decimal("100"),
+        supplier_name_snapshot=foreign_supplier.name,
+        created_by=c["maker"].id,
+    )
+    db.add(foreign_po)
+    db.flush()
+
+    c["invoice"].status = "approved"
+    c["invoice"].supplier_id = foreign_supplier.id
+    c["invoice"].manual_purchase_order_id = foreign_po.id
+    db.commit()
+
+    result = accounts.list_cheque_eligible_invoices(c["company"].id, db, c["maker"])
+
+    assert len(result) == 1
+    assert result[0]["supplier_name"] == "—"
+    assert result[0]["purchase_order_number"] is None
+    assert "CONFIDENTIAL FOREIGN SUPPLIER" not in str(result)
+    assert "FOREIGN-PO-SECRET" not in str(result)

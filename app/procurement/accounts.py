@@ -1004,6 +1004,9 @@ async def upload_invoice(
     user: User = Depends(get_current_user),
 ):
     _member(db, company_id, user)
+    invoice_number = invoice_number.strip()
+    if not invoice_number:
+        raise HTTPException(422, "A supplier invoice number is required")
     name = (file.filename or "invoice").replace("\\", "/").split("/")[-1].replace(chr(34), "").replace("\r", "").replace("\n", "")[:255]
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
@@ -3630,6 +3633,9 @@ def list_cheque_requests(company_id: str, db: Session = Depends(get_db), user: U
 @router.post("/cheque-requests", status_code=201)
 def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _cheque_member(db, company_id, user, CHEQUE_CREATE_ROLES)
+    reason = payload.reason.strip()
+    if len(reason) < 5:
+        raise HTTPException(422, "A cheque request reason of at least five non-whitespace characters is required")
     invoice = db.scalar(
         select(AccountsInvoice).where(
             AccountsInvoice.id == payload.invoice_id,
@@ -3715,7 +3721,7 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
         purchase_order_number_snapshot=po_number,
         amount=payload.amount,
         currency=invoice.currency,
-        reason=payload.reason.strip(),
+        reason=reason,
         status="pending_procurement_approval",
         created_by=user.id,
     )

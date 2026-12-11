@@ -588,3 +588,23 @@
   .app-shell:has(.nova-company-layout) .nova-company-heading h2 { font-size:13px!important; }
   .app-shell:has(.nova-company-layout) .nova-company-content { padding:9px!important; }
 }
+
+
+/* AI agent dashboard: readable status summaries and compact quotation comparisons. */
+.app-shell:has(.nova-company-layout) .nova-dash-agent-list-formatted > div {
+  display:grid!important; grid-template-columns:minmax(110px,.75fr) minmax(0,1.25fr)!important;
+  align-items:start!important; gap:10px!important; padding:9px 0!important;
+  border-bottom:1px solid #e7ebf0!important; min-width:0!important;
+}
+.app-shell:has(.nova-company-layout) .nova-dash-agent-list-formatted > div:last-child { border-bottom:0!important; }
+.app-shell:has(.nova-company-layout) .nova-dash-agent-detail { min-width:0!important; display:grid!important; gap:6px!important; }
+.app-shell:has(.nova-company-layout) .nova-dash-agent-detail > em { display:block!important; font-style:normal!important; color:#526174!important; font-size:11px!important; line-height:1.55!important; overflow-wrap:anywhere!important; }
+.app-shell:has(.nova-company-layout) .nova-dash-quote-list { display:grid!important; gap:5px!important; min-width:0!important; }
+.app-shell:has(.nova-company-layout) .nova-dash-quote { display:grid!important; grid-template-columns:minmax(0,1fr) auto auto!important; gap:8px!important; align-items:center!important; padding:6px 8px!important; border:1px solid #e5eaf0!important; border-radius:6px!important; background:#f8fafc!important; color:#405064!important; font-size:10px!important; min-width:0!important; }
+.app-shell:has(.nova-company-layout) .nova-dash-quote strong { color:#26374b!important; min-width:0!important; overflow-wrap:anywhere!important; }
+.app-shell:has(.nova-company-layout) .nova-dash-quote span { white-space:nowrap!important; }
+@media(max-width:700px) {
+  .app-shell:has(.nova-company-layout) .nova-dash-agent-list-formatted > div { grid-template-columns:1fr!important; gap:5px!important; }
+  .app-shell:has(.nova-company-layout) .nova-dash-quote { grid-template-columns:1fr 1fr!important; }
+  .app-shell:has(.nova-company-layout) .nova-dash-quote strong { grid-column:1/-1!important; }
+}

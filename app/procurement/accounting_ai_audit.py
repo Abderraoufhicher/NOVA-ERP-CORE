@@ -345,12 +345,18 @@ def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20,
         "source_type": row.source_type,
         "source_id": row.source_id,
     } for row in rows]
+    request_id = "NOVA-SCHEDULED-ACCOUNTING-" + uuid4().hex[:16].upper()
     try:
         response = httpx.post(
-            bridge_url + "/api/accounting/audit",
+            bridge_url + "/api/accounting/audit/assess",
             headers={"Authorization": "Bearer " + bridge_token},
-            json={"company_id": company_id, "language": language if language in ("ar", "fr", "en") else "en", "findings": findings},
-            timeout=httpx.Timeout(35.0, connect=5.0),
+            json={
+                "company_id": company_id,
+                "request_id": request_id,
+                "language": language if language in ("ar", "fr", "en") else "en",
+                "findings": findings,
+            },
+            timeout=httpx.Timeout(60.0, connect=5.0),
         )
         response.raise_for_status()
         result = response.json()
@@ -360,18 +366,37 @@ def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20,
             "Fetch.ai accounting report generation failed for company=%s", company_id
         )
         return {"status": "unavailable", "assessments_count": 0}
-    by_id = {str(item.get("finding_id")): item for item in result.get("assessments", []) if isinstance(item, dict)}
+
+    by_id: dict[str, dict[str, Any]] = {}
+    agent_summaries: dict[str, str] = {}
+    for group in result.get("assessments", []):
+        if not isinstance(group, dict):
+            continue
+        agent_key = str(group.get("agent_key") or "")
+        agent_summaries[agent_key] = str(group.get("summary") or "")[:3000]
+        try:
+            items = json.loads(group.get("assessment_json") or "[]")
+        except (TypeError, ValueError):
+            items = []
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and item.get("finding_id"):
+                    item["agent_key"] = agent_key
+                    by_id[str(item["finding_id"])] = item
+
+    generated_at = datetime.now(timezone.utc).isoformat()
     for row in rows:
         assessment = by_id.get(row.id)
         if assessment:
             details = dict(row.details or {})
+            agent_key = str(assessment.get("agent_key") or row.agent_key)
             details["agent_report"] = {
                 "status": str(assessment.get("status") or "unknown"),
-                "summary": str(assessment.get("summary") or "")[:2000],
-                "next_action": str(assessment.get("next_action") or "")[:2000],
-                "provider": str(result.get("summary_provider") or "Fetch.ai"),
-                "management_summary": str(result.get("management_summary") or "")[:3000],
-                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "summary": str(assessment.get("summary") or agent_summaries.get(agent_key, ""))[:2000],
+                "next_action": str(assessment.get("next_action") or row.recommendation)[:2000],
+                "provider": "Fetch.ai / ASI:One",
+                "management_summary": agent_summaries.get(agent_key, "")[:3000],
+                "generated_at": generated_at,
                 "human_review_required": True,
             }
             row.details = details
@@ -379,7 +404,7 @@ def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20,
     return {
         "status": str(result.get("status") or "partial"),
         "assessments_count": len(by_id),
-        "summary_provider": str(result.get("summary_provider") or "Fetch.ai"),
+        "summary_provider": "Fetch.ai / ASI:One",
     }
 
 

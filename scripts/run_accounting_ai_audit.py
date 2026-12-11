@@ -11,7 +11,7 @@ import os
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.procurement.accounting_ai_audit import _run_and_persist
+from app.procurement.accounting_ai_audit import _run_and_persist, enrich_findings_with_fetch_ai
 from app.procurement.models import Company
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -28,6 +28,7 @@ def main() -> int:
         try:
             with SessionLocal() as db:
                 result = _run_and_persist(db, company_id, trigger="scheduled")
+                result["fetch_ai"] = enrich_findings_with_fetch_ai(db, company_id)
             completed += 1
             logger.info(
                 "Accounting audit completed for company=%s findings=%s",

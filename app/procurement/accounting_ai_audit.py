@@ -288,7 +288,7 @@ def _scan_company(db: Session, company_id: str, now: datetime) -> list[dict[str,
     return findings
 
 
-def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20) -> dict[str, Any]:
+def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20, language: str = "en") -> dict[str, Any]:
     """Ask the separate Fetch.ai team to explain verified findings; never changes ledger data."""
     bridge_url = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "").strip().rstrip("/")
     bridge_token = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "").strip()
@@ -319,7 +319,7 @@ def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20)
         response = httpx.post(
             bridge_url + "/api/accounting/audit",
             headers={"Authorization": "Bearer " + bridge_token},
-            json={"company_id": company_id, "language": "en", "findings": findings},
+            json={"company_id": company_id, "language": language if language in ("ar", "fr", "en") else "en", "findings": findings},
             timeout=httpx.Timeout(35.0, connect=5.0),
         )
         response.raise_for_status()
@@ -368,6 +368,7 @@ def _serialize_finding(row: AccountingAuditFinding) -> dict[str, Any]:
 @router.post("/runs", status_code=201)
 def run_accounting_audit(
     company_id: str,
+    language: str = Query(default="en", pattern=r"^(ar|fr|en)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -375,7 +376,7 @@ def run_accounting_audit(
     if db.get(Company, company_id) is None:
         raise HTTPException(404, "Company not found")
     result = _run_and_persist(db, company_id, trigger="manual")
-    result["fetch_ai"] = enrich_findings_with_fetch_ai(db, company_id)
+    result["fetch_ai"] = enrich_findings_with_fetch_ai(db, company_id, language=language)
     return result
 
 

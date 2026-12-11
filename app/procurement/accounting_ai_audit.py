@@ -9,13 +9,12 @@ from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from typing import Any
-import os
-import httpx
 from uuid import uuid4
-
-from fastapi import APIRouter, Depends, HTTPException, Query
-import httpx
+import json
 import os
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     CheckConstraint, DateTime, ForeignKey, JSON, String, Text, UniqueConstraint,

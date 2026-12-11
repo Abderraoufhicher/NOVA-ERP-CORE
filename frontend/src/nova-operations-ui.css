@@ -338,3 +338,10 @@
   .app-shell:has(.nova-company-layout) .nova-company-heading h2 { font-size:13px!important; }
   .app-shell:has(.nova-company-layout) .nova-company-content { padding:8px!important; }
 }
+
+/* Use the freed first viewport row for the active module, not a duplicate dashboard banner. */
+.app-shell:has(.nova-company-layout) .dashboard-welcome { display:none!important; }
+.app-shell:has(.nova-company-layout) .dashboard-page {
+  min-width:0!important; width:100%!important; max-width:100%!important;
+  margin:0!important; padding:0!important; overflow-x:clip!important;
+}

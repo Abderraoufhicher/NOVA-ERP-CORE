@@ -1199,8 +1199,8 @@ export async function getAccountingAIAuditFindings(companyId, status = "open") {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   return request(accountingAIAuditPath(companyId, `/findings${query}`));
 }
-export async function runAccountingAIAudit(companyId) {
-  return postJson(accountingAIAuditPath(companyId, "/runs"), {});
+export async function runAccountingAIAudit(companyId, language = "en") {
+  return postJson(accountingAIAuditPath(companyId, `/runs?language=${encodeURIComponent(language)}`), {});
 }
 export async function updateAccountingAIAuditFinding(companyId, findingId, payload) {
   return request(accountingAIAuditPath(companyId, `/findings/${encodeURIComponent(findingId)}`), {

@@ -17,7 +17,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth_router import router as auth_router
-from app.auth_2fa import router as auth_2fa_router
 from app.models import UserSecurity  # noqa: F401
 from app.company_registration import router as company_registration_router
 from app.token_router import router as token_router
@@ -142,7 +141,6 @@ async def trigger_accounting_ai_audit_after_finance_write(request: Request, call
 
 # Authentication
 app.include_router(auth_router)
-app.include_router(auth_2fa_router)
 app.include_router(company_registration_router)
 app.include_router(token_router)
 

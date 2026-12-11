@@ -262,8 +262,7 @@ def login(
 
     clear_login_failures(email_key)
 
-    from app.auth_2fa import issue_login_challenge
-    return issue_login_challenge(db, user)
+    return {"access_token": create_access_token(str(user.id)), "token_type": "bearer"}
 
 
 @router.post("/service-token", response_model=Token)

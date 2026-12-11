@@ -699,6 +699,99 @@ def test_bank_csv_upload_creates_company_scoped_statement(bank_context):
 
 
 
+
+def test_bank_transfer_prepares_balanced_fee_journal_and_is_idempotent(bank_context):
+    c = bank_context
+    today = date.today()
+    destination_gl = LedgerAccount(
+        company_id=c["company"].id, code="1012", name="Destination Bank",
+        account_type="asset", normal_balance="debit", system_key=None, is_active=True,
+    )
+    source = BankAccount(
+        company_id=c["company"].id, account_code="BANK-TRANSFER-SRC",
+        bank_name="Source Bank", display_name="Source account", currency="AED",
+        ledger_account_id=c["bank_gl"].id, status="active",
+    )
+    c["db"].add(destination_gl)
+    c["db"].flush()
+    destination = BankAccount(
+        company_id=c["company"].id, account_code="BANK-TRANSFER-DST",
+        bank_name="Destination Bank", display_name="Destination account", currency="AED",
+        ledger_account_id=destination_gl.id, status="active",
+    )
+    c["db"].add_all([source, destination])
+    c["db"].commit()
+    payload = banking.BankTransferInput(
+        source_bank_account_id=source.id,
+        destination_bank_account_id=destination.id,
+        period_id=c["period"].id,
+        transfer_date=today,
+        reference="TRANSFER-TEST-001",
+        amount=Decimal("25"),
+        fee=Decimal("2"),
+        fee_account_id=c["expense"].id,
+        exchange_rate=Decimal("1"),
+    )
+
+    prepared = banking.prepare_bank_transfer(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    assert prepared["status"] == "draft"
+    assert prepared["transfer_amount"] == "25.0000"
+    assert prepared["fee"] == "2.0000"
+    journal = c["db"].get(JournalEntry, prepared["journal_entry_id"])
+    assert journal.reference_type == "bank_transfer"
+    lines = c["db"].scalars(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.entry_id == journal.id,
+    )).all()
+    assert len(lines) == 4
+    assert sum((Decimal(str(line.debit)) for line in lines), Decimal("0")) == Decimal("27.0000")
+    assert sum((Decimal(str(line.credit)) for line in lines), Decimal("0")) == Decimal("27.0000")
+    assert sum((Decimal(str(line.debit)) for line in lines if line.account_id == destination_gl.id), Decimal("0")) == Decimal("25.0000")
+    assert sum((Decimal(str(line.debit)) for line in lines if line.account_id == c["expense"].id), Decimal("0")) == Decimal("2.0000")
+
+    repeated = banking.prepare_bank_transfer(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    assert repeated["journal_entry_id"] == journal.id
+    assert c["db"].scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "bank_transfer",
+        JournalEntry.reference_id == "TRANSFER-TEST-001",
+    )) == 1
+
+
+def test_bank_transfer_rejects_cross_currency_accounts(bank_context):
+    c = bank_context
+    today = date.today()
+    foreign_gl = LedgerAccount(
+        company_id=c["company"].id, code="1013", name="Foreign Bank",
+        account_type="asset", normal_balance="debit", system_key=None, is_active=True,
+    )
+    source = BankAccount(
+        company_id=c["company"].id, account_code="BANK-XFER-AED",
+        bank_name="AED Bank", display_name="AED account", currency="AED",
+        ledger_account_id=c["bank_gl"].id, status="active",
+    )
+    c["db"].add(foreign_gl)
+    c["db"].flush()
+    destination = BankAccount(
+        company_id=c["company"].id, account_code="BANK-XFER-USD",
+        bank_name="USD Bank", display_name="USD account", currency="USD",
+        ledger_account_id=foreign_gl.id, status="active",
+    )
+    c["db"].add_all([source, destination])
+    c["db"].commit()
+    payload = banking.BankTransferInput(
+        source_bank_account_id=source.id, destination_bank_account_id=destination.id,
+        period_id=c["period"].id, transfer_date=today, reference="CROSS-CURRENCY-001",
+        amount=Decimal("10"), exchange_rate=Decimal("3.67"),
+    )
+    with pytest.raises(HTTPException) as error:
+        banking.prepare_bank_transfer(c["company"].id, payload, c["user"], c["db"])
+    assert error.value.status_code == 422
+
 def test_bank_fee_prepares_balanced_idempotent_draft_journal(bank_context):
     c=bank_context; today=date.today()
     account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(

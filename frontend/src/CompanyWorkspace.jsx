@@ -1383,7 +1383,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
             </div>
 
             <div>
-              <h2>{user?.is_platform_owner ? "NOVA Enterprises Platform" : (selectedCompany?.name || NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
+              <h2>{user?.is_platform_owner ? "NOVA Enterprises" : (selectedCompany?.name || NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
               <p>{user?.is_platform_owner ? (language === "ar" ? "الإدارة المركزية" : language === "fr" ? "Administration centrale" : "Central Administration") : t.subtitle}</p>
             </div>
           </div>

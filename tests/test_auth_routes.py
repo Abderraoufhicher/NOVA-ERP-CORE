@@ -584,3 +584,27 @@ def test_new_password_reset_request_invalidates_previous_token(
         },
     )
     assert latest_token_response.status_code == 200
+
+
+
+def test_platform_owner_can_sign_in_without_mfa_enrollment(client, monkeypatch):
+    verify_registered_user(client, monkeypatch)
+    monkeypatch.setattr(
+        auth_router.settings,
+        "nova_platform_owner_email",
+        "test@example.com",
+    )
+
+    response = client.post(
+        "/auth/login",
+        data={
+            "username": "test@example.com",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "access_token" in payload
+    assert payload.get("mfa_required") is not True
+    assert "challenge_token" not in payload

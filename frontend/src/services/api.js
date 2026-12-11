@@ -4,12 +4,12 @@ const isCloudflarePages =
   window.location.hostname.endsWith(".pages.dev");
 
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ??
-  (import.meta.env.VITE_SELF_HOSTED === "true"
-    ? ""
-    : isCloudflarePages
-      ? "/api"
-      : "https://nova-api-xpv0.onrender.com")
+  isCloudflarePages
+    ? "/api"
+    : (import.meta.env.VITE_API_BASE_URL ??
+      (import.meta.env.VITE_SELF_HOSTED === "true"
+        ? ""
+        : "https://nova-api-xpv0.onrender.com"))
 ).replace(/\/+$/, "");
 
 const TOKEN_KEY = "nova_access_token";

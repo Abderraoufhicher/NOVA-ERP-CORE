@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 import json
 
 import pytest
@@ -151,7 +152,7 @@ def test_scan_is_company_scoped(audit_db):
 def _add_open_finding(db, company, *, agent_key="ledger_auditor", suffix=""):
     now = datetime.now(timezone.utc)
     row = AccountingAuditFinding(
-        company_id=company.id, fingerprint=(company.id + agent_key + str(suffix)).ljust(64, "0")[:64],
+        company_id=company.id, fingerprint=sha256(f"{company.id}:{agent_key}:{suffix}".encode()).hexdigest(),
         agent_key=agent_key, rule_code="TEST_RULE", severity="high", status="open",
         title="Test finding", description="Verified test evidence",
         recommendation="Review the source record", source_type="test", source_id="test-1",

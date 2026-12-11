@@ -1,16 +1,10 @@
 
-const isCloudflarePages =
-  typeof window !== "undefined" &&
-  window.location.hostname.endsWith(".pages.dev");
+import { resolveApiBaseUrl } from "./apiBaseUrl.js";
 
-export const API_BASE_URL = (
-  isCloudflarePages
-    ? "/api"
-    : (import.meta.env.VITE_API_BASE_URL ??
-      (import.meta.env.VITE_SELF_HOSTED === "true"
-        ? ""
-        : "https://nova-api-xpv0.onrender.com"))
-).replace(/\/+$/, "");
+const currentHostname =
+  typeof window !== "undefined" ? window.location.hostname : "";
+
+export const API_BASE_URL = resolveApiBaseUrl(currentHostname, import.meta.env);
 
 const TOKEN_KEY = "nova_access_token";
 

@@ -16,18 +16,9 @@ function label(value) { return value ?? "—"; }
 function statusText(item) { return item?.status || item?.request_status || item?.po_status || item?.approval_status || "—"; }
 function readableAgentStatus(agent, language, fallback) {
   const raw = agent?.status_detail ?? agent?.status ?? "";
-  if (raw && typeof raw === "object") {
-    const report = formatAgentReport(raw, language);
-    return report.lines.join(" · ");
-  }
-  if (typeof raw !== "string" || !raw.trim()) return fallback;
-  try {
-    const parsed = JSON.parse(raw);
-    const report = formatAgentReport(parsed, language);
-    return report.lines.join(" · ");
-  } catch {
-    return raw.length > 180 ? raw.slice(0, 177) + "…" : raw;
-  }
+  if (!raw) return fallback;
+  const report = formatAgentReport(raw, language);
+  return report.lines.join(" · ") || fallback;
 }
 
 export default function DashboardOverview({ company, language="ar", role="viewer", isPlatformOwner=false, onNavigate }) {

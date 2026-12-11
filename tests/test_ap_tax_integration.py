@@ -1727,7 +1727,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
     assert Decimal(first["amount"]) == Decimal("30.0000")
     assert first["status"] == "recorded_external"
     assert installment.status == "planned"
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, invoice.id, installment.id) == Decimal("30.0000")
 
     retry = accounts.record_installment_partial_payment(
         c["company"].id, invoice.id, installment.id,
@@ -1738,7 +1738,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
         db, c["maker"],
     )
     assert retry["id"] == first["id"]
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, invoice.id, installment.id) == Decimal("30.0000")
 
     with pytest.raises(HTTPException) as overpayment:
         accounts.record_installment_partial_payment(
@@ -1750,7 +1750,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
             db, c["maker"],
         )
     assert overpayment.value.status_code == 422
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, invoice.id, installment.id) == Decimal("30.0000")
 
 
 
@@ -1991,7 +1991,7 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
             db, c["maker"],
         )
     assert legacy.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, invoice.id, installment.id) == Decimal("0")
 
 
 def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_context):
@@ -2075,7 +2075,7 @@ def test_partial_payment_rejects_legacy_reference_on_another_installment(ap_tax_
             db, c["maker"],
         )
     assert ambiguous.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, target.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, invoice.id, target.id) == Decimal("0")
 
 def test_partial_supplier_payment_posts_realized_fx_and_reversal_reopens_only_that_payment(ap_tax_context, monkeypatch):
     c = ap_tax_context
@@ -2591,3 +2591,222 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+def test_installment_output_does_not_mark_payment_paid_until_journal_is_posted(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    today = date.today()
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-AP-INSTALLMENT-OUTPUT-DRAFT",
+        start_date=today - timedelta(days=5),
+        end_date=today + timedelta(days=5),
+        status="open",
+    )
+    installment = AccountsInstallment(
+        invoice_id=c["invoice"].id,
+        amount=Decimal("100.0000"),
+        due_date=today + timedelta(days=30),
+        status="planned",
+    )
+    cash = LedgerAccount(
+        company_id=c["company"].id,
+        code="1098",
+        name="Pending Payment Cash",
+        account_type="asset",
+        normal_balance="debit",
+        system_key="cash",
+        is_active=True,
+    )
+    db.add_all([period, installment, cash])
+    db.flush()
+    journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-AP-INSTALLMENT-OUTPUT-DRAFT",
+        entry_date=today,
+        description="Unposted partial supplier payment",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="draft",
+        reference_type="supplier_payment",
+        reference_id="installment-output-payment-placeholder",
+        request_hash="9" * 64,
+        created_by=c["maker"].id,
+    )
+    db.add(journal)
+    db.flush()
+    payment = AccountsInstallmentPayment(
+        company_id=c["company"].id,
+        invoice_id=c["invoice"].id,
+        installment_id=installment.id,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        payment_date=today,
+        external_payment_reference="INSTALLMENT-OUTPUT-DRAFT-001",
+        status="posted",
+        exchange_rate=Decimal("1"),
+        carrying_base_amount=Decimal("25.0000"),
+        cash_account_id=cash.id,
+        journal_entry_id=journal.id,
+        recorded_by=c["maker"].id,
+    )
+    db.add(payment)
+    db.flush()
+    journal.reference_id = payment.id
+    db.commit()
+
+    result = accounts._installment_out(installment, db)
+
+    assert result["status"] == "payment_pending_ledger"
+    assert result["paid_amount"] == "0.0000"
+    assert result["pending_ledger_amount"] == "25.0000"
+    assert result["payments"][0]["journal_status"] == "draft"
+
+
+def test_ap_aging_flags_posted_payment_linked_to_unrelated_journal(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    cutoff = date.today()
+    invoice.status = "approved"
+    invoice.currency = "AED"
+    invoice.total_amount = Decimal("100.0000")
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-AP-AGING-UNRELATED-PAYMENT-JOURNAL",
+        start_date=cutoff - timedelta(days=5),
+        end_date=cutoff + timedelta(days=5),
+        status="open",
+    )
+    db.add(period)
+    db.flush()
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-AP-AGING-UNRELATED-INV",
+        entry_date=cutoff - timedelta(days=1),
+        description="Posted supplier invoice journal",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="posted",
+        reference_type="supplier_invoice",
+        reference_id=invoice.id,
+        request_hash="a" * 64,
+        created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal("100.0000"),
+        due_date=cutoff + timedelta(days=30),
+        status="partially_paid",
+    )
+    cash = LedgerAccount(
+        company_id=c["company"].id,
+        code="1097",
+        name="Unrelated Journal Cash",
+        account_type="asset",
+        normal_balance="debit",
+        system_key="cash",
+        is_active=True,
+    )
+    db.add_all([invoice_journal, installment, cash])
+    db.flush()
+    payment = AccountsInstallmentPayment(
+        company_id=c["company"].id,
+        invoice_id=invoice.id,
+        installment_id=installment.id,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        payment_date=cutoff,
+        external_payment_reference="AGING-UNRELATED-JOURNAL-001",
+        status="posted",
+        exchange_rate=Decimal("1"),
+        carrying_base_amount=Decimal("25.0000"),
+        cash_account_id=cash.id,
+        journal_entry_id=invoice_journal.id,
+        recorded_by=c["maker"].id,
+    )
+    db.add(payment)
+    db.commit()
+
+    report = accounts.supplier_ap_aging(c["company"].id, cutoff, db, c["maker"])
+    detail = next(row for row in report["invoices"] if row["installment_id"] == installment.id)
+    assert detail["outstanding"] == "100.0000"
+    assert detail["pending_ledger_amount"] == "25.0000"
+    assert detail["payment_status"] == "awaiting_ledger_post"
+
+
+
+def test_installment_output_rejects_posted_payment_linked_to_invoice_journal(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    today = date.today()
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-AP-INSTALLMENT-OUTPUT-UNRELATED",
+        start_date=today - timedelta(days=5),
+        end_date=today + timedelta(days=5),
+        status="open",
+    )
+    installment = AccountsInstallment(
+        invoice_id=c["invoice"].id,
+        amount=Decimal("100.0000"),
+        due_date=today + timedelta(days=30),
+        status="planned",
+    )
+    cash = LedgerAccount(
+        company_id=c["company"].id,
+        code="1096",
+        name="Unrelated Journal Cash",
+        account_type="asset",
+        normal_balance="debit",
+        system_key="cash",
+        is_active=True,
+    )
+    db.add_all([period, installment, cash])
+    db.flush()
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-AP-INSTALLMENT-OUTPUT-UNRELATED",
+        entry_date=today,
+        description="Unrelated posted supplier invoice journal",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="posted",
+        reference_type="supplier_invoice",
+        reference_id=c["invoice"].id,
+        request_hash="b" * 64,
+        created_by=c["maker"].id,
+    )
+    db.add(invoice_journal)
+    db.flush()
+    payment = AccountsInstallmentPayment(
+        company_id=c["company"].id,
+        invoice_id=c["invoice"].id,
+        installment_id=installment.id,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        payment_date=today,
+        external_payment_reference="INSTALLMENT-OUTPUT-UNRELATED-001",
+        status="posted",
+        exchange_rate=Decimal("1"),
+        carrying_base_amount=Decimal("25.0000"),
+        cash_account_id=cash.id,
+        journal_entry_id=invoice_journal.id,
+        recorded_by=c["maker"].id,
+    )
+    db.add(payment)
+    db.commit()
+
+    result = accounts._installment_out(installment, db)
+
+    assert result["status"] == "payment_pending_ledger"
+    assert result["paid_amount"] == "0.0000"
+    assert result["pending_ledger_amount"] == "25.0000"
+    assert result["payments"][0]["journal_status"] is None

@@ -726,9 +726,13 @@ def reconcile_statement(company_id: str, statement_id: str, user: User = Depends
         calculated += amount if line.direction == "inflow" else -amount
     if calculated != Decimal(str(statement.closing_balance)):
         raise HTTPException(409, "Statement opening balance plus transaction lines does not equal its closing balance")
+    # Serialize reconciliation with GL posting: post_entry locks this company's
+    # bank-account rows before it can post a journal that changes a bank ledger.
+    # Holding this row lock through the balance checks prevents a new posting from
+    # slipping between the final ledger snapshot and the reconciled status commit.
     account = db.scalar(select(BankAccount).where(
         BankAccount.company_id == company_id, BankAccount.id == statement.bank_account_id
-    ))
+    ).with_for_update())
     _assert_bank_currency_ledger(db, company_id, account)
 
     # A match is not sufficient if its posted journal was reversed afterwards.

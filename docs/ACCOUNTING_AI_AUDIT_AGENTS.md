@@ -51,4 +51,10 @@ Never commit API keys, JWTs or bridge tokens.
 
 ## Deployment status
 
-The NOVA implementation is in draft PR #38. The shared ASI:One bridge changes are in open PR #27 in the agent repository. No separate accounting Agentverse identity or Render worker is required. The PRs remain unmerged and no production Render service has been changed. The Cron Job is defined in source but has not been deployed. Live ASI:One accounting responses and the five-minute schedule must be verified after review, merge approval and authorized Render configuration.
+- Shared bridge PR #27 is merged. The existing `nova-procurement-agents` Render service is deployed and live with the shared ASI:One accounting routes.
+- NOVA PR #38 is merged. The `nova-api` Render service is deployed and live; the accounting audit migrations reached revision `aib20261211b`.
+- GitHub Actions passed for NOVA automated tests, frontend build and self-hosted container build on the final reviewed code. The self-hosted health-check port mismatch was corrected by explicitly setting `PORT=8000` in the Compose API service.
+- Render confirmed the existing ASI:One model credential is configured, and the bridge successfully verified NOVA central agent-service connectivity.
+- Accounting roles are handled by the same ASI:One model as procurement. No separate accounting uAgents, Agentverse registrations, seeds, addresses or worker were created.
+- The five-minute Cron Job remains defined in `render.yaml` but is not deployed. Render's Blueprint planning returned `need_payment_info`; no Cron resource was created and no billing change was made.
+- A real, authenticated accounting finding has not yet been submitted through the live route, so a completed end-to-end ASI:One assessment is not claimed. Finance-write event triggers and manual audit routes are deployed.

@@ -1,0 +1,188 @@
+/* NOVA Enterprise Operations UI
+ * Shared, presentation-only shell for every authenticated ERP module.
+ * Keeps module workflows, permissions, data and existing controls intact.
+ */
+:root{
+  --nova-ops-ink:#1f1f1f;
+  --nova-ops-text:#202a36;
+  --nova-ops-muted:#667386;
+  --nova-ops-line:#e0e3e8;
+  --nova-ops-canvas:#f4f6f8;
+  --nova-ops-blue:#1768b3;
+  --nova-ops-selected:#d9e8fb;
+}
+.app-shell:has(.nova-company-layout) .topbar{
+  height:42px!important;min-height:42px!important;padding:0 12px!important;
+  position:sticky!important;top:0!important;z-index:500!important;
+  background:var(--nova-ops-ink)!important;color:#f8fafc!important;
+  border:0!important;border-bottom:1px solid #111!important;box-shadow:none!important;
+}
+.app-shell:has(.nova-company-layout) .nova-brand-cluster,
+.app-shell:has(.nova-company-layout) .nova-color-tools{display:none!important}
+.app-shell:has(.nova-company-layout) .topbar:before{
+  content:"Operations";display:block;flex:1;min-width:0;color:#f8fafc;
+  font-size:13px;font-weight:650;letter-spacing:.01em;line-height:42px;
+}
+.app-shell:has(.nova-company-layout) .nova-user-trigger{
+  min-height:32px!important;height:32px!important;padding:0 8px!important;
+  border:1px solid #424242!important;border-radius:4px!important;
+  color:#f8fafc!important;background:#292929!important;box-shadow:none!important;
+}
+.app-shell:has(.nova-company-layout) .nova-user-avatar{
+  width:25px!important;height:25px!important;border-radius:4px!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company{
+  width:100%!important;max-width:none!important;min-height:calc(100vh - 42px)!important;
+  margin:0!important;padding:0!important;background:var(--nova-ops-canvas)!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-header{
+  min-height:48px!important;height:48px!important;margin:0!important;padding:0 14px!important;
+  background:#fff!important;border-bottom:1px solid var(--nova-ops-line)!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-icon{display:none!important}
+.app-shell:has(.nova-company-layout) .nova-company-heading{gap:0!important}
+.app-shell:has(.nova-company-layout) .nova-company-heading h2{
+  margin:0!important;color:#263445!important;font-size:13px!important;font-weight:700!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-heading p{display:none!important}
+.app-shell:has(.nova-company-layout) .nova-company-header-actions{gap:5px!important}
+.app-shell:has(.nova-company-layout) .nova-company-refresh{
+  width:30px!important;height:30px!important;min-height:30px!important;
+  border:1px solid var(--nova-ops-line)!important;border-radius:4px!important;background:#fff!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-layout{
+  direction:ltr!important;display:grid!important;
+  grid-template-columns:52px minmax(0,1fr)!important;gap:0!important;
+  align-items:stretch!important;min-height:calc(100vh - 90px)!important;
+  background:#fff!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-sidebar{
+  position:sticky!important;top:90px!important;align-self:start!important;
+  width:52px!important;height:calc(100vh - 90px)!important;min-height:0!important;
+  overflow:visible!important;padding:8px 5px!important;margin:0!important;
+  border:0!important;border-right:1px solid var(--nova-ops-line)!important;
+  border-radius:0!important;background:#fff!important;color:var(--nova-ops-text)!important;
+  box-shadow:none!important;
+}
+.app-shell:has(.nova-company-layout) .nova-sidebar-brand,
+.app-shell:has(.nova-company-layout) .nova-sidebar-caption{display:none!important}
+.app-shell:has(.nova-company-layout) .nova-sidebar-item{
+  position:relative!important;display:flex!important;align-items:center!important;
+  justify-content:center!important;width:40px!important;height:40px!important;
+  min-height:40px!important;padding:0!important;margin:2px auto 5px!important;
+  gap:0!important;border:0!important;border-radius:5px!important;
+  color:#526174!important;background:transparent!important;font-size:0!important;
+  line-height:0!important;box-shadow:none!important;
+}
+.app-shell:has(.nova-company-layout) .nova-sidebar-item svg{
+  width:17px!important;height:17px!important;flex:0 0 17px!important;
+  color:inherit!important;
+}
+.app-shell:has(.nova-company-layout) .nova-sidebar-item:hover{
+  color:#164f86!important;background:#f0f4f8!important;
+}
+.app-shell:has(.nova-company-layout) .nova-sidebar-item.active{
+  color:#145b98!important;background:#e8f1fa!important;
+  box-shadow:inset 2px 0 0 #2879b9!important;
+}
+.app-shell:has(.nova-company-layout) .nova-sidebar-item[title]:hover:after{
+  content:attr(title);position:absolute;left:47px;top:50%;transform:translateY(-50%);
+  z-index:900;white-space:nowrap;padding:6px 9px;border-radius:4px;
+  background:#202a36;color:#fff;font-size:11px;line-height:1.2;
+  box-shadow:0 3px 12px rgba(0,0,0,.16);pointer-events:none;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content{
+  min-width:0!important;padding:10px 12px 18px!important;
+  color:var(--nova-ops-text)!important;background:#fff!important;
+  font-size:12px!important;line-height:1.45!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(h1,.page-title,.section-title){
+  margin:0 0 7px!important;color:#253449!important;font-size:17px!important;
+  line-height:1.3!important;font-weight:700!important;letter-spacing:0!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content h2{
+  color:#263445!important;font-size:14px!important;line-height:1.35!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content h3{
+  color:#2c3b4e!important;font-size:12px!important;line-height:1.4!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(p,small,.muted,.page-description,.section-description){
+  line-height:1.5!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(
+  .nova-company-panel,.nova-agent-card,.nova-agent-runtime,.nova-dash-card,
+  .nova-cheques-panel,.dashboard-card,.nova-panel,.nova-card,.nova-proc-panel,
+  .nova-proc-card,.nova-po-directory-card,.nova-emp-panel,.nova-rfq-card,
+  .nova-quotes-card,.nova-po-card,.inv-panel,.nova-hr-workspace,.nova-hr-module-card
+){
+  border:1px solid var(--nova-ops-line)!important;border-radius:5px!important;
+  box-shadow:none!important;background:#fff!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(
+  .nova-filter-bar,.nova-list-toolbar,.nova-table-toolbar,.nova-directory-toolbar,
+  .nova-search-row,.nova-po-directory-filters,.nova-vendors-filters
+){
+  gap:5px!important;padding:5px!important;border-color:var(--nova-ops-line)!important;
+  border-radius:4px!important;box-shadow:none!important;background:#fff!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(button,.btn,.nova-btn,.nova-proc-btn,.nova-rfq-btn,.nova-po-directory-btn,.nova-emp-btn,.inv-btn){
+  min-height:29px!important;padding:4px 9px!important;border-radius:4px!important;
+  box-shadow:none!important;font-size:11px!important;font-weight:550!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(
+  input:not([type=checkbox]):not([type=radio]),select,textarea
+){
+  min-height:30px!important;padding:5px 8px!important;border:1px solid #d7dce3!important;
+  border-radius:4px!important;background:#fff!important;color:#263445!important;
+  font-size:11px!important;box-shadow:none!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(input,select,textarea):focus{
+  outline:2px solid rgba(35,111,177,.15)!important;border-color:#5d91bd!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(table,[role=table]){
+  width:100%;border:1px solid var(--nova-ops-line)!important;border-radius:4px!important;
+  border-collapse:separate!important;border-spacing:0!important;background:#fff!important;
+  font-size:11px!important;box-shadow:none!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(thead th,[role=columnheader]){
+  position:sticky;top:0;z-index:2;padding:5px 8px!important;min-height:29px!important;
+  border-bottom:1px solid #d9dee5!important;background:#f5f6f8!important;
+  color:#354255!important;font-size:10px!important;font-weight:650!important;
+  line-height:1.25!important;white-space:nowrap!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(tbody td,[role=cell]){
+  padding:4px 8px!important;min-height:27px!important;
+  border-bottom:1px solid #e5e7eb!important;color:#263445!important;
+  background:#fff!important;font-size:10.5px!important;line-height:1.35!important;
+  vertical-align:middle!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content tbody tr:hover td{
+  background:#f5f8fc!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content tbody tr.selected td,
+.app-shell:has(.nova-company-layout) .nova-company-content tbody tr[aria-selected=true] td{
+  background:var(--nova-ops-selected)!important;
+}
+.app-shell:has(.nova-company-layout) .nova-company-content a:not([class*=button]){
+  color:var(--nova-ops-blue);
+}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(
+  .nova-company-form,.nova-company-field,.nova-proc-form,.nova-emp-form
+){gap:9px!important}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(.nova-company-panel,.nova-proc-panel,.nova-emp-panel){padding:12px!important}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(.nova-company-actions,.nova-directory-actions){gap:6px!important;margin-top:10px!important}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(.nova-alert,.nova-company-alert){padding:7px 9px!important;margin:7px 0!important;border-radius:4px!important}
+.app-shell:has(.nova-company-layout) .nova-company-content :is(.table-wrap,.table-responsive,[class*=table-wrap]){
+  max-width:100%;overflow:auto!important;border-radius:4px!important;
+}
+@media(max-width:900px){
+ .app-shell:has(.nova-company-layout) .nova-company-layout{grid-template-columns:46px minmax(0,1fr)!important}
+ .app-shell:has(.nova-company-layout) .nova-company-sidebar{width:46px!important}
+ .app-shell:has(.nova-company-layout) .nova-sidebar-item{width:36px!important;height:36px!important;min-height:36px!important}
+ .app-shell:has(.nova-company-layout) .nova-company-content{padding:8px!important}
+}
+@media(max-width:560px){
+ .app-shell:has(.nova-company-layout) .nova-company-header{padding:0 9px!important}
+ .app-shell:has(.nova-company-layout) .nova-company-content{padding:6px!important}
+ .app-shell:has(.nova-company-layout) .nova-company-content :is(table,[role=table]){min-width:720px}
+}

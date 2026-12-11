@@ -20,9 +20,20 @@
 .app-shell:has(.nova-company-layout) .nova-brand-cluster,
 .app-shell:has(.nova-company-layout) .nova-color-tools{display:none!important}
 .app-shell:has(.nova-company-layout) .topbar:before{
-  content:"Operations";display:block;flex:1;min-width:0;color:#f8fafc;
+  content:"Operations";display:block;flex:1;min-width:0;padding-left:38px;color:#f8fafc;
   font-size:13px;font-weight:650;letter-spacing:.01em;line-height:42px;
 }
+
+.app-shell:has(.nova-company-layout) .nova-desktop-sidebar-toggle{
+  position:fixed!important;left:8px!important;top:5px!important;z-index:650!important;
+  width:30px!important;height:30px!important;min-height:30px!important;padding:0!important;
+  display:grid!important;place-items:center!important;border:1px solid #454545!important;
+  border-radius:4px!important;background:#292929!important;color:#f8fafc!important;
+}
+.app-shell:has(.nova-company-layout) .nova-desktop-sidebar-toggle:hover{
+  background:#3a3a3a!important;color:#fff!important;
+}
+.app-shell:has(.nova-company-layout) .nova-sidebar-toggle{display:none!important}
 .app-shell:has(.nova-company-layout) .nova-user-trigger{
   min-height:32px!important;height:32px!important;padding:0 8px!important;
   border:1px solid #424242!important;border-radius:4px!important;

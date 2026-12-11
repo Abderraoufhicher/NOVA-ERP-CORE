@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import json
 
 import pytest
 from sqlalchemy import create_engine, select, func
@@ -12,7 +13,9 @@ from app.models import User
 from app.procurement.models import Company
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.accounting_ai_audit import (
-    AccountingAuditFinding, _run_and_persist, _scan_company,
+    AccountingAuditAgentReport, AccountingAuditFinding,
+    _request_agent_assessments, _run_and_persist, _scan_company,
+    list_accounting_ai_agent_reports,
 )
 
 
@@ -137,3 +140,121 @@ def test_scan_is_company_scoped(audit_db):
     add_posted_entry(db, other, user, other_period, debit=100, credit=90)
     db.commit()
     assert _scan_company(db, company.id, datetime.now(timezone.utc)) == []
+
+
+
+def _add_open_finding(db, company, *, agent_key="ledger_auditor"):
+    now = datetime.now(timezone.utc)
+    row = AccountingAuditFinding(
+        company_id=company.id, fingerprint=(company.id + agent_key).ljust(64, "0")[:64],
+        agent_key=agent_key, rule_code="TEST_RULE", severity="high", status="open",
+        title="Test finding", description="Verified test evidence",
+        recommendation="Review the source record", source_type="test", source_id="test-1",
+        details={}, first_seen_at=now, last_seen_at=now,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+class _BridgeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.payload
+
+
+def test_partial_agent_report_does_not_suppress_retry_and_manager_summary_is_saved(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    finding = _add_open_finding(db, company)
+    db.add(AccountingAuditAgentReport(
+        company_id=company.id, request_id="prior-partial",
+        agent_key="ledger_auditor", status="partial", summary="Incomplete",
+        assessments=[{"finding_id": finding.id, "status": "partial"}],
+        caveats=[], created_at=datetime.now(timezone.utc),
+    ))
+    db.commit()
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+    sent = {}
+
+    def fake_post(url, **kwargs):
+        sent.update(kwargs["json"])
+        return _BridgeResponse({
+            "status": "partial",
+            "management_summary": "Management review summary",
+            "assessments": [{
+                "agent_key": "ledger_auditor", "status": "partial",
+                "summary": "Partial specialist result",
+                "assessment_json": json.dumps([{
+                    "finding_id": finding.id, "status": "partial",
+                    "summary": "Partial result",
+                }]),
+                "caveats_json": "[]",
+            }],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    result = _request_agent_assessments(db, company.id, "en", force=False)
+
+    assert [item["finding_id"] for item in sent["findings"]] == [finding.id]
+    assert result["status"] == "partial"
+    reports = db.scalars(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+    )).all()
+    assert {row.agent_key for row in reports} == {
+        "ledger_auditor", "accounting_audit_manager",
+    }
+    manager = next(row for row in reports if row.agent_key == "accounting_audit_manager")
+    assert manager.summary == "Management review summary"
+    assert manager.status == "partial"
+
+
+def test_only_fully_review_ready_reports_suppress_recent_assessments(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    finding = _add_open_finding(db, company)
+    db.add(AccountingAuditAgentReport(
+        company_id=company.id, request_id="prior-complete",
+        agent_key="ledger_auditor", status="completed", summary="Complete",
+        assessments=[{"finding_id": finding.id, "status": "review_ready"}],
+        caveats=[], created_at=datetime.now(timezone.utc),
+    ))
+    db.commit()
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+
+    def unexpected_post(*args, **kwargs):
+        pytest.fail("A fully completed review-ready report should suppress a duplicate request")
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", unexpected_post)
+    result = _request_agent_assessments(db, company.id, "en", force=False)
+    assert result["status"] == "no_new_findings"
+
+
+def test_agent_report_listing_is_company_scoped(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    other = Company(name="Other report tenant", country="AE", currency="AED")
+    db.add(other)
+    db.flush()
+    now = datetime.now(timezone.utc)
+    db.add_all([
+        AccountingAuditAgentReport(
+            company_id=company.id, request_id="company-a", agent_key="ledger_auditor",
+            status="completed", summary="Company A only", assessments=[], caveats=[], created_at=now,
+        ),
+        AccountingAuditAgentReport(
+            company_id=other.id, request_id="company-b", agent_key="tax_auditor",
+            status="completed", summary="Company B private", assessments=[], caveats=[], created_at=now,
+        ),
+    ])
+    db.commit()
+    monkeypatch.setattr("app.procurement.accounting_ai_audit._member", lambda *args, **kwargs: None)
+
+    rows = list_accounting_ai_agent_reports(company.id, 30, user, db)
+    assert len(rows) == 1
+    assert rows[0]["summary"] == "Company A only"

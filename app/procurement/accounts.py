@@ -1548,8 +1548,19 @@ def supplier_ap_aging(
                     pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "posted":
-                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
-                    if payment_journal is None or payment_journal.status != "posted" or payment_journal.entry_date > cutoff:
+                    payment_journal = db.scalar(select(JournalEntry).where(
+                        JournalEntry.company_id == company_id,
+                        JournalEntry.id == payment.journal_entry_id,
+                        JournalEntry.reference_type == "supplier_payment",
+                        JournalEntry.reference_id == payment.id,
+                    )) if payment.journal_entry_id else None
+                    if (
+                        payment_journal is None
+                        or payment_journal.status != "posted"
+                        or payment_journal.entry_date > cutoff
+                    ):
+                        # A posted row linked to an unrelated journal is not a
+                        # valid AP settlement, even if that journal is posted.
                         pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "reversed":

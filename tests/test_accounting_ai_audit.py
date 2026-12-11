@@ -143,10 +143,10 @@ def test_scan_is_company_scoped(audit_db):
 
 
 
-def _add_open_finding(db, company, *, agent_key="ledger_auditor"):
+def _add_open_finding(db, company, *, agent_key="ledger_auditor", suffix=""):
     now = datetime.now(timezone.utc)
     row = AccountingAuditFinding(
-        company_id=company.id, fingerprint=(company.id + agent_key).ljust(64, "0")[:64],
+        company_id=company.id, fingerprint=(company.id + agent_key + str(suffix)).ljust(64, "0")[:64],
         agent_key=agent_key, rule_code="TEST_RULE", severity="high", status="open",
         title="Test finding", description="Verified test evidence",
         recommendation="Review the source record", source_type="test", source_id="test-1",
@@ -264,7 +264,7 @@ def test_agent_report_listing_is_company_scoped(audit_db, monkeypatch):
 def test_bridge_request_uses_documented_env_aliases_and_caps_findings_at_30(audit_db, monkeypatch):
     db, company, user, period = audit_db
     for index in range(35):
-        _add_open_finding(db, company, agent_key="ledger_auditor" if index == 0 else "tax_auditor")
+        _add_open_finding(db, company, agent_key="ledger_auditor" if index == 0 else "tax_auditor", suffix=str(index))
     db.commit()
     monkeypatch.delenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", raising=False)
     monkeypatch.delenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", raising=False)

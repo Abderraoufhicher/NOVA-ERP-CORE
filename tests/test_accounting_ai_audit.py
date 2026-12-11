@@ -310,3 +310,31 @@ def test_malformed_bridge_response_is_rejected_without_saving_reports(audit_db, 
     result = _request_agent_assessments(db, company.id, "en", force=True)
     assert result["status"] == "invalid_response"
     assert db.scalar(select(func.count(AccountingAuditAgentReport.id))) == 0
+
+
+
+def test_agent_assessment_payload_never_contains_other_company_findings(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    own_finding = _add_open_finding(db, company, suffix="own")
+    other = Company(name="Assessment isolation tenant", country="AE", currency="AED")
+    db.add(other)
+    db.flush()
+    other_finding = _add_open_finding(db, other, suffix="other")
+    db.commit()
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "q" * 40)
+    sent = {}
+
+    def fake_post(url, **kwargs):
+        sent.update(kwargs["json"])
+        return _BridgeResponse({
+            "status": "partial", "management_summary": "",
+            "assessments": [],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    _request_agent_assessments(db, company.id, "en", force=True)
+
+    assert sent["company_id"] == company.id
+    assert [item["finding_id"] for item in sent["findings"]] == [own_finding.id]
+    assert other_finding.id not in {item["finding_id"] for item in sent["findings"]}

@@ -343,7 +343,7 @@ def _request_agent_assessments(
         recently_assessed = {
             str(item.get("finding_id"))
             for report in recent
-            if report.status == "completed"
+            if report.status in ("completed", "partial")
             for item in (report.assessments or [])
             if (
                 isinstance(item, dict)

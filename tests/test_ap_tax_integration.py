@@ -2591,3 +2591,70 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+def test_cheque_request_rejects_legacy_unreversed_installment_payment_and_hides_it_from_eligible_list(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    invoice.total_amount = Decimal("105.0000")
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal("105.0000"),
+        due_date=date.today() + timedelta(days=30),
+        status="planned",
+    )
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-CHEQUE-LEGACY-PAYMENT",
+        start_date=date.today() - timedelta(days=5),
+        end_date=date.today() + timedelta(days=5),
+        status="open",
+    )
+    db.add_all([installment, period])
+    db.flush()
+    payment_journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-CHEQUE-LEGACY-PAYMENT",
+        entry_date=date.today(),
+        description="Legacy supplier payment",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="posted",
+        reference_type="supplier_payment",
+        reference_id=installment.id,
+        request_hash="9" * 64,
+        created_by=c["maker"].id,
+    )
+    db.add(payment_journal)
+    db.commit()
+    monkeypatch.setattr(
+        accounts,
+        "require_company_access",
+        lambda *args, **kwargs: type("Member", (), {"role": "company_admin"})(),
+    )
+
+    eligible = accounts.list_cheque_eligible_invoices(c["company"].id, db, c["maker"])
+    invoice_row = next(row for row in eligible if row["id"] == invoice.id)
+    assert invoice_row["installments"] == []
+
+    with pytest.raises(HTTPException) as conflict:
+        accounts.create_cheque_request(
+            c["company"].id,
+            accounts.ChequeRequestCreate(
+                invoice_id=invoice.id,
+                installment_id=installment.id,
+                amount=Decimal("105.0000"),
+                reason="Supplier payment by cheque",
+            ),
+            db,
+            c["maker"],
+        )
+    assert conflict.value.status_code == 409
+    assert db.scalar(select(ChequeRequest).where(
+        ChequeRequest.company_id == c["company"].id,
+        ChequeRequest.installment_id == installment.id,
+    )) is None

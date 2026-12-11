@@ -3499,6 +3499,24 @@ def _cheque_member(db: Session, company_id: str, user: User, roles):
     return member
 
 
+def _has_unreversed_legacy_supplier_payment(db: Session, company_id: str, installment_id: str) -> bool:
+    """Detect legacy installment-linked payment journals not represented by payment rows."""
+    entries = db.scalars(select(JournalEntry).where(
+        JournalEntry.company_id == company_id,
+        JournalEntry.reference_type == "supplier_payment",
+        JournalEntry.reference_id == installment_id,
+    )).all()
+    for entry in entries:
+        reversals = db.scalars(select(JournalEntry).where(
+            JournalEntry.company_id == company_id,
+            JournalEntry.reference_type == "reversal",
+            JournalEntry.reference_id == entry.id,
+        )).all()
+        if len(reversals) != 1 or reversals[0].status != "posted":
+            return True
+    return False
+
+
 
 def _cheque_attachment_out(db: Session, request_id: str):
     attachment = db.scalar(select(ChequeRequestAttachment).where(ChequeRequestAttachment.cheque_request_id == request_id))
@@ -3598,6 +3616,22 @@ def list_cheque_eligible_invoices(company_id: str, db: Session = Depends(get_db)
             .where(AccountsInstallment.invoice_id == invoice.id, AccountsInstallment.status == "planned")
             .order_by(AccountsInstallment.due_date)
         ).all()
+        eligible_installments = []
+        for item in installments:
+            active_payment = db.scalar(select(AccountsInstallmentPayment.id).where(
+                AccountsInstallmentPayment.company_id == company_id,
+                AccountsInstallmentPayment.invoice_id == invoice.id,
+                AccountsInstallmentPayment.installment_id == item.id,
+                AccountsInstallmentPayment.status != "reversed",
+            ).limit(1))
+            active_request = db.scalar(select(ChequeRequest.id).where(
+                ChequeRequest.company_id == company_id,
+                ChequeRequest.installment_id == item.id,
+                ChequeRequest.status != "rejected",
+            ).limit(1))
+            if active_payment or active_request or _has_unreversed_legacy_supplier_payment(db, company_id, item.id):
+                continue
+            eligible_installments.append(item)
         result.append({
             "id": invoice.id,
             "invoice_number": invoice.invoice_number,
@@ -3611,7 +3645,7 @@ def list_cheque_eligible_invoices(company_id: str, db: Session = Depends(get_db)
                 "amount": item.amount,
                 "due_date": item.due_date,
                 "status": item.status,
-            } for item in installments],
+            } for item in eligible_installments],
         })
     return result
 
@@ -3666,6 +3700,8 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
     )
     if active_installment_payment:
         raise HTTPException(409, "An active supplier payment already exists for this installment; reconcile or reverse it before requesting a cheque")
+    if _has_unreversed_legacy_supplier_payment(db, company_id, installment.id):
+        raise HTTPException(409, "An unreversed legacy supplier payment journal already exists for this installment; reconcile it before requesting a cheque")
     if payload.amount != Decimal(str(installment.amount)):
         raise HTTPException(422, "Cheque request amount must equal the installment amount; partial installment payments are not supported")
     duplicate = db.scalar(

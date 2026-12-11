@@ -1,5 +1,6 @@
 
 import json
+from contextlib import asynccontextmanager
 import os
 import time
 from collections import defaultdict, deque
@@ -87,9 +88,20 @@ from app.schemas import (
 from app.security import get_current_user, require_roles, _get_redis_client
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize shared platform resources during the FastAPI lifespan."""
+    Base.metadata.create_all(bind=engine)
+    if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
+        from scripts.seed_agent_service import main as seed_agent_service
+        seed_agent_service()
+    yield
+
+
 app = FastAPI(
     title="Nova Platform API",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 
@@ -226,6 +238,17 @@ def _apply_security_headers(response, request: Request):
     return response
 
 
+def _route_uses_explicit_pagination(request: Request) -> bool:
+    """Avoid re-slicing lists already paginated by their FastAPI route."""
+    route = request.scope.get("route")
+    dependant = getattr(route, "dependant", None)
+    query_params = getattr(dependant, "query_params", ())
+    return any(
+        getattr(parameter, "name", None) in {"limit", "offset"}
+        for parameter in query_params
+    )
+
+
 @app.middleware("http")
 async def rate_limit_and_paginate(request: Request, call_next):
     """Configurable per-credential/IP limits, shared through Redis when configured."""
@@ -308,7 +331,7 @@ async def rate_limit_and_paginate(request: Request, call_next):
             headers = dict(response.headers)
             headers.pop("content-length", None)
             headers.pop("content-type", None)
-            if isinstance(data, list):
+            if isinstance(data, list) and not _route_uses_explicit_pagination(request):
                 total = len(data)
                 try:
                     limit = int(request.query_params.get("limit", "50"))
@@ -341,12 +364,6 @@ def health():
     return {"status": "ok"}
 
 
-@app.on_event("startup")
-def on_startup():
-    Base.metadata.create_all(bind=engine)
-    if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
-        from scripts.seed_agent_service import main as seed_agent_service
-        seed_agent_service()
 
 
 # =========================================================

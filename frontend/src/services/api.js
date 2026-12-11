@@ -1,16 +1,10 @@
 
-const isCloudflarePages =
-  typeof window !== "undefined" &&
-  window.location.hostname.endsWith(".pages.dev");
+import { resolveApiBaseUrl } from "./apiBaseUrl.js";
 
-export const API_BASE_URL = (
-  isCloudflarePages
-    ? "/api"
-    : (import.meta.env.VITE_API_BASE_URL ??
-      (import.meta.env.VITE_SELF_HOSTED === "true"
-        ? ""
-        : "https://nova-api-xpv0.onrender.com"))
-).replace(/\/+$/, "");
+const currentHostname =
+  typeof window !== "undefined" ? window.location.hostname : "";
+
+export const API_BASE_URL = resolveApiBaseUrl(currentHostname, import.meta.env);
 
 const TOKEN_KEY = "nova_access_token";
 
@@ -123,16 +117,20 @@ async function request(path, options = {}) {
     if (response.status === 401 && token) {
       clearToken();
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("nova:session-expired"));
-      throw new Error("Your NOVA session has expired or is invalid. Please sign in again. (HTTP 401)");
+      const error = new Error("Your NOVA session has expired or is invalid. Please sign in again.");
+      error.status = 401;
+      throw error;
     }
 
     if (response.status === 503) {
-      throw new Error("الخدمة تستيقظ، حاول بعد دقيقة (HTTP 503)");
+      const error = new Error("الخدمة تستيقظ، حاول بعد دقيقة");
+      error.status = 503;
+      throw error;
     }
 
-    throw new Error(
-      `${formatErrorDetail(detail)} (HTTP ${response.status})`
-    );
+    const error = new Error(formatErrorDetail(detail));
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -215,7 +213,11 @@ async function mfaChallengeRequest(path, challengeToken, payload = {}) {
     body: JSON.stringify(payload),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(formatErrorDetail(data.detail || data.message) + ` (HTTP ${response.status})`);
+  if (!response.ok) {
+    const error = new Error(formatErrorDetail(data.detail || data.message));
+    error.status = response.status;
+    throw error;
+  }
   if (data.access_token) saveToken(data.access_token);
   return data;
 }
@@ -236,6 +238,9 @@ export async function verifyMfaLogin(challengeToken, code) {
 export async function getMfaStatus() { return request("/auth/2fa/status"); }
 export async function regenerateMfaBackupCodes(password, code) {
   return postJson("/auth/2fa/backup-codes/regenerate", { password, code });
+}
+export async function disableMfa(password, code) {
+  return postJson("/auth/2fa/disable", { password, code });
 }
 export async function beginOptionalMfaSetup(password) { return postJson("/auth/2fa/self-setup", { password }); }
 export async function verifyOptionalMfaSetup(code) {

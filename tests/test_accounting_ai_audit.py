@@ -6,10 +6,10 @@ from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.db import Base
+import app.main  # noqa: F401 - register all ORM models before create_all\nfrom app.db import Base
 from app.models import User
 from app.procurement.models import Company
-from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine
+from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.accounting_ai_audit import (
     AccountingAuditFinding, _run_and_persist, _scan_company,
 )
@@ -55,11 +55,11 @@ def add_posted_entry(db, company, user, period, *, entry_date=None, debit=100, c
     )
     db.add(entry)
     db.flush()
-    debit_account = __import__("app.procurement.general_ledger_models", fromlist=["LedgerAccount"]).LedgerAccount(
+    debit_account = LedgerAccount(
         company_id=company.id, code="AUD-DR", name="Audit debit",
         account_type="asset", normal_balance="debit", is_active=True,
     )
-    credit_account = __import__("app.procurement.general_ledger_models", fromlist=["LedgerAccount"]).LedgerAccount(
+    credit_account = LedgerAccount(
         company_id=company.id, code="AUD-CR", name="Audit credit",
         account_type="revenue", normal_balance="credit", is_active=True,
     )
@@ -125,7 +125,14 @@ def test_scan_is_company_scoped(audit_db):
     other = Company(name="Other audit tenant", country="AE", currency="AED")
     db.add(other)
     db.flush()
-    add_posted_entry(db, other, user, period, debit=100, credit=90)
-    # A journal cannot reference a period owned by a different tenant.
-    db.rollback()
+    db.flush()
+    other_period = FiscalPeriod(
+        company_id=other.id, name="Other FY",
+        start_date=date.today() - timedelta(days=60),
+        end_date=date.today() + timedelta(days=60), status="open",
+    )
+    db.add(other_period)
+    db.flush()
+    add_posted_entry(db, other, user, other_period, debit=100, credit=90)
+    db.commit()
     assert _scan_company(db, company.id, datetime.now(timezone.utc)) == []

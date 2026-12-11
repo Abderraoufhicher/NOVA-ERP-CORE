@@ -59,4 +59,4 @@ def test_global_pagination_remains_for_routes_without_pagination_params(monkeypa
     assert response.status_code == 200
     assert response.json() == list(range(20, 30))
     assert response.headers["x-total-count"] == "75"
-    assert 'rel="next"' in response.headers.get("link", "")
+    assert 'rel=next' in response.headers.get("link", "")

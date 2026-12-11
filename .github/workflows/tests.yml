@@ -66,7 +66,6 @@ jobs:
           alembic current
           alembic heads
 
-
       - name: Run test suite
         env:
           SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
@@ -78,8 +77,8 @@ jobs:
           NOVA_TEST_POSTGRES_DB: "nova_test"
           NOVA_TEST_POSTGRES_USER: "nova_test_user"
         run: |
-          python -m pytest -q
+          python -m pytest -q -rs
 
       - name: Run privileged isolation tests
         run: |
-          sudo "$(python -c 'import sys; print(sys.executable)')" -m pytest -q tests/test_developer_runner_worker.py -k "executes_valid_python_as_unprivileged_child or compile_error_is_reported"
+          sudo "$(python -c 'import sys; print(sys.executable)')" -m pytest -q -rs tests/test_developer_runner_worker.py

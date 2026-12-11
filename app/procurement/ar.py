@@ -185,12 +185,45 @@ def _posted_receipt_allocations(db, company_id, invoice_id, as_of=None):
         query = query.where(receipt_journal.entry_date <= as_of)
     return Decimal(str(db.scalar(query.where(~reversal_exists.exists())) or 0))
 
+def _posted_credit_note_amount(db, company_id, invoice_id, as_of=None):
+    """Return posted credit notes whose GL journals remain effective at the cutoff."""
+    credit_journal = aliased(JournalEntry)
+    reversal_journal = aliased(JournalEntry)
+    reversal_exists = select(reversal_journal.id).where(
+        reversal_journal.company_id == company_id,
+        reversal_journal.reference_type == "reversal",
+        reversal_journal.reference_id == credit_journal.id,
+        reversal_journal.status == "posted",
+    )
+    if as_of is not None:
+        reversal_exists = reversal_exists.where(reversal_journal.entry_date <= as_of)
+    query = select(func.coalesce(func.sum(ARCreditNote.total_amount), 0)).select_from(
+        ARCreditNote
+    ).join(
+        credit_journal, credit_journal.id == ARCreditNote.journal_entry_id
+    ).where(
+        ARCreditNote.company_id == company_id,
+        ARCreditNote.invoice_id == invoice_id,
+        ARCreditNote.status == "posted",
+        credit_journal.company_id == company_id,
+        credit_journal.reference_type == "ar_credit_note",
+        credit_journal.reference_id == ARCreditNote.id,
+        credit_journal.status == "posted",
+    )
+    if as_of is not None:
+        query = query.where(
+            ARCreditNote.credit_note_date <= as_of,
+            credit_journal.entry_date <= as_of,
+        )
+    return Decimal(str(db.scalar(query.where(~reversal_exists.exists())) or 0))
+
+
 def _invoice_out(db, row):
     lines = db.scalars(select(ARInvoiceLine).where(
         ARInvoiceLine.company_id == row.company_id, ARInvoiceLine.invoice_id == row.id
     ).order_by(ARInvoiceLine.id)).all()
     paid = _posted_receipt_allocations(db, row.company_id, row.id)
-    credited = Decimal(str(db.scalar(select(func.coalesce(func.sum(ARCreditNote.total_amount), 0)).where(ARCreditNote.company_id == row.company_id, ARCreditNote.invoice_id == row.id, ARCreditNote.status == "posted")) or 0))
+    credited = _posted_credit_note_amount(db, row.company_id, row.id)
     outstanding = max(Decimal("0"), Decimal(str(row.total_amount)) - paid - credited)
     return {
         "id": row.id, "customer_id": row.customer_id, "invoice_number": row.invoice_number,
@@ -982,7 +1015,7 @@ def receivables_aging(company_id: str, as_of: date | None = None,
         if invoice.journal_entry_id in reversed_invoice_journal_ids:
             continue
         paid = _posted_receipt_allocations(db, company_id, invoice.id, as_of=cutoff)
-        credited = Decimal(str(db.scalar(select(func.coalesce(func.sum(ARCreditNote.total_amount), 0)).join(JournalEntry, JournalEntry.id == ARCreditNote.journal_entry_id).where(ARCreditNote.company_id == company_id, ARCreditNote.invoice_id == invoice.id, ARCreditNote.status == "posted", ARCreditNote.credit_note_date <= cutoff, JournalEntry.company_id == company_id, JournalEntry.status == "posted", JournalEntry.entry_date <= cutoff)) or 0))
+        credited = _posted_credit_note_amount(db, company_id, invoice.id, as_of=cutoff)
         outstanding = max(Decimal("0"), Decimal(str(invoice.total_amount)) - paid - credited)
         if outstanding == 0:
             continue

@@ -981,6 +981,8 @@ def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
             in_narrative = True
         elif in_narrative and pending and row.strip() and not row.startswith(":"):
             pending["description"] = f'{pending["description"]} {row.strip()}'[:300]
+    if pending:
+        result.append(pending)
     if not result:
         raise HTTPException(422, "MT940 file contains no :61: bank transactions")
     if len(result) > 2000:

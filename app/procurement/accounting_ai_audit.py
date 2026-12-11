@@ -453,12 +453,17 @@ def _request_agent_assessments(
             row.id for row in findings if row.agent_key == agent_key
         }
         validated_rows = []
+        seen_finding_ids: set[str] = set()
         malformed_rows = not assessment_rows
         for assessment in assessment_rows:
             if not isinstance(assessment, dict):
                 malformed_rows = True
                 continue
             finding_id = str(assessment.get("finding_id") or "")
+            if finding_id in seen_finding_ids:
+                malformed_rows = True
+                continue
+            seen_finding_ids.add(finding_id)
             summary_text = str(assessment.get("summary") or "").strip()
             next_action = str(assessment.get("next_action") or "").strip()
             confidence = assessment.get("confidence")
@@ -525,9 +530,17 @@ def _request_agent_assessments(
     db.add(manager_report)
     saved.append(manager_report)
     db.commit()
+    bridge_status = str(result.get("status") or "partial").lower()
+    if bridge_status not in ("completed", "partial", "unavailable"):
+        bridge_status = "partial"
+    # Never report an overall success when the manager summary is absent or
+    # any returned specialist group is incomplete.
+    overall_status = bridge_status
+    if not management_summary or any(row.status != "completed" for row in saved if row.agent_key != "accounting_audit_manager"):
+        overall_status = "partial"
     return {
         "request_id": request_id,
-        "status": str(result.get("status") or "partial"),
+        "status": overall_status,
         "assessments": [{
             "agent_key": row.agent_key, "status": row.status,
             "summary": row.summary, "assessments": row.assessments,
@@ -655,7 +668,9 @@ def request_accounting_ai_agent_assessment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _member(db, company_id, user)
+    # This action consumes the shared AI service and persists reports; restrict
+    # it to accounts managers and company administrators.
+    _member(db, company_id, user, write=True)
     return _request_agent_assessments(db, company_id, payload.language, force=True)
 
 

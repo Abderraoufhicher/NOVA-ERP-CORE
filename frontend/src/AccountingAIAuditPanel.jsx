@@ -98,7 +98,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
     if (!company?.id || running) return;
     setRunning(true); setError(""); setNotice("");
     try {
-      await runAccountingAIAudit(company.id);
+      await runAccountingAIAudit(company.id, language);
       setNotice(t.runDone);
       await load();
     } catch (e) {

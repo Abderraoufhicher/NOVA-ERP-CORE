@@ -484,7 +484,14 @@ def _request_agent_assessments(
                 validated_rows.append(assessment)
             else:
                 malformed_rows = True
-        if malformed_rows or len(validated_rows) != len(assessment_rows):
+        validated_finding_ids = {str(row.get("finding_id")) for row in validated_rows}
+        if (
+            malformed_rows
+            or len(validated_rows) != len(assessment_rows)
+            or validated_finding_ids != expected_ids
+        ):
+            # A bridge group is complete only when every finding assigned to
+            # this specialist is represented by a valid review-ready row.
             report_status = "partial"
         row = AccountingAuditAgentReport(
             company_id=company_id, request_id=request_id, agent_key=agent_key,

@@ -75,7 +75,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
     setLoading(true);
     setError("");
     try {
-      const rows = await getAccountingAIAuditFindings(company.id, "open");
+      const rows = await getAccountingAIAuditFindings(company.id, "");
       setFindings(Array.isArray(rows) ? rows : []);
     } catch (e) {
       setError(e.message || t.error);

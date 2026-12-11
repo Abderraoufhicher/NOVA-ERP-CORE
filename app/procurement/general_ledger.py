@@ -2133,15 +2133,20 @@ def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, us
         )
     if original.reference_type == "supplier_invoice":
         from app.procurement.accounts_models import ChequeRequest
-        issued_cheque = db.scalar(select(ChequeRequest.id).where(
+        active_cheque = db.scalar(select(ChequeRequest.status).where(
             ChequeRequest.company_id == company_id,
             ChequeRequest.invoice_id == original.reference_id,
-            ChequeRequest.status == "executed",
-        ).limit(1))
-        if issued_cheque:
+            ChequeRequest.status.in_(("pending_procurement_approval", "approved", "executed")),
+        ).order_by(ChequeRequest.created_at, ChequeRequest.id).limit(1))
+        if active_cheque == "executed":
             raise HTTPException(
                 409,
                 "A cheque has already been issued for this supplier invoice. Reconcile or reverse the cheque payment through the controlled payment workflow before reversing the invoice.",
+            )
+        if active_cheque in ("pending_procurement_approval", "approved"):
+            raise HTTPException(
+                409,
+                "An active cheque request exists for this supplier invoice. Reject or resolve the cheque request before reversing the invoice.",
             )
         from app.procurement.inventory_models import InventoryCostAdjustment, InventoryWACReplayAdjustment
         capitalized_tax = db.scalar(select(InventoryCostAdjustment.id).where(

@@ -319,8 +319,8 @@ def _request_agent_assessments(
     *, force: bool = False, limit: int = 100,
 ) -> dict[str, Any]:
     """Send minimal, company-scoped findings to the existing authenticated shared ASI:One bridge."""
-    bridge_url = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "").strip()
+    bridge_url = (os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL") or os.getenv("NOVA_AGENT_BRIDGE_URL", "")).strip().rstrip("/")
+    bridge_token = (os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN") or os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "")).strip()
     if not bridge_url.startswith("https://") or len(bridge_token) < 32:
         return {"status": "not_configured", "assessments": []}
     candidates = db.scalars(select(AccountingAuditFinding).where(

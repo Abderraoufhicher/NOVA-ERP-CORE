@@ -1,6 +1,6 @@
-"""Merge accounting AI audit with the latest supplier-payment migration head."""
+"""Continue the accounting AI audit agent-report migration chain."""
 revision = "aib20261211b"
-down_revision = ("aia20261211a", "app20261210a")
+down_revision = "aia20261211b"
 branch_labels = None
 depends_on = None
 

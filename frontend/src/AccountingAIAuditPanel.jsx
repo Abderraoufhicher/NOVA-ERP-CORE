@@ -95,7 +95,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
     }
   }, [company?.id, t.error]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {\n    load();\n    const timer = setInterval(load, 30000);\n    return () => clearInterval(timer);\n  }, [load]);
 
   async function runAudit() {
     if (!company?.id || running) return;

@@ -198,13 +198,6 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
             <h4>{finding.title}</h4>
             <p>{finding.description}</p>
             <div className="naia-recommend"><strong>{t.recommendation}: </strong>{finding.recommendation}</div>
-            {finding.details?.agent_report && <div className="naia-recommend">
-              <strong>{t.agentReport} · {finding.details.agent_report.provider || "Fetch.ai"}</strong>
-              <p>{finding.details.agent_report.summary}</p>
-              <p><strong>{t.agentNextAction}: </strong>{finding.details.agent_report.next_action}</p>
-              {finding.details.agent_report.management_summary && <p>{finding.details.agent_report.management_summary}</p>}
-              <span className="naia-meta">{dateLabel(finding.details.agent_report.generated_at, language)} · {finding.details.agent_report.human_review_required ? t.acknowledge : ""}</span>
-            </div>}
             <div className="naia-details">
               <span>{t.source}: {finding.source_type} · {finding.source_id}</span>
               <span><Clock3 size={11} style={{verticalAlign:"middle",marginInlineEnd:4}}/>{dateLabel(finding.last_seen_at, language)}</span>

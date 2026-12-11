@@ -323,7 +323,7 @@ def test_sales_credit_note_requires_second_approval_and_posts_balanced_ar_journa
             ), approver, ctx["db"],
         )
     assert direct_reversal.value.status_code == 409
-    assert "desynchronize the accounts-receivable subledger" in direct_reversal.value.detail
+    assert "desynchronize the subledger" in direct_reversal.value.detail
     assert Decimal(ar._invoice_out(ctx["db"], ctx["db"].get(ARInvoice, invoice["id"]))["outstanding_amount"]) == Decimal("105.0000")
     statement = ar.customer_statement(ctx["company"].id, customer["id"], user=ctx["user"], db=ctx["db"])
     assert any(row["document_type"] == "credit_note" for row in statement["transactions"])

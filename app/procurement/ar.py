@@ -183,7 +183,7 @@ def _posted_receipt_allocations(db, company_id, invoice_id, as_of=None):
     )
     if as_of is not None:
         query = query.where(receipt_journal.entry_date <= as_of)
-    return Decimal(str(db.scalar(query.where(~reversal_exists.exists())) or 0)
+    return Decimal(str(db.scalar(query.where(~reversal_exists.exists())) or 0))
 
 
 def _reserved_credit_notes(db, company_id, invoice_id, exclude_id=None):

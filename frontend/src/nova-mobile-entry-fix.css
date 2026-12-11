@@ -248,3 +248,13 @@ html body #root .app-shell .auth-panel .auth-form .submit-button {
   border-color: #2f6f72 !important;
   color: #ffffff !important;
 }
+
+
+/* Registration-specific contrast: password guidance and back-navigation link. */
+html body #root .app-shell .auth-panel .field-hint {
+  color: #536174 !important;
+}
+
+html body #root .app-shell .auth-panel .back-link {
+  color: #6652c2 !important;
+}

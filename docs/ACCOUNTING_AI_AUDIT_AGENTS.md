@@ -45,10 +45,7 @@ The bridge validates company access using the existing NOVA service credential. 
 
 The existing bridge service requires its current `ASI_ONE_API_KEY` (or supported legacy `ASI1_API_KEY`), `NOVA_API_URL`, `NOVA_API_TOKEN` and `NOVA_BRIDGE_API_TOKEN`. Do not create a separate accounting worker or configure accounting Agentverse secrets.
 
-The NOVA API and its Cron Job use these private variables:
-
-- `NOVA_ACCOUNTING_AUDIT_BRIDGE_URL` — HTTPS base URL of the existing authenticated ASI:One bridge.
-- `NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN` — same private value as the bridge's `NOVA_BRIDGE_API_TOKEN`.
+The NOVA API reuses its existing shared bridge configuration (`NOVA_AGENT_BRIDGE_URL` and `NOVA_AGENT_BRIDGE_TOKEN`). Optional accounting-specific overrides are `NOVA_ACCOUNTING_AUDIT_BRIDGE_URL` and `NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN`; when present they take precedence. The bearer token must match `NOVA_BRIDGE_API_TOKEN` on the existing bridge service. The Cron Job uses the same NOVA environment configuration.
 
 Never commit API keys, JWTs or bridge tokens.
 

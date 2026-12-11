@@ -306,7 +306,19 @@ def test_sales_credit_note_requires_second_approval_and_posts_balanced_ar_journa
     with pytest.raises(HTTPException) as self_approval:
         ar.issue_credit_note(ctx["company"].id, credit["id"], ctx["user"], ctx["db"])
     assert self_approval.value.status_code == 403
+    lock_order = []
+    original_scalar = ctx["db"].scalar
+    def track_locked_entity(statement, *args, **kwargs):
+        if getattr(statement, "_for_update_arg", None) is not None:
+            descriptions = getattr(statement, "column_descriptions", [])
+            entity = descriptions[0].get("entity") if descriptions else None
+            if entity in (ARInvoice, ARCreditNote):
+                lock_order.append(entity.__name__)
+        return original_scalar(statement, *args, **kwargs)
+    ctx["db"].scalar = track_locked_entity
     issued_credit = ar.issue_credit_note(ctx["company"].id, credit["id"], approver, ctx["db"])
+    ctx["db"].scalar = original_scalar
+    assert lock_order[:2] == ["ARInvoice", "ARCreditNote"]
     assert issued_credit["journal_status"] == "draft"
     posted = general_ledger.post_entry(
         ctx["company"].id, issued_credit["journal_entry_id"], approver, ctx["db"]

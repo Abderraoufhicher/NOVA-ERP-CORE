@@ -3,10 +3,11 @@ const CLOUDFLARE_PAGES_HOST_SUFFIX = ".pages.dev";
 const CLOUDFLARE_CUSTOM_DOMAINS = new Set(["nova-erp.io", "www.nova-erp.io"]);
 
 export function resolveApiBaseUrl(hostname, env = {}) {
-  const normalizedHostname = String(hostname || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\\.$/, "");
+  let normalizedHostname = String(hostname || "").trim().toLowerCase();
+  if (normalizedHostname.endsWith(".")) {
+    normalizedHostname = normalizedHostname.slice(0, -1);
+  }
+
   const usesCloudflareProxy =
     normalizedHostname.endsWith(CLOUDFLARE_PAGES_HOST_SUFFIX) ||
     CLOUDFLARE_CUSTOM_DOMAINS.has(normalizedHostname);
@@ -16,5 +17,9 @@ export function resolveApiBaseUrl(hostname, env = {}) {
     : (env.VITE_API_BASE_URL ??
       (env.VITE_SELF_HOSTED === "true" ? "" : DEFAULT_API_ORIGIN));
 
-  return String(baseUrl).replace(/\\/+$/, "");
+  let normalizedBaseUrl = String(baseUrl);
+  while (normalizedBaseUrl.endsWith("/")) {
+    normalizedBaseUrl = normalizedBaseUrl.slice(0, -1);
+  }
+  return normalizedBaseUrl;
 }

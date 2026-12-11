@@ -228,3 +228,23 @@
     transform: translateX(15px);
   }
 }
+
+
+/* WCAG AA contrast corrections for the public sign-in surface. These
+   selectors intentionally outrank older theme overrides in the cascade. */
+html body #root .app-shell .auth-panel .form-heading > p,
+html body #root .app-shell .auth-panel .auth-form label,
+html body #root .app-shell .auth-panel .form-security span,
+html body #root .app-shell .site-footer span {
+  color: #536174 !important;
+}
+
+html body #root .app-shell .auth-panel .forgot-row button {
+  color: #6652c2 !important;
+}
+
+html body #root .app-shell .auth-panel .auth-form .submit-button {
+  background: #2f6f72 !important;
+  border-color: #2f6f72 !important;
+  color: #ffffff !important;
+}

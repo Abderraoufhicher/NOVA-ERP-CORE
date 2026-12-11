@@ -2858,6 +2858,7 @@ def test_partial_payment_idempotent_retry_does_not_accept_unrelated_journal(ap_t
     )
     db.add(period)
     db.flush()
+    invoice_journal.period_id = period.id
     db.add_all([invoice_journal, installment, cash])
     db.commit()
 

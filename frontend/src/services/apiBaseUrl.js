@@ -1,5 +1,6 @@
 const DEFAULT_API_ORIGIN = "https://nova-api-xpv0.onrender.com";
 const CLOUDFLARE_PAGES_HOST_SUFFIX = ".pages.dev";
+const CLOUDFLARE_CUSTOM_DOMAINS = new Set(["app.nova-erp.io"]);
 
 export function resolveApiBaseUrl(hostname, env = {}) {
   let normalizedHostname = String(hostname || "").trim().toLowerCase();
@@ -8,7 +9,8 @@ export function resolveApiBaseUrl(hostname, env = {}) {
   }
 
   const usesCloudflareProxy =
-    normalizedHostname.endsWith(CLOUDFLARE_PAGES_HOST_SUFFIX);
+    normalizedHostname.endsWith(CLOUDFLARE_PAGES_HOST_SUFFIX) ||
+    CLOUDFLARE_CUSTOM_DOMAINS.has(normalizedHostname);
 
   const baseUrl = usesCloudflareProxy
     ? "/api"

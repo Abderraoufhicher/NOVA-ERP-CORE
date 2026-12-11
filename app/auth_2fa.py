@@ -48,28 +48,17 @@ def _security_row(db: Session, user_id: int) -> UserSecurity:
 
 
 def mfa_required_for_user(db: Session, user: User) -> bool:
-    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
-    if owner_email and (user.email or "").strip().lower() == owner_email:
-        return True
-    from app.platform_admin_models import PlatformAdminGrant
-    grant = db.scalar(select(PlatformAdminGrant.id).where(
-        PlatformAdminGrant.user_id == user.id, PlatformAdminGrant.is_active.is_(True)
-    ))
-    if grant is not None:
-        return True
-    from app.procurement.models import CompanyMembership
-    privileged = db.scalar(select(CompanyMembership.id).where(
-        CompanyMembership.user_id == user.id,
-        CompanyMembership.is_active.is_(True),
-        CompanyMembership.role.in_(["company_owner", "company_admin", "company_admin_limited", "owner", "admin"]),
-    ).limit(1))
-    return privileged is not None
+    """MFA is opt-in for every account, regardless of platform or company role.
+
+    Keep this helper for the status API and callers that need to expose policy,
+    but never infer a mandatory MFA requirement from privileged roles.
+    """
+    return False
 
 
 def issue_login_challenge(db: Session, user: User) -> dict:
     row = _security_row(db, user.id)
-    required = mfa_required_for_user(db, user)
-    if not required and not row.totp_enabled:
+    if not row.totp_enabled:
         return {"access_token": create_access_token(str(user.id)), "token_type": "bearer"}
     jti = secrets.token_hex(24)
     row.last_challenge_jti = jti

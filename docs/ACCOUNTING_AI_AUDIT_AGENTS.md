@@ -54,7 +54,7 @@ Use four distinct uAgent seeds and register the agents with Agentverse Mailbox. 
 - NOVA_ACCOUNTING_BANK_AUDITOR_ADDRESS
 - NOVA_ACCOUNTING_TAX_AUDITOR_ADDRESS
 
-The bridge service also needs the same NOVA_ACCOUNTING_AUDIT_SHARED_TOKEN, its existing NOVA_BRIDGE_API_TOKEN, NOVA_API_URL, and a valid NOVA_API_TOKEN service JWT. The NOVA API and its Cron Job need:
+The bridge service also needs the same NOVA_ACCOUNTING_AUDIT_SHARED_TOKEN, NOVA_API_URL and NOVA_BRIDGE_API_TOKEN. Set NOVA_AGENT_BRIDGE_TOKEN on the NOVA API to the same value as NOVA_BRIDGE_API_TOKEN so the bridge can verify company access. The NOVA API and its Cron Job need:
 
 - NOVA_ACCOUNTING_AUDIT_BRIDGE_URL — HTTPS base URL of the authenticated bridge.
 - NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN — same private value as the bridge's NOVA_BRIDGE_API_TOKEN.

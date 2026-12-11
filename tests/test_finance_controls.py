@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 from decimal import Decimal
 from uuid import uuid4
 
@@ -14,6 +15,7 @@ from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.bank_models import BankAccount, BankStatement
+from app.procurement.accounts_models import ChequeRequest
 from app.procurement import general_ledger, opening_balances
 
 
@@ -169,3 +171,40 @@ def test_open_bank_statement_spanning_period_boundary_blocks_close(finance_conte
 
     assert general_ledger._count_open_bank_statements(
         c["db"],c["company"].id,date(2025,1,1),date(2025,12,31))==1
+
+
+def test_supplier_invoice_reversal_rejects_active_cheque_request(finance_context, monkeypatch):
+    c = finance_context
+    invoice_id = str(uuid4())
+    original = SimpleNamespace(
+        id="supplier-invoice-journal",
+        status="posted",
+        entry_date=date(2025, 6, 30),
+        reference_type="supplier_invoice",
+        reference_id=invoice_id,
+    )
+
+    class FakeDB:
+        def scalar(self, query):
+            entity = query.column_descriptions[0]["entity"]
+            if entity is JournalEntry:
+                return original
+            if entity is ChequeRequest:
+                return "approved"
+            return None
+
+    monkeypatch.setattr(general_ledger, "_member", lambda *args, **kwargs: None)
+    with pytest.raises(HTTPException) as exc:
+        general_ledger.reverse_entry(
+            c["company"].id,
+            original.id,
+            general_ledger.ReverseEntryInput(
+                period_id=c["period"].id,
+                entry_date=date(2025, 7, 1),
+            ),
+            c["user"],
+            FakeDB(),
+        )
+
+    assert exc.value.status_code == 409
+    assert "active cheque request" in exc.value.detail.lower()

@@ -1,18 +1,8 @@
 
-const isCloudflarePages =
-  typeof window !== "undefined" &&
-  window.location.hostname.endsWith(".pages.dev");
-
-const API_BASE_URL = (
-  isCloudflarePages
-    ? "/api"
-    : (import.meta.env.VITE_API_BASE_URL || "https://nova-api-xpv0.onrender.com")
-).replace(/\/+$/, "");
-
-const TOKEN_KEY = "nova_access_token";
+import { API_BASE_URL, getToken } from "./api";
 
 async function quotationRequest(path, body) {
-  const token = sessionStorage.getItem(TOKEN_KEY);
+  const token = getToken();
 
   let response;
 
@@ -60,7 +50,7 @@ async function quotationRequest(path, body) {
 }
 
 async function quotationGet(path) {
-  const token = sessionStorage.getItem(TOKEN_KEY);
+  const token = getToken();
 
   let response;
 

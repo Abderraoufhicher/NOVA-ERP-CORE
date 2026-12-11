@@ -1207,3 +1207,10 @@ export async function updateAccountingAIAuditFinding(companyId, findingId, paylo
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   });
 }
+
+export async function getAccountingAIAgentReports(companyId) {
+  return request(accountingAIAuditPath(companyId, "/agent-reports"));
+}
+export async function requestAccountingAIAgentAssessment(companyId, language = "ar") {
+  return postJson(accountingAIAuditPath(companyId, "/agent-reports"), { language });
+}

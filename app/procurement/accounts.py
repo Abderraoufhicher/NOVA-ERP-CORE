@@ -1341,6 +1341,8 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
                 journal = db.scalar(select(JournalEntry).where(
                     JournalEntry.company_id == company_id,
                     JournalEntry.id == payment.journal_entry_id,
+                    JournalEntry.reference_type == "supplier_payment",
+                    JournalEntry.reference_id == payment.id,
                 )) if payment.journal_entry_id else None
                 payments_out.append(_supplier_payment_out(payment, journal))
                 amount = Decimal(str(payment.amount)).quantize(Decimal("0.0001"))

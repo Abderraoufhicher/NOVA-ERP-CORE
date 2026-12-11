@@ -413,11 +413,17 @@ def request_accounting_ai_agent_assessment(
     findings = db.scalars(select(AccountingAuditFinding).where(
         AccountingAuditFinding.company_id == company_id,
         AccountingAuditFinding.status.in_(("open", "acknowledged")),
-    ).order_by(AccountingAuditFinding.severity, AccountingAuditFinding.last_seen_at.desc()).limit(100)).all()
+    ).order_by(AccountingAuditFinding.last_seen_at.desc()).limit(30)).all()
     if not findings:
         return {"status": "no_findings", "assessments": []}
     request_id = "NOVA-ACCOUNTING-" + uuid4().hex[:16].upper()
-    evidence = [_serialize_finding(row) for row in findings]
+    evidence = []
+    for row in findings:
+        item = _serialize_finding(row)
+        for key in ("first_seen_at", "last_seen_at", "resolved_at"):
+            if item.get(key) is not None:
+                item[key] = item[key].isoformat()
+        evidence.append(item)
     try:
         response = httpx.post(
             bridge_url + "/api/accounting/audit/assess",

@@ -6,7 +6,8 @@ from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-import app.main  # noqa: F401 - register all ORM models before create_all\nfrom app.db import Base
+import app.main  # noqa: F401 - register all ORM models before create_all
+from app.db import Base
 from app.models import User
 from app.procurement.models import Company
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount

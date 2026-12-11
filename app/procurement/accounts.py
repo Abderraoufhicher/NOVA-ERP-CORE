@@ -1321,16 +1321,42 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
     paid_amount = Decimal("0")
     pending_amount = Decimal("0")
     if db is not None:
+        # Derive the tenant from the parent invoice and scope both payment and
+        # journal lookups. The composite FK protects normal writes, but legacy
+        # or manually repaired rows must not leak another tenant's references.
+        company_id = db.scalar(select(AccountsInvoice.company_id).where(
+            AccountsInvoice.id == row.invoice_id,
+        ))
         payment_rows = db.scalars(select(AccountsInstallmentPayment).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.invoice_id == row.invoice_id,
             AccountsInstallmentPayment.installment_id == row.id,
-        ).order_by(AccountsInstallmentPayment.payment_date, AccountsInstallmentPayment.created_at, AccountsInstallmentPayment.id)).all()
+        ).order_by(
+            AccountsInstallmentPayment.payment_date,
+            AccountsInstallmentPayment.created_at,
+            AccountsInstallmentPayment.id,
+        )).all() if company_id is not None else []
         if payment_rows:
             for payment in payment_rows:
-                journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
+                journal = db.scalar(select(JournalEntry).where(
+                    JournalEntry.company_id == company_id,
+                    JournalEntry.id == payment.journal_entry_id,
+                )) if payment.journal_entry_id else None
                 payments_out.append(_supplier_payment_out(payment, journal))
                 amount = Decimal(str(payment.amount)).quantize(Decimal("0.0001"))
                 if payment.status == "posted":
-                    paid_amount += amount
+                    reversal = db.scalar(select(JournalEntry.id).where(
+                        JournalEntry.company_id == company_id,
+                        JournalEntry.reference_type == "reversal",
+                        JournalEntry.reference_id == payment.journal_entry_id,
+                        JournalEntry.status == "posted",
+                    )) if payment.journal_entry_id else None
+                    if journal is not None and journal.status == "posted" and reversal is None:
+                        paid_amount += amount
+                    else:
+                        # A payment row cannot be treated as settled until its
+                        # source journal is actually posted and unreversed.
+                        pending_amount += amount
                 elif payment.status in ("recorded_external", "draft_journal"):
                     pending_amount += amount
             installment_amount = Decimal(str(row.amount)).quantize(Decimal("0.0001"))

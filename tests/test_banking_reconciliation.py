@@ -19,6 +19,8 @@ from app.procurement.models import Company
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.bank_models import BankAccount, BankStatement, BankStatementLine
 from app.procurement import banking, general_ledger, bank_fx_revaluation
+from app.procurement import accounts
+from app.procurement.accounts_models import AccountsInvoice, AccountsInstallment, AccountsInstallmentPayment, ChequeRequest
 
 
 @pytest.fixture
@@ -805,3 +807,70 @@ def test_auto_match_concurrency_conflict_returns_409(bank_context, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
     assert exc.value.status_code==409
+
+
+def test_cheque_execution_locks_invoice_journal_before_invoice_and_installment(monkeypatch):
+    company_id = "company-1"
+    invoice_id = "invoice-1"
+    installment_id = "installment-1"
+    request_id = "cheque-1"
+    request_probe = SimpleNamespace(
+        id=request_id, company_id=company_id, invoice_id=invoice_id,
+        installment_id=installment_id, status="approved",
+        currency="AED", amount=Decimal("100"),
+    )
+    request_row = SimpleNamespace(**vars(request_probe))
+    invoice = SimpleNamespace(
+        id=invoice_id, company_id=company_id, status="approved", currency="AED",
+    )
+    installment = SimpleNamespace(
+        id=installment_id, invoice_id=invoice_id, status="planned",
+        amount=Decimal("100"),
+    )
+    invoice_journal = SimpleNamespace(id="invoice-journal")
+    locked_models = []
+
+    class Result:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def all(self):
+            return self.rows
+
+    class FakeDB:
+        def scalar(self, query):
+            entity = query.column_descriptions[0]["entity"]
+            if query._for_update_arg is not None:
+                locked_models.append(entity)
+            if entity is ChequeRequest:
+                return request_probe if query._for_update_arg is None else request_row
+            if entity is AccountsInvoice:
+                return invoice
+            if entity is AccountsInstallment:
+                return installment
+            return None
+
+        def scalars(self, query):
+            entity = query.column_descriptions[0]["entity"]
+            if query._for_update_arg is not None:
+                locked_models.append(entity)
+            return Result([invoice_journal] if entity is JournalEntry else [])
+
+        def commit(self):
+            pass
+
+        def refresh(self, row):
+            pass
+
+    db = FakeDB()
+    monkeypatch.setattr(accounts, "_cheque_member", lambda *args, **kwargs: None)
+    monkeypatch.setattr(accounts, "_invoice_net_payable_amount", lambda *args, **kwargs: Decimal("1000"))
+    monkeypatch.setattr(accounts, "_cheque_out", lambda session, row: {"id": row.id, "status": row.status})
+    result = accounts.execute_cheque_request(
+        company_id, request_id,
+        accounts.ChequeRequestExecution(cheque_number="CHQ-100"),
+        db, SimpleNamespace(id=7),
+    )
+
+    assert result == {"id": request_id, "status": "executed"}
+    assert locked_models == [JournalEntry, AccountsInvoice, AccountsInstallment, ChequeRequest]

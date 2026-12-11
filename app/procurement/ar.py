@@ -341,7 +341,9 @@ def list_invoices(company_id: str, status: str | None = None,
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user)
     stmt = select(ARInvoice).where(ARInvoice.company_id == company_id)
-    if status in ("draft", "pending_post", "posted", "void"):
+    if status is not None:
+        if status not in ("draft", "pending_post", "posted", "void"):
+            raise HTTPException(422, "Invalid sales invoice status filter")
         stmt = stmt.where(ARInvoice.status == status)
     rows = db.scalars(stmt.order_by(ARInvoice.invoice_date.desc(), ARInvoice.created_at.desc()).limit(500)).all()
     return [_invoice_out(db, x) for x in rows]
@@ -545,7 +547,9 @@ def list_credit_notes(company_id: str, status: str | None = None,
                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user)
     stmt = select(ARCreditNote).where(ARCreditNote.company_id == company_id)
-    if status in ("draft", "pending_post", "posted", "void"):
+    if status is not None:
+        if status not in ("draft", "pending_post", "posted", "void"):
+            raise HTTPException(422, "Invalid sales credit-note status filter")
         stmt = stmt.where(ARCreditNote.status == status)
     rows = db.scalars(stmt.order_by(ARCreditNote.credit_note_date.desc(), ARCreditNote.created_at.desc()).limit(500)).all()
     note_ids = [x.id for x in rows]

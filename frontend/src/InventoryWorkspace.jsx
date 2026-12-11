@@ -798,7 +798,6 @@ function displayValue(value) {
         const readableKey = key
           .replace(/([A-Z])/g, " $1")
           .replace(/[_-]+/g, " ")
-          .replace(/\s+/g, " ")
           .trim();
         return readableKey + ": " + displayValue(entry);
       })

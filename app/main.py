@@ -102,7 +102,7 @@ async def trigger_accounting_ai_audit_after_finance_write(request: Request, call
     parts = request.url.path.strip("/").split("/")
     finance_modules = {
         "accounts", "ledger", "banking", "tax", "receivables",
-        "people-finance", "opening-balances", "opening-balance-batches",
+        "people-finance", "payroll", "opening-balances", "opening-balance-batches",
     }
     if len(parts) < 4 or parts[0] != "procurement" or parts[1] != "companies" or parts[3] not in finance_modules:
         return response

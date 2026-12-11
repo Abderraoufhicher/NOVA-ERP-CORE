@@ -14,9 +14,9 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import select, func
+from sqlalchemy import select, func, exists
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.db import get_db
 from app.models import User
@@ -130,6 +130,16 @@ def _line_out(row):
             "external_reference":row.external_reference,"direction":row.direction,
             "amount":str(row.amount),"status":row.status,
             "matched_journal_line_id":row.matched_journal_line_id}
+
+
+def _bank_journal_not_reversed():
+    reversal = aliased(JournalEntry)
+    return ~exists(select(1).select_from(reversal).where(
+        reversal.company_id == JournalEntry.company_id,
+        reversal.reference_type == "reversal",
+        reversal.reference_id == JournalEntry.id,
+        reversal.status == "posted",
+    ))
 
 
 def _statement_out(db, row):
@@ -361,6 +371,7 @@ def reconciliation_candidates(company_id: str, statement_id: str, user: User = D
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
+            _bank_journal_not_reversed(),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,
         ).order_by(JournalEntry.entry_date, JournalEntry.entry_number)
@@ -427,6 +438,7 @@ def auto_match_statement(company_id: str, statement_id: str,
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
+            _bank_journal_not_reversed(),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,
         ).with_for_update()
@@ -511,6 +523,17 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
         raise HTTPException(404, "Statement transaction not found")
     if bank_line.status == "matched":
         if bank_line.matched_journal_line_id == payload.journal_line_id:
+            still_eligible = db.scalar(select(JournalEntry.id).join(
+                JournalLine, (JournalLine.company_id == JournalEntry.company_id)
+                & (JournalLine.entry_id == JournalEntry.id),
+            ).where(
+                JournalEntry.company_id == company_id,
+                JournalLine.id == bank_line.matched_journal_line_id,
+                JournalEntry.status == "posted",
+                _bank_journal_not_reversed(),
+            ))
+            if still_eligible is None:
+                raise HTTPException(409, "The previously matched ledger journal is no longer eligible; unmatch and select a current posted transaction")
             return _line_out(bank_line)
         raise HTTPException(409, "Statement transaction is already matched")
     account = db.scalar(select(BankAccount).where(
@@ -526,6 +549,7 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
         JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
         JournalEntry.status == "posted",
+        _bank_journal_not_reversed(),
         JournalEntry.entry_date >= statement.period_start,
         JournalEntry.entry_date <= statement.period_end,
     ).with_for_update()).first()

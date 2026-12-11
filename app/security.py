@@ -397,17 +397,6 @@ def get_current_user(
     if user is None:
         raise credentials_error
 
-    if user.role != "service":
-        from app.auth_2fa import mfa_required_for_user
-        from app.models import UserSecurity
-        security_record = db.get(UserSecurity, user.id)
-        if (mfa_required_for_user(db, user) or (security_record is not None and security_record.totp_enabled)) and payload.get("mfa") is not True:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Two-factor authentication is required. Please sign in again.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
     if user.role == "service" and not _service_path_allowed(request.url.path, request.method):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

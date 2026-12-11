@@ -14,6 +14,8 @@ import httpx
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+import httpx
+import os
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     CheckConstraint, DateTime, ForeignKey, JSON, String, Text, UniqueConstraint,
@@ -286,6 +288,71 @@ def _scan_company(db: Session, company_id: str, now: datetime) -> list[dict[str,
     return findings
 
 
+def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20) -> dict[str, Any]:
+    """Ask the separate Fetch.ai team to explain verified findings; never changes ledger data."""
+    bridge_url = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "").strip().rstrip("/")
+    bridge_token = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "").strip()
+    if not bridge_url or len(bridge_token) < 32:
+        return {"status": "not_configured", "assessments_count": 0}
+    rows = db.scalars(select(AccountingAuditFinding).where(
+        AccountingAuditFinding.company_id == company_id,
+        AccountingAuditFinding.status.in_(("open", "acknowledged")),
+    ).order_by(
+        AccountingAuditFinding.severity.asc(),
+        AccountingAuditFinding.last_seen_at.desc(),
+    ).limit(max(1, min(limit, 20)))).all()
+    if not rows:
+        return {"status": "no_open_findings", "assessments_count": 0}
+    findings = [{
+        "request_id": str(uuid4()),
+        "finding_id": row.id,
+        "agent_key": row.agent_key,
+        "rule_code": row.rule_code,
+        "severity": row.severity,
+        "title": row.title,
+        "description": row.description,
+        "recommendation": row.recommendation,
+        "source_type": row.source_type,
+        "source_id": row.source_id,
+    } for row in rows]
+    try:
+        response = httpx.post(
+            bridge_url + "/api/accounting/audit",
+            headers={"Authorization": "Bearer " + bridge_token},
+            json={"company_id": company_id, "language": "en", "findings": findings},
+            timeout=httpx.Timeout(35.0, connect=5.0),
+        )
+        response.raise_for_status()
+        result = response.json()
+    except (httpx.HTTPError, ValueError):
+        import logging
+        logging.getLogger("nova.accounting_ai_audit").exception(
+            "Fetch.ai accounting report generation failed for company=%s", company_id
+        )
+        return {"status": "unavailable", "assessments_count": 0}
+    by_id = {str(item.get("finding_id")): item for item in result.get("assessments", []) if isinstance(item, dict)}
+    for row in rows:
+        assessment = by_id.get(row.id)
+        if assessment:
+            details = dict(row.details or {})
+            details["agent_report"] = {
+                "status": str(assessment.get("status") or "unknown"),
+                "summary": str(assessment.get("summary") or "")[:2000],
+                "next_action": str(assessment.get("next_action") or "")[:2000],
+                "provider": str(result.get("summary_provider") or "Fetch.ai"),
+                "management_summary": str(result.get("management_summary") or "")[:3000],
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "human_review_required": True,
+            }
+            row.details = details
+    db.commit()
+    return {
+        "status": str(result.get("status") or "partial"),
+        "assessments_count": len(by_id),
+        "summary_provider": str(result.get("summary_provider") or "Fetch.ai"),
+    }
+
+
 def _serialize_finding(row: AccountingAuditFinding) -> dict[str, Any]:
     return {
         "id": row.id, "agent_key": row.agent_key, "rule_code": row.rule_code,
@@ -308,6 +375,7 @@ def run_accounting_audit(
     if db.get(Company, company_id) is None:
         raise HTTPException(404, "Company not found")
     result = _run_and_persist(db, company_id, trigger="manual")
+    result["fetch_ai"] = enrich_findings_with_fetch_ai(db, company_id)
     return result
 
 

@@ -111,6 +111,10 @@ def test_audit_deduplicates_findings_and_resolves_after_condition_clears(audit_d
     first = _run_and_persist(db, company.id)
     second = _run_and_persist(db, company.id)
     assert first["findings_count"] == second["findings_count"] == 1
+    assert first["agents_checked"] == [
+        "accounting_audit_manager", "ledger_auditor", "invoice_match_auditor",
+        "bank_reconciliation_auditor", "tax_auditor",
+    ]
     assert db.scalar(select(func.count(AccountingAuditFinding.id)).where(
         AccountingAuditFinding.company_id == company.id,
     )) == 1

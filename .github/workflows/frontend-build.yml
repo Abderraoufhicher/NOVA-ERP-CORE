@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - nova-repair
+      - feat/bank-fx-revaluation-implementation
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"
@@ -12,6 +13,7 @@ on:
   pull_request:
     branches:
       - nova-repair
+      - feat/bank-fx-revaluation-implementation
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"

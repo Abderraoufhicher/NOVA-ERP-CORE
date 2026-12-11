@@ -302,112 +302,6 @@ def _scan_company(db: Session, company_id: str, now: datetime) -> list[dict[str,
     return findings
 
 
-def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20, language: str = "en") -> dict[str, Any]:
-    """Ask the separate Fetch.ai team to explain verified findings; never changes ledger data."""
-    bridge_url = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "").strip()
-    if not bridge_url or len(bridge_token) < 32:
-        return {"status": "not_configured", "assessments_count": 0}
-    candidates = db.scalars(select(AccountingAuditFinding).where(
-        AccountingAuditFinding.company_id == company_id,
-        AccountingAuditFinding.status.in_(("open", "acknowledged")),
-    ).order_by(AccountingAuditFinding.last_seen_at.desc()).limit(500)).all()
-    now = datetime.now(timezone.utc)
-    severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
-    rows = []
-    for candidate in candidates:
-        report = (candidate.details or {}).get("agent_report") or {}
-        generated = report.get("generated_at")
-        fresh = False
-        if generated:
-            try:
-                generated_at = datetime.fromisoformat(str(generated).replace("Z", "+00:00"))
-                if generated_at.tzinfo is None:
-                    generated_at = generated_at.replace(tzinfo=timezone.utc)
-                fresh = now - generated_at < timedelta(hours=6)
-            except ValueError:
-                fresh = False
-        if not fresh:
-            rows.append(candidate)
-    rows.sort(key=lambda row: (severity_order.get(row.severity, 9), -row.last_seen_at.timestamp()))
-    rows = rows[:max(1, min(limit, 20))]
-    if not rows:
-        return {"status": "no_new_findings", "assessments_count": 0}
-    findings = [{
-        "request_id": str(uuid4()),
-        "finding_id": row.id,
-        "agent_key": row.agent_key,
-        "rule_code": row.rule_code,
-        "severity": row.severity,
-        "title": row.title,
-        "description": row.description,
-        "recommendation": row.recommendation,
-        "source_type": row.source_type,
-        "source_id": row.source_id,
-    } for row in rows]
-    request_id = "NOVA-SCHEDULED-ACCOUNTING-" + uuid4().hex[:16].upper()
-    try:
-        response = httpx.post(
-            bridge_url + "/api/accounting/audit/assess",
-            headers={"Authorization": "Bearer " + bridge_token},
-            json={
-                "company_id": company_id,
-                "request_id": request_id,
-                "language": language if language in ("ar", "fr", "en") else "en",
-                "findings": findings,
-            },
-            timeout=httpx.Timeout(60.0, connect=5.0),
-        )
-        response.raise_for_status()
-        result = response.json()
-    except (httpx.HTTPError, ValueError):
-        import logging
-        logging.getLogger("nova.accounting_ai_audit").exception(
-            "Fetch.ai accounting report generation failed for company=%s", company_id
-        )
-        return {"status": "unavailable", "assessments_count": 0}
-
-    by_id: dict[str, dict[str, Any]] = {}
-    agent_summaries: dict[str, str] = {}
-    for group in result.get("assessments", []):
-        if not isinstance(group, dict):
-            continue
-        agent_key = str(group.get("agent_key") or "")
-        agent_summaries[agent_key] = str(group.get("summary") or "")[:3000]
-        try:
-            items = json.loads(group.get("assessment_json") or "[]")
-        except (TypeError, ValueError):
-            items = []
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict) and item.get("finding_id"):
-                    item["agent_key"] = agent_key
-                    by_id[str(item["finding_id"])] = item
-
-    generated_at = datetime.now(timezone.utc).isoformat()
-    for row in rows:
-        assessment = by_id.get(row.id)
-        if assessment:
-            details = dict(row.details or {})
-            agent_key = str(assessment.get("agent_key") or row.agent_key)
-            details["agent_report"] = {
-                "status": str(assessment.get("status") or "unknown"),
-                "summary": str(assessment.get("summary") or agent_summaries.get(agent_key, ""))[:2000],
-                "next_action": str(assessment.get("next_action") or row.recommendation)[:2000],
-                "provider": "Fetch.ai / ASI:One",
-                "management_summary": agent_summaries.get(agent_key, "")[:3000],
-                "generated_at": generated_at,
-                "human_review_required": True,
-            }
-            row.details = details
-    db.commit()
-    return {
-        "status": str(result.get("status") or "partial"),
-        "assessments_count": len(by_id),
-        "summary_provider": "Fetch.ai / ASI:One",
-    }
-
-
 def _serialize_finding(row: AccountingAuditFinding) -> dict[str, Any]:
     return {
         "id": row.id, "agent_key": row.agent_key, "rule_code": row.rule_code,
@@ -417,6 +311,115 @@ def _serialize_finding(row: AccountingAuditFinding) -> dict[str, Any]:
         "details": row.details or {}, "first_seen_at": row.first_seen_at,
         "last_seen_at": row.last_seen_at, "resolved_at": row.resolved_at,
         "assigned_to": row.assigned_to, "resolution_note": row.resolution_note,
+    }
+
+
+def _request_agent_assessments(
+    db: Session, company_id: str, language: str = "ar",
+    *, force: bool = False, limit: int = 100,
+) -> dict[str, Any]:
+    """Send minimal, company-scoped findings to the HMAC-authenticated Fetch.ai bridge."""
+    bridge_url = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "").strip().rstrip("/")
+    bridge_token = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "").strip()
+    if not bridge_url.startswith("https://") or len(bridge_token) < 32:
+        return {"status": "not_configured", "assessments": []}
+    candidates = db.scalars(select(AccountingAuditFinding).where(
+        AccountingAuditFinding.company_id == company_id,
+        AccountingAuditFinding.status.in_(("open", "acknowledged")),
+    ).order_by(AccountingAuditFinding.last_seen_at.desc()).limit(500)).all()
+    if not candidates:
+        return {"status": "no_findings", "assessments": []}
+    if not force:
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=6)
+        recent = db.scalars(select(AccountingAuditAgentReport).where(
+            AccountingAuditAgentReport.company_id == company_id,
+            AccountingAuditAgentReport.created_at >= cutoff,
+        )).all()
+        recently_assessed = {
+            str(item.get("finding_id"))
+            for report in recent for item in (report.assessments or [])
+            if isinstance(item, dict) and item.get("finding_id")
+        }
+        candidates = [row for row in candidates if row.id not in recently_assessed]
+    findings = candidates[:max(1, min(limit, 100))]
+    if not findings:
+        return {"status": "no_new_findings", "assessments": []}
+    request_id = "NOVA-ACCOUNTING-" + uuid4().hex[:16].upper()
+    evidence = [{
+        "id": row.id,
+        "agent_key": row.agent_key,
+        "rule_code": row.rule_code,
+        "severity": row.severity,
+        "title": row.title,
+        "description": row.description,
+        "recommendation": row.recommendation,
+        "source_type": row.source_type,
+        "source_id": row.source_id,
+    } for row in findings]
+    try:
+        response = httpx.post(
+            bridge_url + "/api/accounting/audit/assess",
+            headers={"Authorization": "Bearer " + bridge_token},
+            json={
+                "company_id": company_id, "request_id": request_id,
+                "language": language if language in ("ar", "en", "fr") else "ar",
+                "findings": evidence,
+            },
+            timeout=httpx.Timeout(45.0, connect=5.0),
+        )
+        response.raise_for_status()
+        result = response.json()
+    except (httpx.HTTPError, ValueError):
+        import logging
+        logging.getLogger("nova.accounting_ai_audit").exception(
+            "Fetch.ai accounting assessment failed for company=%s", company_id
+        )
+        return {"status": "unavailable", "request_id": request_id, "assessments": []}
+    items = result.get("assessments")
+    if not isinstance(items, list):
+        return {"status": "invalid_response", "request_id": request_id, "assessments": []}
+    now = datetime.now(timezone.utc)
+    saved = []
+    allowed_agents = {
+        "ledger_auditor", "invoice_match_auditor",
+        "bank_reconciliation_auditor", "tax_auditor",
+    }
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        agent_key = str(item.get("agent_key") or "")
+        if agent_key not in allowed_agents:
+            continue
+        try:
+            assessment_rows = json.loads(item.get("assessment_json") or "[]")
+        except (TypeError, ValueError):
+            assessment_rows = []
+        try:
+            caveats = json.loads(item.get("caveats_json") or "[]")
+        except (TypeError, ValueError):
+            caveats = []
+        if not isinstance(assessment_rows, list):
+            assessment_rows = []
+        if not isinstance(caveats, list):
+            caveats = []
+        row = AccountingAuditAgentReport(
+            company_id=company_id, request_id=request_id, agent_key=agent_key,
+            status=str(item.get("status") or "unavailable"),
+            summary=str(item.get("summary") or "")[:3000],
+            assessments=assessment_rows[:100], caveats=caveats[:50],
+            created_at=now,
+        )
+        db.add(row)
+        saved.append(row)
+    db.commit()
+    return {
+        "request_id": request_id,
+        "status": str(result.get("status") or "partial"),
+        "assessments": [{
+            "agent_key": row.agent_key, "status": row.status,
+            "summary": row.summary, "assessments": row.assessments,
+            "caveats": row.caveats,
+        } for row in saved],
     }
 
 
@@ -431,7 +434,7 @@ def run_accounting_audit(
     if db.get(Company, company_id) is None:
         raise HTTPException(404, "Company not found")
     result = _run_and_persist(db, company_id, trigger="manual")
-    result["fetch_ai"] = enrich_findings_with_fetch_ai(db, company_id, language=language)
+    result["fetch_ai"] = _request_agent_assessments(db, company_id, language, force=False)
     return result
 
 
@@ -533,78 +536,7 @@ def request_accounting_ai_agent_assessment(
     db: Session = Depends(get_db),
 ):
     _member(db, company_id, user)
-    bridge_url = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "").strip()
-    if not bridge_url.startswith("https://") or len(bridge_token) < 32:
-        raise HTTPException(503, "Fetch.ai accounting bridge is not configured on NOVA.")
-    findings = db.scalars(select(AccountingAuditFinding).where(
-        AccountingAuditFinding.company_id == company_id,
-        AccountingAuditFinding.status.in_(("open", "acknowledged")),
-    ).order_by(AccountingAuditFinding.last_seen_at.desc()).limit(30)).all()
-    if not findings:
-        return {"status": "no_findings", "assessments": []}
-    request_id = "NOVA-ACCOUNTING-" + uuid4().hex[:16].upper()
-    evidence = []
-    for row in findings:
-        item = _serialize_finding(row)
-        for key in ("first_seen_at", "last_seen_at", "resolved_at"):
-            if item.get(key) is not None:
-                item[key] = item[key].isoformat()
-        evidence.append(item)
-    try:
-        response = httpx.post(
-            bridge_url + "/api/accounting/audit/assess",
-            headers={"Authorization": "Bearer " + bridge_token},
-            json={
-                "company_id": company_id, "request_id": request_id,
-                "language": payload.language, "findings": evidence,
-            },
-            timeout=httpx.Timeout(45.0, connect=5.0),
-        )
-        response.raise_for_status()
-        result = response.json()
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(502, "Fetch.ai accounting bridge rejected the assessment request.") from exc
-    except (httpx.RequestError, ValueError) as exc:
-        raise HTTPException(502, "Fetch.ai accounting agents could not be reached.") from exc
-    assessments = result.get("assessments")
-    if not isinstance(assessments, list):
-        raise HTTPException(502, "Fetch.ai bridge returned an invalid assessment response.")
-    now = datetime.now(timezone.utc)
-    saved = []
-    for item in assessments:
-        if not isinstance(item, dict):
-            continue
-        agent_key = str(item.get("agent_key") or "")
-        if agent_key not in ("ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor", "tax_auditor"):
-            continue
-        try:
-            assessment_rows = json.loads(item.get("assessment_json") or "[]")
-        except (TypeError, ValueError):
-            assessment_rows = []
-        try:
-            caveats = json.loads(item.get("caveats_json") or "[]")
-        except (TypeError, ValueError):
-            caveats = []
-        row = AccountingAuditAgentReport(
-            company_id=company_id, request_id=request_id, agent_key=agent_key,
-            status=str(item.get("status") or "unavailable"),
-            summary=str(item.get("summary") or "")[:3000],
-            assessments=assessment_rows if isinstance(assessment_rows, list) else [],
-            caveats=caveats if isinstance(caveats, list) else [],
-            created_at=now,
-        )
-        db.add(row)
-        saved.append(row)
-    db.commit()
-    return {
-        "request_id": request_id,
-        "status": result.get("status", "partial"),
-        "assessments": [{
-            "agent_key": row.agent_key, "status": row.status, "summary": row.summary,
-            "assessments": row.assessments, "caveats": row.caveats,
-        } for row in saved],
-    }
+    return _request_agent_assessments(db, company_id, payload.language, force=True)
 
 
 @router.patch("/findings/{finding_id}")

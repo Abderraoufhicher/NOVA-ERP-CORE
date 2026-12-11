@@ -7,9 +7,10 @@ test("Cloudflare Pages preview and production hosts use the same-origin API prox
   assert.equal(resolveApiBaseUrl("nova-erp-core.pages.dev"), "/api");
 });
 
-test("unattached custom domains are not incorrectly assumed to be Cloudflare Pages", () => {
+test("marketing apex domain is not hijacked; app subdomain is ready for Pages after it is attached", () => {
   assert.equal(resolveApiBaseUrl("nova-erp.io"), "https://nova-api-xpv0.onrender.com");
   assert.equal(resolveApiBaseUrl("www.nova-erp.io"), "https://nova-api-xpv0.onrender.com");
+  assert.equal(resolveApiBaseUrl("app.nova-erp.io"), "/api");
 });
 
 test("hostname matching is case-insensitive and ignores a trailing dot", () => {

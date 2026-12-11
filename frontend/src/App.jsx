@@ -42,9 +42,7 @@ import {
   saveUserUIPreferences,
   requestCompanyRegistration,
   approveCompanyRegistration,
-  beginMfaSetup,
-  verifyMfaSetup,
-  verifyMfaLogin,
+
 } from "./services/api";
 
 
@@ -89,7 +87,6 @@ const translations = {
     confirmPassword: "تأكيد كلمة المرور",
     phone: "رقم الهاتف (اختياري)",
     loginButton: "دخول إلى حسابي",
-    mfaTitle: "التحقق بخطوتين", mfaSubtitle: "أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة.", mfaSetupTitle: "تفعيل المصادقة الثنائية", mfaSetupSubtitle: "أضف هذا المفتاح إلى Google Authenticator أو Microsoft Authenticator ثم أدخل الرمز.", mfaCode: "رمز المصادقة", mfaVerify: "تحقق وتابع", mfaBackupTitle: "احفظ رموز الاسترداد", mfaBackupSubtitle: "تُعرض هذه الرموز مرة واحدة فقط. احتفظ بها في مكان آمن.", mfaContinue: "حفظت الرموز — متابعة",
     registerButton: "إنشاء الحساب",
     forgot: "نسيت كلمة المرور؟",
     noAccount: "ليس لديك حساب؟",
@@ -165,7 +162,6 @@ const translations = {
     confirmPassword: "Confirmer le mot de passe",
     phone: "Téléphone (facultatif)",
     loginButton: "Se connecter",
-    mfaTitle: "Authentification à deux facteurs", mfaSubtitle: "Saisissez le code à 6 chiffres de votre application d’authentification.", mfaSetupTitle: "Activer l’authentification à deux facteurs", mfaSetupSubtitle: "Ajoutez cette clé à Google Authenticator ou Microsoft Authenticator, puis saisissez le code.", mfaCode: "Code d’authentification", mfaVerify: "Vérifier et continuer", mfaBackupTitle: "Enregistrez vos codes de secours", mfaBackupSubtitle: "Ces codes ne seront affichés qu’une seule fois. Conservez-les en lieu sûr.", mfaContinue: "Codes enregistrés — Continuer",
     registerButton: "Créer mon compte",
     forgot: "Mot de passe oublié ?",
     noAccount: "Vous n'avez pas de compte ?",
@@ -241,7 +237,6 @@ const translations = {
     confirmPassword: "Confirm password",
     phone: "Phone number (optional)",
     loginButton: "Sign in to my account",
-    mfaTitle: "Two-factor authentication", mfaSubtitle: "Enter the 6-digit code from your authenticator app.", mfaSetupTitle: "Set up two-factor authentication", mfaSetupSubtitle: "Add this key to Google Authenticator or Microsoft Authenticator, then enter the generated code.", mfaCode: "Authenticator code", mfaVerify: "Verify and continue", mfaBackupTitle: "Save your recovery codes", mfaBackupSubtitle: "These codes are shown only once. Store them somewhere safe.", mfaContinue: "I saved the codes — continue",
     registerButton: "Create account",
     forgot: "Forgot password?",
     noAccount: "Don't have an account?",
@@ -425,11 +420,6 @@ function App() {
   const [actionToken, setActionToken] = useState("");
   const [toast, setToast] = useState("");
   const [openCreateCompanyAfterLogin, setOpenCreateCompanyAfterLogin] = useState(false);
-  const [mfaChallengeToken, setMfaChallengeToken] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [mfaSecret, setMfaSecret] = useState("");
-  const [mfaBackupCodes, setMfaBackupCodes] = useState([]);
-  const [pendingMfaUser, setPendingMfaUser] = useState(null);
 
   const t = { ...translations.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(translations[language] || {}) };
   const isArabic = ["ar", "fa", "ur", "ps", "he"].includes(language);
@@ -580,19 +570,6 @@ function App() {
 
     try {
       const loginResult = await login(email, password);
-      if (loginResult?.mfa_required) {
-        setMfaChallengeToken(loginResult.challenge_token || "");
-        setPassword("");
-        setMfaCode("");
-        if (loginResult.enrollment_required) {
-          const setup = await beginMfaSetup(loginResult.challenge_token);
-          setMfaSecret(setup.secret || "");
-          setMode("mfa-enroll");
-        } else {
-          setMode("mfa-challenge");
-        }
-        return;
-      }
       await completeAuthenticatedLogin();
     } catch (err) {
       setError(err.message || t.errorGeneric);
@@ -601,7 +578,7 @@ function App() {
     }
   }
 
-  async function completeAuthenticatedLogin(backupCodes = []) {
+  async function completeAuthenticatedLogin() {
       const currentUser = await getCurrentUser();
       try {
         const preferences = await getUserUIPreferences();
@@ -618,32 +595,8 @@ function App() {
         }
       } catch {}
       setPreferencesReady(true);
-      if (backupCodes.length) {
-        setPendingMfaUser(currentUser);
-        setMfaBackupCodes(backupCodes);
-        setMode("mfa-backup");
-      } else {
-        setUser(currentUser);
-        setToast(t.loginSuccess);
-      }
-  }
-
-  async function handleMfaChallenge(event) {
-    event.preventDefault(); clearMessages();
-    if (!/^\d{6}$/.test(mfaCode.trim()) && mfaCode.trim().length < 8) { setError(t.required); return; }
-    setLoading(true);
-    try { await verifyMfaLogin(mfaChallengeToken, mfaCode); setMfaCode(""); await completeAuthenticatedLogin(); }
-    catch (err) { setError(err.message || t.errorGeneric); }
-    finally { setLoading(false); }
-  }
-
-  async function handleMfaEnrollment(event) {
-    event.preventDefault(); clearMessages();
-    if (!/^\d{6}$/.test(mfaCode.trim())) { setError(t.required); return; }
-    setLoading(true);
-    try { const result = await verifyMfaSetup(mfaChallengeToken, mfaCode); setMfaCode(""); await completeAuthenticatedLogin(result.backup_codes || []); }
-    catch (err) { setError(err.message || t.errorGeneric); }
-    finally { setLoading(false); }
+      setUser(currentUser);
+      setToast(t.loginSuccess);
   }
 
   async function handleCompanyRequest(event) {
@@ -1297,61 +1250,11 @@ function App() {
             <div className="auth-card">
               <div className="form-heading">
                 <span className="form-icon">
-                  {mode === "company-request" || mode === "company-approval" ? (
-                    <Building2 size={21} />
-                  ) : mode === "reset" ? (
-                    <LockKeyhole size={21} />
-                  ) : mode === "forgot" ? (
-                    <Mail size={21} />
-                  ) : mode === "resend" ? (
-                    <RefreshCw size={21} />
-                  ) : (
-                    <ShieldCheck size={21} />
-                  )}
-                </span>
-
-                <h2>
-                  {mode === "company-request"
-                    ? t.companyRequestTitle
-                    : mode === "forgot"
-                      ? t.forgotTitle
-                      : mode === "resend"
-                        ? t.resendTitle
-                        : mode === "reset"
-                          ? t.resetTitle
-                          : mode === "mfa-enroll"
-                            ? t.mfaSetupTitle
-                            : mode === "mfa-challenge"
-                              ? t.mfaTitle
-                              : mode === "mfa-backup"
-                                ? t.mfaBackupTitle
-                                : mode === "company-approval"
-                                  ? t.companyApprovalTitle
-                                  : mode === "verify"
-                                    ? t.verifyTitle
-                                    : t.loginTitle}
+                  {mode === "company-request" ? t.companyRequestTitle : mode === "forgot" ? t.forgotTitle : mode === "resend" ? t.resendTitle : mode === "reset" ? t.resetTitle : mode === "company-approval" ? t.companyApprovalTitle : mode === "verify" ? t.verifyTitle : t.loginTitle}
                 </h2>
 
                 <p>
-                  {mode === "login"
-                    ? t.loginSubtitle
-                    : mode === "company-request"
-                      ? t.companyRequestSubtitle
-                      : mode === "forgot"
-                        ? t.forgotSubtitle
-                        : mode === "resend"
-                          ? t.resendSubtitle
-                          : mode === "mfa-enroll"
-                              ? t.mfaSetupSubtitle
-                              : mode === "mfa-challenge"
-                                ? t.mfaSubtitle
-                                : mode === "mfa-backup"
-                                  ? t.mfaBackupSubtitle
-                                  : mode === "company-approval"
-                                    ? t.companyApprovalSubtitle
-                                    : mode === "verify"
-                                ? t.verifying
-                                : t.passwordHint}
+                  {mode === "login" ? t.loginSubtitle : mode === "company-request" ? t.companyRequestSubtitle : mode === "forgot" ? t.forgotSubtitle : mode === "resend" ? t.resendSubtitle : mode === "company-approval" ? t.companyApprovalSubtitle : mode === "verify" ? t.verifying : t.passwordHint}
                 </p>
               </div>
 
@@ -1369,14 +1272,7 @@ function App() {
                 </div>
               )}
 
-              {mode === "mfa-backup" ? (
-                <div className="verify-wait" style={{gap:14}}>
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,width:"100%"}}>
-                    {mfaBackupCodes.map((code) => <code key={code} style={{padding:10,borderRadius:8,background:"var(--surface-2)",textAlign:"center",fontWeight:800}}>{code}</code>)}
-                  </div>
-                  <button className="submit-button" type="button" onClick={() => { setUser(pendingMfaUser); setPendingMfaUser(null); setMfaBackupCodes([]); setMfaChallengeToken(""); setMfaSecret(""); setMode("login"); setToast(t.loginSuccess); }}>{t.mfaContinue}</button>
-                </div>
-              ) : mode === "verify" ? (
+              {mode === "verify" ? (
                 <div className="verify-wait">
                   <div className="spinner"></div>
                   <p>{t.verifying}</p>
@@ -1384,37 +1280,8 @@ function App() {
               ) : (
                 <form
                   className="auth-form"
-                  onSubmit={
-                    mode === "mfa-enroll"
-                      ? handleMfaEnrollment
-                      : mode === "mfa-challenge"
-                        ? handleMfaChallenge
-                        : mode === "login"
-                          ? handleLogin
-                      : mode === "company-request"
-                        ? handleCompanyRequest
-                        : mode === "company-approval"
-                          ? handleCompanyApproval
-                          : mode === "forgot"
-                          ? handleForgot
-                          : mode === "resend"
-                            ? handleResend
-                            : handleReset
-                  }
+                  onSubmit={mode === "login" ? handleLogin : mode === "company-request" ? handleCompanyRequest : mode === "company-approval" ? handleCompanyApproval : mode === "forgot" ? handleForgot : mode === "resend" ? handleResend : handleReset}
                 >
-                  {mode === "mfa-enroll" && (
-                    <div className="field-group">
-                      <label>{t.mfaCode}</label>
-                      <div className="input-wrap"><LockKeyhole size={18}/><input value={mfaCode} onChange={(event) => setMfaCode(event.target.value.replace(/[^0-9]/g, "").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" required /></div>
-                      <div style={{padding:12,borderRadius:10,background:"var(--surface-2)",overflowWrap:"anywhere",fontFamily:"monospace",fontWeight:800,letterSpacing:1.5}}>{mfaSecret}</div>
-                    </div>
-                  )}
-                  {mode === "mfa-challenge" && (
-                    <div className="field-group">
-                      <label>{t.mfaCode}</label>
-                      <div className="input-wrap"><LockKeyhole size={18}/><input value={mfaCode} onChange={(event) => setMfaCode(event.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0,20))} autoComplete="one-time-code" placeholder="000000" required /></div>
-                    </div>
-                  )}
                   {mode === "company-request" && (
                     <>
                       <div className="field-group">
@@ -1600,9 +1467,7 @@ function App() {
                       <span className="button-spinner"></span>
                     ) : (
                       <>
-                        {mode === "mfa-enroll" || mode === "mfa-challenge"
-                          ? t.mfaVerify
-                          : mode === "login"
+                        {mode === "login"
                             ? t.loginButton
                           : mode === "company-request"
                             ? t.submitCompanyRequest
@@ -1630,9 +1495,7 @@ function App() {
                 mode === "reset" ||
                 mode === "verify" ||
                 mode === "company-request" ||
-                mode === "company-approval" ||
-                mode === "mfa-enroll" ||
-                mode === "mfa-challenge") && (
+                mode === "company-approval" ) && (
                 <button
                   type="button"
                   className="back-link"

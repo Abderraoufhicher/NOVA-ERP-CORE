@@ -235,7 +235,7 @@ def _scan_company(db: Session, company_id: str, now: datetime) -> list[dict[str,
             header_tax_total = Decimal(str(invoice.tax_amount))
             if abs(line_tax_total - header_tax_total) > Decimal("0.01"):
                 findings.append(_finding(
-                    agent="invoice_match_auditor", rule="AP_TAX_LINE_TOTAL_MISMATCH",
+                    agent="tax_auditor", rule="AP_TAX_LINE_TOTAL_MISMATCH",
                     severity="high", title="Invoice tax total differs from its line tax",
                     description="The sum of tax amounts on supplier invoice lines does not match the invoice header tax total.",
                     recommendation="Review the tax codes, rule versions, taxable bases and invoice image before approving or posting.",

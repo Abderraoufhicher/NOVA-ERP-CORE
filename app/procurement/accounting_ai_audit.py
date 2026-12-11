@@ -397,8 +397,9 @@ def _request_agent_assessments(
         return {"status": "invalid_response", "request_id": request_id, "assessments": []}
     now = datetime.now(timezone.utc)
     saved = []
+    # The bridge groups the four specialist roles. The manager is persisted
+    # separately below from management_summary to avoid duplicate report keys.
     allowed_agents = {
-        "accounting_audit_manager",
         "ledger_auditor",
         "invoice_match_auditor",
         "bank_reconciliation_auditor",

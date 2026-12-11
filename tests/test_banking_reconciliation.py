@@ -809,7 +809,7 @@ def test_auto_match_concurrency_conflict_returns_409(bank_context, monkeypatch):
 
 
 def test_mt940_statement_parser_rejects_invalid_utf8():
-    raw = b":20:STATEMENT-1\\n:61:261202C100,50NTRFNONREF//MT-1\\n:86:Customer \\xff deposit\\n"
+    raw = b":20:STATEMENT-1\n:61:261202C100,50NTRFNONREF//MT-1\n:86:Customer \xff deposit\n"
     with pytest.raises(HTTPException, match="MT940 file must use UTF-8 encoding") as error:
         banking._parse_statement_mt940(raw)
     assert error.value.status_code == 422

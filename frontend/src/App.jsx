@@ -1539,7 +1539,7 @@ function App() {
                     </div>
                   )}
 
-                  {mode === "reset" && (
+                  (mode === "reset" || mode === "company-request") && (
                     <div className="field-group">
                       <label htmlFor="confirm">{t.confirmPassword}</label>
 

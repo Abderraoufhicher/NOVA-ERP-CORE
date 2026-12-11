@@ -7,13 +7,13 @@ test("Cloudflare Pages preview and production hosts use the same-origin API prox
   assert.equal(resolveApiBaseUrl("nova-erp-core.pages.dev"), "/api");
 });
 
-test("NOVA custom apex and www domains use the Cloudflare Pages API proxy", () => {
-  assert.equal(resolveApiBaseUrl("nova-erp.io"), "/api");
-  assert.equal(resolveApiBaseUrl("www.nova-erp.io"), "/api");
+test("unattached custom domains are not incorrectly assumed to be Cloudflare Pages", () => {
+  assert.equal(resolveApiBaseUrl("nova-erp.io"), "https://nova-api-xpv0.onrender.com");
+  assert.equal(resolveApiBaseUrl("www.nova-erp.io"), "https://nova-api-xpv0.onrender.com");
 });
 
 test("hostname matching is case-insensitive and ignores a trailing dot", () => {
-  assert.equal(resolveApiBaseUrl("WWW.NOVA-ERP.IO."), "/api");
+  assert.equal(resolveApiBaseUrl("NOVA-ERP-CORE.PAGES.DEV."), "/api");
 });
 
 test("explicit API origin is preserved for non-Cloudflare deployments", () => {
@@ -36,7 +36,7 @@ test("ordinary local development defaults to the configured NOVA API", () => {
 
 test("Cloudflare proxy selection takes precedence over build-time API overrides", () => {
   assert.equal(
-    resolveApiBaseUrl("nova-erp.io", { VITE_API_BASE_URL: "https://api.example.test" }),
+    resolveApiBaseUrl("nova-erp-core.pages.dev", { VITE_API_BASE_URL: "https://api.example.test" }),
     "/api",
   );
 });

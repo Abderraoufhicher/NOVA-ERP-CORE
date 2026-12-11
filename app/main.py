@@ -226,6 +226,17 @@ def _apply_security_headers(response, request: Request):
     return response
 
 
+def _route_uses_explicit_pagination(request: Request) -> bool:
+    """Avoid re-slicing lists already paginated by their FastAPI route."""
+    route = request.scope.get("route")
+    dependant = getattr(route, "dependant", None)
+    query_params = getattr(dependant, "query_params", ())
+    return any(
+        getattr(parameter, "name", None) in {"limit", "offset"}
+        for parameter in query_params
+    )
+
+
 @app.middleware("http")
 async def rate_limit_and_paginate(request: Request, call_next):
     """Configurable per-credential/IP limits, shared through Redis when configured."""
@@ -308,7 +319,7 @@ async def rate_limit_and_paginate(request: Request, call_next):
             headers = dict(response.headers)
             headers.pop("content-length", None)
             headers.pop("content-type", None)
-            if isinstance(data, list):
+            if isinstance(data, list) and not _route_uses_explicit_pagination(request):
                 total = len(data)
                 try:
                     limit = int(request.query_params.get("limit", "50"))

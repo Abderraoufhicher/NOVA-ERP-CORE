@@ -2664,3 +2664,78 @@ def test_installment_output_does_not_mark_payment_paid_until_journal_is_posted(a
     assert result["paid_amount"] == "0.0000"
     assert result["pending_ledger_amount"] == "25.0000"
     assert result["payments"][0]["journal_status"] == "draft"
+
+
+def test_ap_aging_flags_posted_payment_linked_to_unrelated_journal(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    cutoff = date.today()
+    invoice.status = "approved"
+    invoice.currency = "AED"
+    invoice.total_amount = Decimal("100.0000")
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-AP-AGING-UNRELATED-PAYMENT-JOURNAL",
+        start_date=cutoff - timedelta(days=5),
+        end_date=cutoff + timedelta(days=5),
+        status="open",
+    )
+    db.add(period)
+    db.flush()
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-AP-AGING-UNRELATED-INV",
+        entry_date=cutoff - timedelta(days=1),
+        description="Posted supplier invoice journal",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="posted",
+        reference_type="supplier_invoice",
+        reference_id=invoice.id,
+        request_hash="a" * 64,
+        created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal("100.0000"),
+        due_date=cutoff + timedelta(days=30),
+        status="partially_paid",
+    )
+    cash = LedgerAccount(
+        company_id=c["company"].id,
+        code="1097",
+        name="Unrelated Journal Cash",
+        account_type="asset",
+        normal_balance="debit",
+        system_key="cash",
+        is_active=True,
+    )
+    db.add_all([invoice_journal, installment, cash])
+    db.flush()
+    payment = AccountsInstallmentPayment(
+        company_id=c["company"].id,
+        invoice_id=invoice.id,
+        installment_id=installment.id,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        payment_date=cutoff,
+        external_payment_reference="AGING-UNRELATED-JOURNAL-001",
+        status="posted",
+        exchange_rate=Decimal("1"),
+        carrying_base_amount=Decimal("25.0000"),
+        cash_account_id=cash.id,
+        journal_entry_id=invoice_journal.id,
+        recorded_by=c["maker"].id,
+    )
+    db.add(payment)
+    db.commit()
+
+    report = accounts.supplier_ap_aging(c["company"].id, cutoff, db, c["maker"])
+    detail = next(row for row in report["invoices"] if row["installment_id"] == installment.id)
+    assert detail["outstanding"] == "100.0000"
+    assert detail["pending_ledger_amount"] == "25.0000"
+    assert detail["payment_status"] == "awaiting_ledger_post"
+

@@ -318,6 +318,25 @@ def test_sales_credit_note_requires_second_approval_and_posts_balanced_ar_journa
     statement = ar.customer_statement(ctx["company"].id, customer["id"], user=ctx["user"], db=ctx["db"])
     assert any(row["document_type"] == "credit_note" for row in statement["transactions"])
 
+    # Legacy direct reversals can exist from before the controlled reversal guard.
+    # Their credit must stop reducing the customer subledger once the reversal posts.
+    credit_journal = ctx["db"].get(JournalEntry, issued_credit["journal_entry_id"])
+    legacy_reversal = JournalEntry(
+        company_id=ctx["company"].id, period_id=ctx["period"].id,
+        entry_number="AR-CN-LEGACY-REV", entry_date=date.today(),
+        description="Legacy sales credit note reversal", currency="AED",
+        base_currency="AED", exchange_rate=Decimal("1"), status="posted",
+        reference_type="reversal", reference_id=credit_journal.id,
+        request_hash="a" * 64, created_by=approver.id,
+    )
+    ctx["db"].add(legacy_reversal)
+    ctx["db"].commit()
+    invoice_source = ctx["db"].get(ARInvoice, invoice["id"])
+    assert ar._posted_credit_note_amount(ctx["db"], ctx["company"].id, invoice_source.id) == Decimal("0")
+    assert Decimal(ar._invoice_out(ctx["db"], invoice_source)["outstanding_amount"]) == Decimal("210.0000")
+    aging = ar.receivables_aging(ctx["company"].id, as_of=date.today(), user=ctx["user"], db=ctx["db"])
+    assert aging["invoices"][0]["outstanding"] == "210.0000"
+
 
 def test_credit_note_posting_rejects_modified_draft_journal(ar_context):
     ctx = ar_context

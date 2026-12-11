@@ -3,7 +3,7 @@ const isCloudflarePages =
   typeof window !== "undefined" &&
   window.location.hostname.endsWith(".pages.dev");
 
-const API_BASE_URL = (
+export const API_BASE_URL = (
   isCloudflarePages
     ? "/api"
     : (import.meta.env.VITE_API_BASE_URL ??

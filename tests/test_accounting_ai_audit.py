@@ -227,7 +227,15 @@ def test_only_fully_review_ready_reports_suppress_recent_assessments(audit_db, m
     db.add(AccountingAuditAgentReport(
         company_id=company.id, request_id="prior-complete",
         agent_key="ledger_auditor", status="completed", summary="Complete",
-        assessments=[{"finding_id": finding.id, "status": "review_ready"}],
+        assessments=[{
+            "finding_id": finding.id,
+            "agent_key": "ledger_auditor",
+            "status": "review_ready",
+            "summary": "Verified explanation",
+            "next_action": "Human reviewer checks the source.",
+            "confidence": 0.9,
+            "human_review_required": True,
+        }],
         caveats=[], created_at=datetime.now(timezone.utc),
     ))
     db.commit()
@@ -240,6 +248,33 @@ def test_only_fully_review_ready_reports_suppress_recent_assessments(audit_db, m
     monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", unexpected_post)
     result = _request_agent_assessments(db, company.id, "en", force=False)
     assert result["status"] == "no_new_findings"
+
+
+def test_legacy_or_malformed_completed_report_does_not_suppress_retry(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    finding = _add_open_finding(db, company)
+    db.add(AccountingAuditAgentReport(
+        company_id=company.id, request_id="legacy-complete",
+        agent_key="ledger_auditor", status="completed", summary="Legacy report",
+        assessments=[{"finding_id": finding.id, "status": "review_ready"}],
+        caveats=[], created_at=datetime.now(timezone.utc),
+    ))
+    db.commit()
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+    sent = {}
+
+    def fake_post(url, **kwargs):
+        sent.update(kwargs["json"])
+        return _BridgeResponse({
+            "status": "partial", "management_summary": "",
+            "assessments": [],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    result = _request_agent_assessments(db, company.id, "en", force=False)
+    assert result["status"] == "partial"
+    assert [item["finding_id"] for item in sent["findings"]] == [finding.id]
 
 
 def test_agent_report_listing_is_company_scoped(audit_db, monkeypatch):

@@ -258,3 +258,29 @@ def test_agent_report_listing_is_company_scoped(audit_db, monkeypatch):
     rows = list_accounting_ai_agent_reports(company.id, 30, user, db)
     assert len(rows) == 1
     assert rows[0]["summary"] == "Company A only"
+
+
+
+def test_bridge_request_uses_documented_env_aliases_and_caps_findings_at_30(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    for index in range(35):
+        _add_open_finding(db, company, agent_key="ledger_auditor" if index == 0 else "tax_auditor")
+    db.commit()
+    monkeypatch.delenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", raising=False)
+    monkeypatch.delenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", raising=False)
+    monkeypatch.delenv("NOVA_AGENT_BRIDGE_URL", raising=False)
+    monkeypatch.delenv("NOVA_AGENT_BRIDGE_TOKEN", raising=False)
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "y" * 40)
+    sent = {}
+
+    def fake_post(url, **kwargs):
+        sent.update(kwargs["json"])
+        return _BridgeResponse({
+            "status": "partial", "management_summary": "",
+            "assessments": [],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    _request_agent_assessments(db, company.id, "en", force=True, limit=100)
+    assert len(sent["findings"]) == 30

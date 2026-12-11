@@ -346,7 +346,7 @@ def _request_agent_assessments(
         return {"status": "no_new_findings", "assessments": []}
     request_id = "NOVA-ACCOUNTING-" + uuid4().hex[:16].upper()
     evidence = [{
-        "id": row.id,
+        "finding_id": row.id,
         "agent_key": row.agent_key,
         "rule_code": row.rule_code,
         "severity": row.severity,

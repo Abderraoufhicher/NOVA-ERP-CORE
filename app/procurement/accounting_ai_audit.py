@@ -230,6 +230,21 @@ def _scan_company(db: Session, company_id: str, now: datetime) -> list[dict[str,
                     details={"invoice_number": invoice.invoice_number, "header_total": str(invoice_total),
                              "lines_total": str(line_total), "currency": invoice.currency},
                 ))
+        if lines:
+            line_tax_total = sum((Decimal(str(line.tax_amount)) for line in lines), Decimal("0"))
+            header_tax_total = Decimal(str(invoice.tax_amount))
+            if abs(line_tax_total - header_tax_total) > Decimal("0.01"):
+                findings.append(_finding(
+                    agent="tax_auditor", rule="AP_TAX_LINE_TOTAL_MISMATCH",
+                    severity="high", title="Invoice tax total differs from its line tax",
+                    description="The sum of tax amounts on supplier invoice lines does not match the invoice header tax total.",
+                    recommendation="Review the tax codes, rule versions, taxable bases and invoice image before approving or posting.",
+                    source_type="supplier_invoice", source_id=invoice.id,
+                    details={"invoice_number": invoice.invoice_number,
+                             "header_tax_total": str(header_tax_total),
+                             "lines_tax_total": str(line_tax_total),
+                             "currency": invoice.currency},
+                ))
         created = invoice.created_at
         if invoice.status in ("pending_review", "pending", "awaiting_review") and created:
             age_days = (now - created.replace(tzinfo=timezone.utc) if created.tzinfo is None else now - created).days
@@ -419,7 +434,7 @@ def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -
     return {
         "status": "completed", "company_id": company_id, "run_at": now,
         "findings_count": len(detected), "agents_checked": [
-            "ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor",
+            "ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor", "tax_auditor",
         ],
     }
 
@@ -517,7 +532,7 @@ def request_accounting_ai_agent_assessment(
         if not isinstance(item, dict):
             continue
         agent_key = str(item.get("agent_key") or "")
-        if agent_key not in ("ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor"):
+        if agent_key not in ("ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor", "tax_auditor"):
             continue
         try:
             assessment_rows = json.loads(item.get("assessment_json") or "[]")

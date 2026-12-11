@@ -331,12 +331,7 @@ def _request_agent_assessments(
     ).strip()
     if not bridge_url.startswith("https://") or len(bridge_token) < 32:
         return {"status": "not_configured", "assessments": []}
-    candidates = db.scalars(select(AccountingAuditFinding).where(
-        AccountingAuditFinding.company_id == company_id,
-        AccountingAuditFinding.status.in_(("open", "acknowledged")),
-    ).order_by(AccountingAuditFinding.last_seen_at.desc()).limit(500)).all()
-    if not candidates:
-        return {"status": "no_findings", "assessments": []}
+    recently_assessed: set[str] = set()
     if not force:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=6)
         recent = db.scalars(select(AccountingAuditAgentReport).where(
@@ -364,7 +359,21 @@ def _request_agent_assessments(
                 and 0.0 <= float(item["confidence"]) <= 1.0
             )
         }
-        candidates = [row for row in candidates if row.id not in recently_assessed]
+    candidate_query = select(AccountingAuditFinding).where(
+        AccountingAuditFinding.company_id == company_id,
+        AccountingAuditFinding.status.in_(("open", "acknowledged")),
+    )
+    # Apply suppression in SQL before the cap. Otherwise 500 recently assessed
+    # findings at the head of the list can starve older, unassessed findings.
+    if recently_assessed:
+        candidate_query = candidate_query.where(
+            AccountingAuditFinding.id.notin_(recently_assessed)
+        )
+    candidates = db.scalars(
+        candidate_query.order_by(AccountingAuditFinding.last_seen_at.desc()).limit(500)
+    ).all()
+    if not candidates:
+        return {"status": "no_findings" if not recently_assessed else "no_new_findings", "assessments": []}
     # The bridge validates a maximum of 30 findings per assessment request.
     findings = candidates[:max(1, min(limit, 30))]
     if not findings:

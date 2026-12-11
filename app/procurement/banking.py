@@ -213,7 +213,7 @@ def prepare_bank_transfer(company_id: str, payload: BankTransferInput,
         BankAccount.company_id == company_id,
         BankAccount.id.in_((payload.source_bank_account_id, payload.destination_bank_account_id)),
         BankAccount.status == "active",
-    ).with_for_update()).all()
+    ).order_by(BankAccount.id).with_for_update()).all()
     by_id = {item.id: item for item in rows}
     source, destination = by_id.get(payload.source_bank_account_id), by_id.get(payload.destination_bank_account_id)
     if source is None or destination is None:

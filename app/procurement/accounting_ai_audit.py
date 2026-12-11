@@ -1,7 +1,7 @@
 """Read-only, company-scoped accounting anomaly detection and human review queue.
 
-The deterministic checks in this module are the source of truth. Fetch.ai agents may
-explain findings, but they never post, amend, or reverse financial records.
+The deterministic checks in this module are the source of truth. The existing shared ASI:One
+agent may explain findings, but it never posts, amends, or reverses financial records.
 """
 from __future__ import annotations
 
@@ -318,7 +318,7 @@ def _request_agent_assessments(
     db: Session, company_id: str, language: str = "ar",
     *, force: bool = False, limit: int = 100,
 ) -> dict[str, Any]:
-    """Send minimal, company-scoped findings to the HMAC-authenticated Fetch.ai bridge."""
+    """Send minimal, company-scoped findings to the existing authenticated shared ASI:One bridge."""
     bridge_url = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "").strip().rstrip("/")
     bridge_token = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "").strip()
     if not bridge_url.startswith("https://") or len(bridge_token) < 32:

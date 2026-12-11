@@ -304,8 +304,8 @@ def _scan_company(db: Session, company_id: str, now: datetime) -> list[dict[str,
 
 def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20, language: str = "en") -> dict[str, Any]:
     """Ask the separate Fetch.ai team to explain verified findings; never changes ledger data."""
-    bridge_url = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "").strip()
+    bridge_url = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "").strip().rstrip("/")
+    bridge_token = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "").strip()
     if not bridge_url or len(bridge_token) < 32:
         return {"status": "not_configured", "assessments_count": 0}
     candidates = db.scalars(select(AccountingAuditFinding).where(

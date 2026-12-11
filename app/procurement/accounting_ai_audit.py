@@ -392,6 +392,8 @@ def _request_agent_assessments(
             "ASI:One accounting assessment failed for company=%s", company_id
         )
         return {"status": "unavailable", "request_id": request_id, "assessments": []}
+    if not isinstance(result, dict):
+        return {"status": "invalid_response", "request_id": request_id, "assessments": []}
     items = result.get("assessments")
     if not isinstance(items, list):
         return {"status": "invalid_response", "request_id": request_id, "assessments": []}
@@ -405,12 +407,14 @@ def _request_agent_assessments(
         "bank_reconciliation_auditor",
         "tax_auditor",
     }
+    saved_agent_keys: set[str] = set()
     for item in items:
         if not isinstance(item, dict):
             continue
         agent_key = str(item.get("agent_key") or "")
-        if agent_key not in allowed_agents:
+        if agent_key not in allowed_agents or agent_key in saved_agent_keys:
             continue
+        saved_agent_keys.add(agent_key)
         try:
             assessment_rows = json.loads(item.get("assessment_json") or "[]")
         except (TypeError, ValueError):
@@ -423,9 +427,12 @@ def _request_agent_assessments(
             assessment_rows = []
         if not isinstance(caveats, list):
             caveats = []
+        report_status = str(item.get("status") or "unavailable").lower()
+        if report_status not in ("completed", "partial", "unavailable"):
+            report_status = "partial"
         row = AccountingAuditAgentReport(
             company_id=company_id, request_id=request_id, agent_key=agent_key,
-            status=str(item.get("status") or "unavailable"),
+            status=report_status,
             summary=str(item.get("summary") or "")[:3000],
             assessments=assessment_rows[:100], caveats=caveats[:50],
             created_at=now,

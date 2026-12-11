@@ -4,7 +4,7 @@ import os
 import time
 from collections import defaultdict, deque
 from hashlib import sha256
-from threading import Lock
+from threading import Lock, Thread
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -36,7 +36,7 @@ from app.procurement.purchase_order_audit import (
 )
 from app.procurement.inventory import router as inventory_router
 from app.procurement.accounts import router as accounts_router
-from app.procurement.accounting_ai_audit import router as accounting_ai_audit_router, _run_and_persist as run_accounting_ai_audit
+from app.procurement.accounting_ai_audit import router as accounting_ai_audit_router, _run_and_persist as run_accounting_ai_audit, enrich_findings_with_fetch_ai
 from app.procurement.general_ledger import router as general_ledger_router
 from app.procurement.ar import router as accounts_receivable_router
 from app.procurement.banking import router as banking_router
@@ -93,6 +93,17 @@ app = FastAPI(
 )
 
 
+def _enrich_accounting_findings_in_background(company_id: str) -> None:
+    try:
+        with SessionLocal() as ai_db:
+            enrich_findings_with_fetch_ai(ai_db, company_id, language="en")
+    except Exception:
+        import logging
+        logging.getLogger("nova.accounting_ai_audit").exception(
+            "Fetch.ai accounting assessment failed for company=%s", company_id
+        )
+
+
 @app.middleware("http")
 async def trigger_accounting_ai_audit_after_finance_write(request: Request, call_next):
     """Refresh accounting findings after successful company finance mutations."""
@@ -109,7 +120,13 @@ async def trigger_accounting_ai_audit_after_finance_write(request: Request, call
     company_id = parts[2]
     try:
         with SessionLocal() as audit_db:
-            run_accounting_ai_audit(audit_db, company_id, trigger="event")
+            audit_result = run_accounting_ai_audit(audit_db, company_id, trigger="event")
+        if audit_result.get("findings_count"):
+            Thread(
+                target=_enrich_accounting_findings_in_background,
+                args=(company_id,),
+                daemon=True,
+            ).start()
     except Exception:
         # The business transaction has already succeeded; audit failures are logged
         # and retried by the scheduled sweep, never allowed to roll back user work.

@@ -941,7 +941,10 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
 
 
 def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
-    source = raw.decode("utf-8-sig", errors="replace")
+    try:
+        source = raw.decode("utf-8-sig", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(422, "MT940 file must use UTF-8 encoding") from exc
     rows = source.splitlines()
     result = []
     pending = None

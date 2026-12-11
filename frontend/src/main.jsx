@@ -6,6 +6,7 @@ import "./nova-redesign.css";
 import "./nova-core-ui.css";
 import "./nova-calm-ai.css";
 import "./nova-visual-refresh.css";
+import "./nova-operations-ui.css";
 
 function StartupPanel({ title, message, detail }) {
   return (

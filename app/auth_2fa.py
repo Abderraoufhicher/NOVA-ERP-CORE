@@ -104,6 +104,60 @@ def status(user: User = Depends(get_current_user), db: Session = Depends(get_db)
             "backup_codes_remaining": len(row.backup_code_hashes) if row else 0}
 
 
+class MfaDisableInput(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=6, max_length=20)
+
+
+@router.post("/disable")
+def disable_mfa(
+    data: MfaDisableInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allow every user to turn off their opt-in MFA after fresh verification."""
+    if not verify_password(data.password, user.hashed_password):
+        raise HTTPException(401, "Password confirmation failed")
+
+    row = db.scalar(
+        select(UserSecurity)
+        .where(UserSecurity.user_id == user.id)
+        .with_for_update()
+    )
+    if row is None or not row.totp_enabled:
+        raise HTTPException(409, "Two-factor authentication is not enabled")
+
+    rate_key = f"mfa-disable:{user.id}"
+    check_login_attempts([rate_key])
+    code = data.code.strip().replace(" ", "")
+    backup_hash = hashlib.sha256(code.upper().encode()).hexdigest()
+    if backup_hash in (row.backup_code_hashes or []):
+        row.backup_code_hashes = [x for x in row.backup_code_hashes if x != backup_hash]
+    else:
+        secret = _decrypt(row.totp_secret_enc)
+        now_step = int(datetime.now(timezone.utc).timestamp() // 30)
+        matched = next(
+            (step for step in range(now_step - 1, now_step + 2)
+             if step > row.last_totp_counter and secret
+             and pyotp.TOTP(secret).verify(code, for_time=step * 30)),
+            None,
+        )
+        if matched is None:
+            record_login_failure([rate_key])
+            raise HTTPException(401, "Invalid or already-used authenticator or recovery code")
+        row.last_totp_counter = matched
+
+    clear_login_failures(rate_key)
+    row.totp_enabled = False
+    row.totp_secret_enc = None
+    row.pending_secret_enc = None
+    row.backup_code_hashes = []
+    row.last_totp_counter = 0
+    row.last_challenge_jti = None
+    db.commit()
+    return {"enabled": False, "required": False, "message": "Two-factor authentication disabled"}
+
+
 class SelfSetupInput(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 

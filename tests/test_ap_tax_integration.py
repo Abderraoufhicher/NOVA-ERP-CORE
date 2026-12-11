@@ -2809,4 +2809,4 @@ def test_installment_output_rejects_posted_payment_linked_to_invoice_journal(ap_
     assert result["status"] == "payment_pending_ledger"
     assert result["paid_amount"] == "0.0000"
     assert result["pending_ledger_amount"] == "25.0000"
-    assert result["payments"][0]["journal_status"] == "posted"
+    assert result["payments"][0]["journal_status"] is None

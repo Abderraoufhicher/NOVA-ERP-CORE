@@ -15,9 +15,9 @@ from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.accounting_ai_audit import (
-    AccountingAuditAgentReport, AccountingAuditFinding,
+    AgentAssessmentRequest, AccountingAuditAgentReport, AccountingAuditFinding,
     _request_agent_assessments, _run_and_persist, _scan_company,
-    list_accounting_ai_agent_reports,
+    list_accounting_ai_agent_reports, request_accounting_ai_agent_assessment,
 )
 
 

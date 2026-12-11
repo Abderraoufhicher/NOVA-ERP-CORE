@@ -9,6 +9,8 @@ from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from typing import Any
+import os
+import httpx
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -92,6 +94,31 @@ class AccountingAuditRun(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )
+
+
+class AccountingAuditAgentReport(Base):
+    __tablename__ = "accounting_ai_audit_agent_reports"
+    __table_args__ = (
+        UniqueConstraint("company_id", "request_id", "agent_key", name="uq_accounting_ai_agent_report_request"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    request_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    agent_key: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    assessments: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    caveats: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AgentAssessmentRequest(BaseModel):
+    language: str = Field(default="ar", pattern=r"^(ar|en|fr)$")
 
 
 class FindingResolution(BaseModel):
@@ -350,6 +377,101 @@ def list_accounting_audit_findings(
         AccountingAuditFinding.last_seen_at.desc(),
     ).limit(limit)).all()
     return [_serialize_finding(row) for row in rows]
+
+
+@router.get("/agent-reports")
+def list_accounting_ai_agent_reports(
+    company_id: str,
+    limit: int = Query(default=30, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _member(db, company_id, user)
+    rows = db.scalars(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company_id,
+    ).order_by(AccountingAuditAgentReport.created_at.desc()).limit(limit)).all()
+    return [{
+        "id": row.id, "request_id": row.request_id, "agent_key": row.agent_key,
+        "status": row.status, "summary": row.summary,
+        "assessments": row.assessments or [], "caveats": row.caveats or [],
+        "created_at": row.created_at,
+    } for row in rows]
+
+
+@router.post("/agent-reports", status_code=201)
+def request_accounting_ai_agent_assessment(
+    company_id: str,
+    payload: AgentAssessmentRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _member(db, company_id, user)
+    bridge_url = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "").strip().rstrip("/")
+    bridge_token = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "").strip()
+    if not bridge_url.startswith("https://") or len(bridge_token) < 32:
+        raise HTTPException(503, "Fetch.ai accounting bridge is not configured on NOVA.")
+    findings = db.scalars(select(AccountingAuditFinding).where(
+        AccountingAuditFinding.company_id == company_id,
+        AccountingAuditFinding.status.in_(("open", "acknowledged")),
+    ).order_by(AccountingAuditFinding.severity, AccountingAuditFinding.last_seen_at.desc()).limit(100)).all()
+    if not findings:
+        return {"status": "no_findings", "assessments": []}
+    request_id = "NOVA-ACCOUNTING-" + uuid4().hex[:16].upper()
+    evidence = [_serialize_finding(row) for row in findings]
+    try:
+        response = httpx.post(
+            bridge_url + "/api/accounting/audit/assess",
+            headers={"Authorization": "Bearer " + bridge_token},
+            json={
+                "company_id": company_id, "request_id": request_id,
+                "language": payload.language, "findings": evidence,
+            },
+            timeout=httpx.Timeout(45.0, connect=5.0),
+        )
+        response.raise_for_status()
+        result = response.json()
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, "Fetch.ai accounting bridge rejected the assessment request.") from exc
+    except (httpx.RequestError, ValueError) as exc:
+        raise HTTPException(502, "Fetch.ai accounting agents could not be reached.") from exc
+    assessments = result.get("assessments")
+    if not isinstance(assessments, list):
+        raise HTTPException(502, "Fetch.ai bridge returned an invalid assessment response.")
+    now = datetime.now(timezone.utc)
+    saved = []
+    for item in assessments:
+        if not isinstance(item, dict):
+            continue
+        agent_key = str(item.get("agent_key") or "")
+        if agent_key not in ("ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor"):
+            continue
+        try:
+            assessment_rows = json.loads(item.get("assessment_json") or "[]")
+        except (TypeError, ValueError):
+            assessment_rows = []
+        try:
+            caveats = json.loads(item.get("caveats_json") or "[]")
+        except (TypeError, ValueError):
+            caveats = []
+        row = AccountingAuditAgentReport(
+            company_id=company_id, request_id=request_id, agent_key=agent_key,
+            status=str(item.get("status") or "unavailable"),
+            summary=str(item.get("summary") or "")[:3000],
+            assessments=assessment_rows if isinstance(assessment_rows, list) else [],
+            caveats=caveats if isinstance(caveats, list) else [],
+            created_at=now,
+        )
+        db.add(row)
+        saved.append(row)
+    db.commit()
+    return {
+        "request_id": request_id,
+        "status": result.get("status", "partial"),
+        "assessments": [{
+            "agent_key": row.agent_key, "status": row.status, "summary": row.summary,
+            "assessments": row.assessments, "caveats": row.caveats,
+        } for row in saved],
+    }
 
 
 @router.patch("/findings/{finding_id}")

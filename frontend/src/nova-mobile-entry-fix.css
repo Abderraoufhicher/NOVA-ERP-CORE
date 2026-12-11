@@ -258,3 +258,9 @@ html body #root .app-shell .auth-panel .field-hint {
 html body #root .app-shell .auth-panel .back-link {
   color: #6652c2 !important;
 }
+
+
+/* Keep footer text readable when the app is in dark mode. */
+html body #root .app-shell.dark .site-footer span {
+  color: #b8c2d0 !important;
+}

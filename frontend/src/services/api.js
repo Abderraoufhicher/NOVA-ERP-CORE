@@ -1190,3 +1190,27 @@ export async function voidTaxReturn(companyId, returnId) { return postJson(taxPa
 export async function exportTaxReturn(companyId, returnId) { return request(taxPath(companyId, `/returns/${encodeURIComponent(returnId)}/export`)); }
 
 export async function previewTax(companyId, data) { return postJson(taxPath(companyId, "/calculate"), data); }
+
+
+// ACCOUNTING AI AUDIT
+const accountingAIAuditPath = (companyId, suffix = "") =>
+  `/procurement/companies/${encodeURIComponent(companyId)}/accounting-ai${suffix}`;
+export async function getAccountingAIAuditFindings(companyId, status = "open") {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request(accountingAIAuditPath(companyId, `/findings${query}`));
+}
+export async function runAccountingAIAudit(companyId, language = "en") {
+  return postJson(accountingAIAuditPath(companyId, `/runs?language=${encodeURIComponent(language)}`), {});
+}
+export async function updateAccountingAIAuditFinding(companyId, findingId, payload) {
+  return request(accountingAIAuditPath(companyId, `/findings/${encodeURIComponent(findingId)}`), {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+
+export async function getAccountingAIAgentReports(companyId) {
+  return request(accountingAIAuditPath(companyId, "/agent-reports"));
+}
+export async function requestAccountingAIAgentAssessment(companyId, language = "ar") {
+  return postJson(accountingAIAuditPath(companyId, "/agent-reports"), { language });
+}

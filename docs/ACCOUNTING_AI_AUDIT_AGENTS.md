@@ -1,13 +1,16 @@
-# NOVA Accounting AI Audit Agents
+# NOVA Accounting AI Audit
 
 ## What is implemented
 
-NOVA performs deterministic, company-scoped accounting checks. These checks are authoritative; Fetch.ai specialists explain only the findings already detected by NOVA, and ASI:One prepares human-readable explanations. The four accounting specialist roles are:
+NOVA performs deterministic, company-scoped accounting checks. These checks are authoritative. The **single shared ASI:One agent** already used by NOVA Procurement explains the verified findings for the Accounts department. It uses scoped specialist roles:
 
 - **Ledger auditor** — posted journal debit/credit balance and fiscal-period date checks.
 - **Invoice matching auditor** — supplier invoice header/line total differences and overdue review.
 - **Bank reconciliation auditor** — statement opening/closing arithmetic and aged unmatched transactions.
 - **Tax auditor** — supplier invoice header tax versus the sum of line-level tax amounts.
+- **Accounting audit manager** — consolidates the specialist explanations into a concise management report.
+
+These are logical roles handled by one ASI:One model, not separate uAgents or Agentverse identities. The same ASI:One credential and bridge service are reused for procurement and accounting.
 
 Findings are stored per company with stable fingerprints. Repeated scans update existing findings rather than creating duplicate alerts. A finding is resolved when its condition disappears and reopened if it returns. Staff can acknowledge, assign, resolve or reopen findings in the Accounts workspace.
 
@@ -23,44 +26,32 @@ The audit service never edits journal entries, approves invoices, matches bank t
 
 ## Automatic and periodic checks
 
-Successful writes to company Accounts, General Ledger, Banking, Tax, Receivables, Payroll and Opening Balances routes trigger a read-only audit scan. When findings exist, a background task requests a Fetch.ai explanation; repeat assessments are rate-limited per finding to avoid repeated reports.
+Successful writes to company Accounts, General Ledger, Banking, Tax, Receivables, Payroll and Opening Balances routes trigger a read-only audit scan. When findings exist, a background task requests an explanation from the shared ASI:One bridge; repeat assessments are rate-limited per finding to avoid repeated reports.
 
 A Render Cron Job blueprint is included in this repository's render.yaml. It is scheduled every five minutes and runs:
 
     python scripts/run_accounting_ai_audit.py
 
-It uses the same DATABASE_URL as the NOVA API. The sweep refreshes deterministic findings and requests Fetch.ai reports only for findings that have not received a recent specialist assessment. The job is defined in source but has not been deployed or configured with production secrets.
+It uses the same DATABASE_URL as the NOVA API. The sweep refreshes deterministic findings and requests ASI:One reports only for findings that have not received a recent assessment. The job is defined in source but has not been deployed or configured with production secrets.
 
-## Fetch.ai and ASI:One connection
+## Shared ASI:One connection
 
-The uAgents and authenticated bridge are implemented in the separate repository:
-https://github.com/Abderraoufhicher/nova-procurement-agents/pull/25
+The existing procurement bridge in the agent repository serves both domains:
+https://github.com/Abderraoufhicher/nova-procurement-agents/pull/27
 
-That PR adds four independent Fetch.ai specialists and keeps the six procurement agents unchanged. Each specialist receives only minimal evidence assigned to its role. The bridge checks company access using the NOVA service JWT and signs agent messages with HMAC-SHA256. The shared HMAC secret is never sent in the message. ASI:One (model identifier asi1) explains the supplied findings; it cannot create new findings or alter financial records.
+The bridge calls the same ASI:One model (`asi1`) used for procurement. Accounting Manager, Ledger Auditor, Invoice Match Auditor, Bank Reconciliation Auditor and Tax Auditor are scoped roles in the accounting prompt; no additional uAgents, Agentverse registrations, mailbox addresses, seeds, accounting worker or accounting-specific shared token are required.
 
-Configure these private values on the agent worker:
+The bridge validates company access using the existing NOVA service credential. It sends only bounded finding metadata (finding ID, role, rule, severity, title, concise description, recommendation and limited source identifiers) to ASI:One. Raw invoice files, bank account numbers and full ledger details are not sent.
 
-- NOVA_ACCOUNTING_LEDGER_AUDITOR_SEED
-- NOVA_ACCOUNTING_INVOICE_AUDITOR_SEED
-- NOVA_ACCOUNTING_BANK_AUDITOR_SEED
-- NOVA_ACCOUNTING_TAX_AUDITOR_SEED
-- NOVA_ACCOUNTING_AUDIT_SHARED_TOKEN (at least 32 random characters)
-- ASI_ONE_API_KEY (or ASI1_API_KEY)
+The existing bridge service requires its current `ASI_ONE_API_KEY` (or supported legacy `ASI1_API_KEY`), `NOVA_API_URL`, `NOVA_API_TOKEN` and `NOVA_BRIDGE_API_TOKEN`. Do not create a separate accounting worker or configure accounting Agentverse secrets.
 
-Use four distinct uAgent seeds and register the agents with Agentverse Mailbox. Copy the registered addresses into the bridge service:
+The NOVA API and its Cron Job use these private variables:
 
-- NOVA_ACCOUNTING_LEDGER_AUDITOR_ADDRESS
-- NOVA_ACCOUNTING_INVOICE_AUDITOR_ADDRESS
-- NOVA_ACCOUNTING_BANK_AUDITOR_ADDRESS
-- NOVA_ACCOUNTING_TAX_AUDITOR_ADDRESS
+- `NOVA_ACCOUNTING_AUDIT_BRIDGE_URL` — HTTPS base URL of the existing authenticated ASI:One bridge.
+- `NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN` — same private value as the bridge's `NOVA_BRIDGE_API_TOKEN`.
 
-The bridge service also needs the same NOVA_ACCOUNTING_AUDIT_SHARED_TOKEN, NOVA_API_URL and NOVA_BRIDGE_API_TOKEN. Set NOVA_AGENT_BRIDGE_TOKEN on the NOVA API to the same value as NOVA_BRIDGE_API_TOKEN so the bridge can verify company access. The NOVA API and its Cron Job need:
-
-- NOVA_ACCOUNTING_AUDIT_BRIDGE_URL — HTTPS base URL of the authenticated bridge.
-- NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN — same private value as the bridge's NOVA_BRIDGE_API_TOKEN.
-
-Never commit seeds, JWTs, ASI:One keys or shared tokens.
+Never commit API keys, JWTs or bridge tokens.
 
 ## Deployment status
 
-The NOVA implementation is in draft PR #38. The Fetch.ai specialists are in draft PR #25 in the agent repository. The Render Cron Job is defined in source but has not been deployed. No production Render service, Agentverse identity or production secret has been changed. Live specialist responses and the five-minute schedule must be verified after the PRs are reviewed, the Agentverse identities are registered, and the private Render environment variables are configured.
+The NOVA implementation is in draft PR #38. The shared ASI:One bridge changes are in open PR #27 in the agent repository. No separate accounting Agentverse identity or Render worker is required. The PRs remain unmerged and no production Render service has been changed. The Cron Job is defined in source but has not been deployed. Live ASI:One accounting responses and the five-minute schedule must be verified after review, merge approval and authorized Render configuration.

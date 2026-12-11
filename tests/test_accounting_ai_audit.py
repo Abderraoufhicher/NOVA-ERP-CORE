@@ -468,6 +468,76 @@ def test_bridge_client_timeout_exceeds_shared_asi_one_model_timeout(audit_db, mo
     assert captured["timeout"].connect <= 5
 
 
+def test_agent_assessment_request_requires_write_role(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    calls = {}
+
+    def require_write(db_arg, company_id, user_arg, write=False):
+        calls["write"] = write
+        if not write:
+            raise AssertionError("Assessment endpoint must require write access")
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit._member", require_write)
+    monkeypatch.setattr(
+        "app.procurement.accounting_ai_audit._request_agent_assessments",
+        lambda *args, **kwargs: {"status": "completed", "assessments": []},
+    )
+    result = request_accounting_ai_agent_assessment(
+        company.id, AgentAssessmentRequest(language="en"), user, db,
+    )
+    assert calls["write"] is True
+    assert result["status"] == "completed"
+
+
+def test_completed_bridge_with_missing_management_summary_returns_partial(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    _add_open_finding(db, company)
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+    monkeypatch.setattr(
+        "app.procurement.accounting_ai_audit.httpx.post",
+        lambda *args, **kwargs: _BridgeResponse({
+            "status": "completed", "management_summary": "", "assessments": [],
+        }),
+    )
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+    assert result["status"] == "partial"
+
+
+def test_duplicate_finding_assessment_rows_mark_specialist_report_partial(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    finding = _add_open_finding(db, company)
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+    valid = {
+        "finding_id": finding.id, "agent_key": "ledger_auditor",
+        "status": "review_ready", "summary": "Verified explanation",
+        "next_action": "Human reviewer checks the source.",
+        "confidence": 0.9, "human_review_required": True,
+    }
+    monkeypatch.setattr(
+        "app.procurement.accounting_ai_audit.httpx.post",
+        lambda *args, **kwargs: _BridgeResponse({
+            "status": "completed", "management_summary": "Review summary",
+            "assessments": [{
+                "agent_key": "ledger_auditor", "status": "completed",
+                "summary": "Duplicate row test",
+                "assessment_json": json.dumps([valid, valid]),
+                "caveats_json": "[]",
+            }],
+        }),
+    )
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+    report = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "ledger_auditor",
+    ))
+    assert report.status == "partial"
+    assert len(report.assessments) == 1
+    assert result["status"] == "partial"
+
+
 def test_completed_bridge_group_missing_expected_finding_is_saved_as_partial(audit_db, monkeypatch):
     db, company, user, period = audit_db
     finding_one = _add_open_finding(db, company, suffix="missing-row-1")

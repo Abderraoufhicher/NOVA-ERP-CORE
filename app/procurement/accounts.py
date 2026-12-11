@@ -2266,7 +2266,7 @@ def record_installment_partial_payment(
             and (existing_reference.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
         )
         if same_request:
-            journal = db.get(JournalEntry, existing_reference.journal_entry_id) if existing_reference.journal_entry_id else None
+            journal = db.scalar(select(JournalEntry).where(JournalEntry.company_id == company_id, JournalEntry.id == existing_reference.journal_entry_id, JournalEntry.reference_type == "supplier_payment", JournalEntry.reference_id == existing_reference.id)) if existing_reference.journal_entry_id else None
             return _supplier_payment_out(existing_reference, journal)
         raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
     open_payment_period = db.scalar(select(FiscalPeriod.id).where(
@@ -2358,7 +2358,7 @@ def record_installment_partial_payment(
                 and (existing.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
             )
             if same_request:
-                journal = db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None
+                journal = db.scalar(select(JournalEntry).where(JournalEntry.company_id == company_id, JournalEntry.id == existing.journal_entry_id, JournalEntry.reference_type == "supplier_payment", JournalEntry.reference_id == existing.id)) if existing.journal_entry_id else None
                 return _supplier_payment_out(existing, journal)
             raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
         raise HTTPException(409, "The supplier payment could not be recorded; refresh and reconcile the installment")

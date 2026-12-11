@@ -1378,12 +1378,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
           <button type="button" className="nova-sidebar-toggle" aria-label="Open navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(v => !v)}><Menu size={19}/></button>
           <button type="button" className="nova-desktop-sidebar-toggle" aria-label={desktopSidebarCollapsed ? "Expand navigation" : "Collapse navigation"} title={desktopSidebarCollapsed ? "Expand navigation" : "Collapse navigation"} aria-pressed={desktopSidebarCollapsed} onClick={() => setDesktopSidebarCollapsed(v => !v)}>{desktopSidebarCollapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}</button>
           <div className="nova-company-heading">
-            <div className="nova-company-icon">
-              <Building2 size={21} />
-            </div>
-
             <div>
-              <h2>{user?.is_platform_owner ? "NOVA Enterprises Platform" : (selectedCompany?.name || NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
+              <h2>{t[visibleSections.find((section) => (section.target || section.id) === activeSection)?.label] || t.title}</h2>
               <p>{user?.is_platform_owner ? (language === "ar" ? "الإدارة المركزية" : language === "fr" ? "Administration centrale" : "Central Administration") : t.subtitle}</p>
             </div>
           </div>

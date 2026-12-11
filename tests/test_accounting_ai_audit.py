@@ -277,6 +277,47 @@ def test_legacy_or_malformed_completed_report_does_not_suppress_retry(audit_db, 
     assert [item["finding_id"] for item in sent["findings"]] == [finding.id]
 
 
+
+def test_recently_assessed_findings_do_not_starve_unassessed_rows_beyond_candidate_cap(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    now = datetime.now(timezone.utc)
+    findings = [
+        _add_open_finding(db, company, suffix=f"cap-{index}")
+        for index in range(501)
+    ]
+    # The first 500 rows are recent, valid assessments. The final row is older
+    # and must still be selected even though the old implementation capped
+    # candidates before removing recently assessed IDs.
+    for index, finding in enumerate(findings):
+        finding.last_seen_at = now - timedelta(seconds=index)
+    db.add(AccountingAuditAgentReport(
+        company_id=company.id, request_id="prior-cap",
+        agent_key="ledger_auditor", status="completed", summary="Complete",
+        assessments=[{
+            "finding_id": finding.id,
+            "agent_key": "ledger_auditor",
+            "status": "review_ready",
+            "summary": "Verified explanation",
+            "next_action": "Human reviewer checks the source.",
+            "confidence": 0.9,
+            "human_review_required": True,
+        } for finding in findings[:500]],
+        caveats=[], created_at=now,
+    ))
+    db.commit()
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+    sent = {}
+
+    def fake_post(url, **kwargs):
+        sent.update(kwargs["json"])
+        return _BridgeResponse({"status": "partial", "management_summary": "", "assessments": []})
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    result = _request_agent_assessments(db, company.id, "en", force=False)
+    assert result["status"] == "partial"
+    assert [item["finding_id"] for item in sent["findings"]] == [findings[500].id]
+
 def test_agent_report_listing_is_company_scoped(audit_db, monkeypatch):
     db, company, user, period = audit_db
     other = Company(name="Other report tenant", country="AE", currency="AED")

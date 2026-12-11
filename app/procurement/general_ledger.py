@@ -2129,7 +2129,7 @@ def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, us
     if original.reference_type == "ar_credit_note":
         raise HTTPException(
             409,
-            "Direct reversal of a posted sales credit note is disabled because it would desynchronize the accounts-receivable subledger; use an approved source-level correction process.",
+            "Direct reversal of a posted sales credit note is disabled until a controlled accounts-receivable correction workflow is available; reversing it directly would desynchronize the subledger.",
         )
     if original.reference_type == "inventory_cost":
         raise HTTPException(

@@ -174,6 +174,15 @@ def _installment_payment_carrying_base_amount(
 
 
 def _supplier_payment_out(row: AccountsInstallmentPayment, journal: JournalEntry | None = None):
+    # Never expose or report a journal as this payment's ledger record unless
+    # the tenant, source type, and source reference all match the payment row.
+    valid_journal = (
+        journal is not None
+        and journal.company_id == row.company_id
+        and journal.id == row.journal_entry_id
+        and journal.reference_type == "supplier_payment"
+        and journal.reference_id == row.id
+    )
     return {
         "id": row.id,
         "invoice_id": row.invoice_id,
@@ -187,9 +196,9 @@ def _supplier_payment_out(row: AccountsInstallmentPayment, journal: JournalEntry
         "exchange_rate": str(row.exchange_rate) if row.exchange_rate is not None else None,
         "cash_account_id": row.cash_account_id,
         "bank_account_id": row.bank_account_id,
-        "journal_entry_id": row.journal_entry_id,
+        "journal_entry_id": journal.id if valid_journal else None,
         "reversal_entry_id": row.reversal_entry_id,
-        "journal_status": journal.status if journal is not None else None,
+        "journal_status": journal.status if valid_journal else None,
         "recorded_by": row.recorded_by,
         "created_at": row.created_at,
     }
@@ -2266,7 +2275,12 @@ def record_installment_partial_payment(
             and (existing_reference.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
         )
         if same_request:
-            journal = db.get(JournalEntry, existing_reference.journal_entry_id) if existing_reference.journal_entry_id else None
+            journal = db.scalar(select(JournalEntry).where(
+                JournalEntry.company_id == company_id,
+                JournalEntry.id == existing_reference.journal_entry_id,
+                JournalEntry.reference_type == "supplier_payment",
+                JournalEntry.reference_id == existing_reference.id,
+            )) if existing_reference.journal_entry_id else None
             return _supplier_payment_out(existing_reference, journal)
         raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
     open_payment_period = db.scalar(select(FiscalPeriod.id).where(
@@ -2358,7 +2372,12 @@ def record_installment_partial_payment(
                 and (existing.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
             )
             if same_request:
-                journal = db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None
+                journal = db.scalar(select(JournalEntry).where(
+                    JournalEntry.company_id == company_id,
+                    JournalEntry.id == existing.journal_entry_id,
+                    JournalEntry.reference_type == "supplier_payment",
+                    JournalEntry.reference_id == existing.id,
+                )) if existing.journal_entry_id else None
                 return _supplier_payment_out(existing, journal)
             raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
         raise HTTPException(409, "The supplier payment could not be recorded; refresh and reconcile the installment")

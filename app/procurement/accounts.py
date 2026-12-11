@@ -1564,11 +1564,20 @@ def supplier_ap_aging(
                         pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "reversed":
-                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
-                    reversal_journal = db.get(JournalEntry, payment.reversal_entry_id) if payment.reversal_entry_id else None
-                    if payment_journal is None or payment_journal.entry_date > cutoff:
-                        if reversal_journal is None or reversal_journal.entry_date > cutoff:
-                            pending_partial += Decimal(str(payment.amount))
+                    payment_journal = db.scalar(select(JournalEntry).where(
+                        JournalEntry.company_id == company_id,
+                        JournalEntry.id == payment.journal_entry_id,
+                        JournalEntry.reference_type == "supplier_payment",
+                        JournalEntry.reference_id == payment.id,
+                    )) if payment.journal_entry_id else None
+                    if (
+                        payment_journal is None
+                        or payment_journal.status != "posted"
+                        or payment_journal.entry_date > cutoff
+                    ):
+                        # A reversal cannot make an unposted or unrelated source
+                        # journal count as a valid historical supplier settlement.
+                        pending_partial += Decimal(str(payment.amount))
             pending_partial = pending_partial.quantize(Decimal("0.0001"))
             payment_status = (
                 "awaiting_ledger_post" if (paid_by_cutoff or pending_partial > 0) and settled == 0 else

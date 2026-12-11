@@ -102,11 +102,18 @@ def _ap_installment_carrying_base_amount(
         prior_carrying_amount = cumulative_carrying_amount
     raise HTTPException(409, "The installment could not be allocated to the invoice carrying value")
 
-def _active_installment_payment_total(db: Session, installment_id: str) -> Decimal:
-    """Count every payment reservation until its linked journal is fully reversed."""
+def _active_installment_payment_total(
+    db: Session,
+    company_id: str,
+    invoice_id: str,
+    installment_id: str,
+) -> Decimal:
+    """Count active payment reservations within the owning tenant and invoice."""
     return sum((
         Decimal(str(payment.amount)).quantize(Decimal("0.0001"))
         for payment in db.scalars(select(AccountsInstallmentPayment).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.invoice_id == invoice_id,
             AccountsInstallmentPayment.installment_id == installment_id,
             AccountsInstallmentPayment.status != "reversed",
         )).all()
@@ -2312,7 +2319,7 @@ def record_installment_partial_payment(
 
     amount = payload.amount.quantize(Decimal("0.0001"))
     installment_amount = Decimal(str(installment.amount)).quantize(Decimal("0.0001"))
-    current_total = _active_installment_payment_total(db, installment.id)
+    current_total = _active_installment_payment_total(db, company_id, invoice.id, installment.id)
     if current_total + amount > installment_amount:
         raise HTTPException(422, "The payment exceeds the remaining amount of this installment")
     if invoice_active_total + amount > invoice_total:

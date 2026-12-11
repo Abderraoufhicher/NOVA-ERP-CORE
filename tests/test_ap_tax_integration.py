@@ -2591,3 +2591,76 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+def test_installment_output_does_not_mark_payment_paid_until_journal_is_posted(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    today = date.today()
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-AP-INSTALLMENT-OUTPUT-DRAFT",
+        start_date=today - timedelta(days=5),
+        end_date=today + timedelta(days=5),
+        status="open",
+    )
+    installment = AccountsInstallment(
+        invoice_id=c["invoice"].id,
+        amount=Decimal("100.0000"),
+        due_date=today + timedelta(days=30),
+        status="planned",
+    )
+    cash = LedgerAccount(
+        company_id=c["company"].id,
+        code="1098",
+        name="Pending Payment Cash",
+        account_type="asset",
+        normal_balance="debit",
+        system_key="cash",
+        is_active=True,
+    )
+    db.add_all([period, installment, cash])
+    db.flush()
+    journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-AP-INSTALLMENT-OUTPUT-DRAFT",
+        entry_date=today,
+        description="Unposted partial supplier payment",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="draft",
+        reference_type="supplier_payment",
+        reference_id="installment-output-payment-placeholder",
+        request_hash="9" * 64,
+        created_by=c["maker"].id,
+    )
+    db.add(journal)
+    db.flush()
+    payment = AccountsInstallmentPayment(
+        company_id=c["company"].id,
+        invoice_id=c["invoice"].id,
+        installment_id=installment.id,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        payment_date=today,
+        external_payment_reference="INSTALLMENT-OUTPUT-DRAFT-001",
+        status="posted",
+        exchange_rate=Decimal("1"),
+        carrying_base_amount=Decimal("25.0000"),
+        cash_account_id=cash.id,
+        journal_entry_id=journal.id,
+        recorded_by=c["maker"].id,
+    )
+    db.add(payment)
+    db.flush()
+    journal.reference_id = payment.id
+    db.commit()
+
+    result = accounts._installment_out(installment, db)
+
+    assert result["status"] == "payment_pending_ledger"
+    assert result["paid_amount"] == "0.0000"
+    assert result["pending_ledger_amount"] == "25.0000"
+    assert result["payments"][0]["journal_status"] == "draft"

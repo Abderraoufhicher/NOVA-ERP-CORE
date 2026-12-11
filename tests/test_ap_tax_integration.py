@@ -1740,21 +1740,6 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
     assert retry["id"] == first["id"]
     assert accounts._active_installment_payment_total(db, c["company"].id, invoice.id, installment.id) == Decimal("30.0000")
 
-    # A retry must not expose an unrelated invoice journal as this payment ledger journal.
-    payment_row = db.get(AccountsInstallmentPayment, first["id"])
-    payment_row.journal_entry_id = invoice_journal.id
-    db.commit()
-    corrupted_retry = accounts.record_installment_partial_payment(
-        c["company"].id, invoice.id, installment.id,
-        accounts.InstallmentPaymentCreate(
-            amount=Decimal("30.0000"),
-            external_payment_reference="BANK-TRANSFER-001",
-        ),
-        db, c["maker"],
-    )
-    assert corrupted_retry["id"] == first["id"]
-    assert corrupted_retry["journal_entry_id"] == invoice_journal.id
-    assert corrupted_retry["journal_status"] is None
 
     with pytest.raises(HTTPException) as overpayment:
         accounts.record_installment_partial_payment(

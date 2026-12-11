@@ -168,3 +168,53 @@
     flex: 0 0 36px;
   }
 }
+
+
+/* Keep the language control usable on narrow phones. The legacy topbar
+   injects a second NOVA wordmark via ::before; on the public entry screen
+   that duplicate consumes the space needed by the language selector. */
+@media (max-width: 600px) {
+  #root .app-shell.nova-core-ui:has(.auth-layout) .topbar::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions {
+    flex: 0 0 156px !important;
+    width: 156px !important;
+    min-width: 156px !important;
+    max-width: 156px !important;
+    gap: 6px !important;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions .language-button {
+    flex: 0 0 114px !important;
+    width: 114px !important;
+    min-width: 114px !important;
+    max-width: 114px !important;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions .language-button select {
+    flex: 1 1 0% !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 380px) {
+  #root .app-shell.nova-core-ui .topbar {
+    gap: 6px !important;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions .icon-button {
+    flex: 0 0 36px !important;
+    width: 36px !important;
+    min-width: 36px !important;
+  }
+}

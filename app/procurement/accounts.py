@@ -3585,13 +3585,25 @@ def list_cheque_eligible_invoices(company_id: str, db: Session = Depends(get_db)
     ).all()
     result = []
     for invoice in invoices:
-        supplier = db.get(ProcurementSupplier, invoice.supplier_id)
+        # Invoice rows are company-scoped, but legacy schemas use simple foreign
+        # keys for supplier/PO references. Re-check tenant ownership before
+        # exposing related names in this company-scoped response.
+        supplier = db.scalar(select(ProcurementSupplier).where(
+            ProcurementSupplier.id == invoice.supplier_id,
+            ProcurementSupplier.company_id == company_id,
+        ))
         po_number = None
         if invoice.purchase_order_id:
-            po = db.get(PurchaseOrder, invoice.purchase_order_id)
+            po = db.scalar(select(PurchaseOrder).where(
+                PurchaseOrder.id == invoice.purchase_order_id,
+                PurchaseOrder.company_id == company_id,
+            ))
             po_number = po.po_number if po else None
         elif invoice.manual_purchase_order_id:
-            po = db.get(ManualPurchaseOrder, invoice.manual_purchase_order_id)
+            po = db.scalar(select(ManualPurchaseOrder).where(
+                ManualPurchaseOrder.id == invoice.manual_purchase_order_id,
+                ManualPurchaseOrder.company_id == company_id,
+            ))
             po_number = po.po_number if po else None
         installments = db.scalars(
             select(AccountsInstallment)
@@ -3698,11 +3710,21 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
         raise HTTPException(404, "Invoice supplier not found")
     po_number = None
     if invoice.purchase_order_id:
-        po = db.get(PurchaseOrder, invoice.purchase_order_id)
-        po_number = po.po_number if po else None
+        po = db.scalar(select(PurchaseOrder).where(
+            PurchaseOrder.id == invoice.purchase_order_id,
+            PurchaseOrder.company_id == company_id,
+        ))
+        if po is None:
+            raise HTTPException(409, "The linked purchase order does not belong to this company")
+        po_number = po.po_number
     elif invoice.manual_purchase_order_id:
-        po = db.get(ManualPurchaseOrder, invoice.manual_purchase_order_id)
-        po_number = po.po_number if po else None
+        po = db.scalar(select(ManualPurchaseOrder).where(
+            ManualPurchaseOrder.id == invoice.manual_purchase_order_id,
+            ManualPurchaseOrder.company_id == company_id,
+        ))
+        if po is None:
+            raise HTTPException(409, "The linked manual purchase order does not belong to this company")
+        po_number = po.po_number
 
     row = ChequeRequest(
         id=str(uuid4()),

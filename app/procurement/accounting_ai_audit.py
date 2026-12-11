@@ -432,11 +432,48 @@ def _request_agent_assessments(
         report_status = str(item.get("status") or "unavailable").lower()
         if report_status not in ("completed", "partial", "unavailable"):
             report_status = "partial"
+        expected_ids = {
+            row.id for row in findings if row.agent_key == agent_key
+        }
+        validated_rows = []
+        malformed_rows = not assessment_rows
+        for assessment in assessment_rows:
+            if not isinstance(assessment, dict):
+                malformed_rows = True
+                continue
+            finding_id = str(assessment.get("finding_id") or "")
+            summary_text = str(assessment.get("summary") or "").strip()
+            next_action = str(assessment.get("next_action") or "").strip()
+            confidence = assessment.get("confidence")
+            try:
+                confidence_value = float(confidence)
+                confidence_valid = (
+                    not isinstance(confidence, bool)
+                    and 0.0 <= confidence_value <= 1.0
+                    and __import__("math").isfinite(confidence_value)
+                )
+            except (TypeError, ValueError):
+                confidence_valid = False
+            valid = (
+                finding_id in expected_ids
+                and assessment.get("agent_key") == agent_key
+                and assessment.get("status") == "review_ready"
+                and bool(summary_text)
+                and bool(next_action)
+                and assessment.get("human_review_required") is True
+                and confidence_valid
+            )
+            if valid:
+                validated_rows.append(assessment)
+            else:
+                malformed_rows = True
+        if malformed_rows or len(validated_rows) != len(assessment_rows):
+            report_status = "partial"
         row = AccountingAuditAgentReport(
             company_id=company_id, request_id=request_id, agent_key=agent_key,
             status=report_status,
             summary=str(item.get("summary") or "")[:3000],
-            assessments=assessment_rows[:100], caveats=caveats[:50],
+            assessments=validated_rows[:100], caveats=caveats[:50],
             created_at=now,
         )
         db.add(row)

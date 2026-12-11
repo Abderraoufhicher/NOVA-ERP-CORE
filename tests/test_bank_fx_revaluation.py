@@ -108,6 +108,38 @@ def test_positive_revaluation_posts_base_only_and_preserves_foreign_quantity(fx_
     assert total_base == Decimal("370.0000")
 
 
+
+def test_prepare_revaluation_rejects_target_outside_numeric_precision(fx_context):
+    c = fx_context
+    bank_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.account_id == c["bank_gl"].id,
+    ))
+    counter_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.account_id != c["bank_gl"].id,
+    ))
+    oversized = Decimal("90000000000000.0000")
+    bank_line.debit = oversized
+    bank_line.base_debit = oversized
+    counter_line.credit = oversized
+    counter_line.base_credit = oversized
+    c["db"].commit()
+
+    with pytest.raises(HTTPException, match="supported ledger precision"):
+        bank_fx_revaluation.prepare_revaluation(
+            c["company"].id, _payload(c, "2"), c["user"], c["db"],
+        )
+
+    assert c["db"].scalar(select(BankFXRevaluation.id).where(
+        BankFXRevaluation.company_id == c["company"].id,
+    )) is None
+    assert c["db"].scalar(select(JournalEntry.id).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "bank_fx_revaluation",
+    )) is None
+
+
 def test_zero_delta_creates_audit_without_journal(fx_context):
     c = fx_context
     result = bank_fx_revaluation.prepare_revaluation(

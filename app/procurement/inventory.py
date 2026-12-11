@@ -2,7 +2,7 @@
 """Inventory API for NOVA ERP."""
 
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -1682,7 +1682,7 @@ def get_inventory_reconciliation(
         overall_status = "matched"
 
     return {
-        "as_of": datetime.utcnow().isoformat() + "Z",
+        "as_of": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "scope": "current_balances_not_historical_cutoff",
         "currency": base_currency,
         "status": overall_status,

@@ -23,7 +23,7 @@ const COPY = {
     source: "المصدر", recommendation: "الإجراء المقترح",
     acknowledge: "استلام للمراجعة", resolve: "تأكيد المعالجة", reopen: "إعادة فتح",
     error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص",
-    assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء Fetch.ai", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء وكلاء Fetch.ai", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات",
+    assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء Fetch.ai", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء وكلاء Fetch.ai", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات", assessmentUnavailable: "لم يتوفر شرح إضافي لهذا الفحص. راجع سجل الخطأ والمستند المصدر.",
   },
   en: {
     title: "Accounting AI monitoring",
@@ -39,7 +39,7 @@ const COPY = {
     source: "Source", recommendation: "Recommended action",
     acknowledge: "Acknowledge", resolve: "Mark resolved", reopen: "Reopen",
     error: "Could not load audit reports.", runDone: "Audit completed",
-    assign: "Assigned to staff", details: "Details", agentReport: "Fetch.ai agent report", agentNextAction: "Next review step", askAgents: "Ask Fetch.ai agents", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments",
+    assign: "Assigned to staff", details: "Details", agentReport: "Fetch.ai agent report", agentNextAction: "Next review step", askAgents: "Ask Fetch.ai agents", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments", assessmentUnavailable: "No additional explanation is available. Review the finding and its source record.",
   },
   fr: {
     title: "Surveillance comptable par IA",
@@ -55,7 +55,7 @@ const COPY = {
     source: "Source", recommendation: "Action recommandée",
     acknowledge: "Prendre en charge", resolve: "Marquer comme résolue", reopen: "Rouvrir",
     error: "Impossible de charger les rapports.", runDone: "Audit terminé",
-    assign: "Assigné", details: "Détails", agentReport: "Rapport des agents Fetch.ai", agentNextAction: "Étape suivante", askAgents: "Interroger les agents Fetch.ai", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables",
+    assign: "Assigné", details: "Détails", agentReport: "Rapport des agents Fetch.ai", agentNextAction: "Étape suivante", askAgents: "Interroger les agents Fetch.ai", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables", assessmentUnavailable: "Aucune explication supplémentaire. Vérifiez l’anomalie et son document source.",
   },
 };
 
@@ -178,7 +178,11 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
           <article className="naia-card" key={report.id}>
             <div className="naia-meta"><span className="naia-pill">{report.status}</span><span>{t[report.agent_key] || report.agent_key}</span><span>{dateLabel(report.created_at, language)}</span></div>
             <p>{report.summary}</p>
-            {(report.assessments || []).map((item, index) => <div className="naia-recommend" key={item.finding_id || index}>{item.explanation || item.action || JSON.stringify(item)}</div>)}
+            {(report.assessments || []).map((item, index) => <div className="naia-recommend" key={item.finding_id || index}>
+              <strong>{item.title || item.finding_title || t.details}</strong>
+              <p>{item.summary || item.explanation || t.assessmentUnavailable}</p>
+              {(item.next_action || item.action) && <p><strong>{t.agentNextAction}: </strong>{item.next_action || item.action}</p>}
+            </div>)}
             {(report.caveats || []).map((item, index) => <small key={index} style={{color:"var(--muted,#888)"}}>{String(item)}</small>)}
           </article>
         ))}</div>

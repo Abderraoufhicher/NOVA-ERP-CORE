@@ -948,10 +948,12 @@ def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
     rows = source.splitlines()
     result = []
     pending = None
+    in_narrative = False
     for row in rows:
         if row.startswith(":61:"):
             if pending:
                 result.append(pending)
+            in_narrative = False
             match = re.match(r"^:61:(\d{6})(?:\d{4})?([CD])([A-Z]?)([0-9]+(?:[,.][0-9]+)?)(.*)$", row.strip())
             if not match:
                 raise HTTPException(422, f"Invalid MT940 transaction line: {row[:80]}")
@@ -974,7 +976,11 @@ def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
                 "amount": amount,
             }
         elif row.startswith(":86:") and pending:
-            pending["description"] = row[4:].strip()[:300] or pending["description"]
+            narrative = row[4:].strip()
+            pending["description"] = (narrative or pending["description"])[:300]
+            in_narrative = True
+        elif in_narrative and pending and row.strip() and not row.startswith(":"):
+            pending["description"] = f'{pending["description"]} {row.strip()}'[:300]
     if pending:
         result.append(pending)
     if not result:

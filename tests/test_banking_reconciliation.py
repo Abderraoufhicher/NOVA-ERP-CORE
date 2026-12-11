@@ -650,6 +650,34 @@ def test_mt940_statement_parser_reads_credit_and_debit_lines():
     assert lines[0].description == "Customer deposit"
 
 
+def test_mt940_statement_parser_preserves_multiline_narrative():
+    raw = b""":20:STATEMENT-2
+:61:261202C100,50NTRFNONREF//MT-3
+:86:Customer deposit
+Additional transfer details
+:61:261203D25,25NTRFNONREF//MT-4
+:86:Supplier payment
+:62F:C261203AED75,25
+"""
+    lines = banking._parse_statement_mt940(raw)
+    assert lines[0].description == "Customer deposit Additional transfer details"
+    assert lines[1].description == "Supplier payment"
+
+
+def test_mt940_multiline_narrative_respects_description_limit():
+    narrative = "A" * 290
+    continuation = "B" * 40
+    raw = f""":20:STATEMENT-3
+:61:261202C100,50NTRFNONREF//MT-5
+:86:{narrative}
+{continuation}
+:62F:C261203AED100,50
+""".encode("utf-8")
+    lines = banking._parse_statement_mt940(raw)
+    assert len(lines[0].description) == 300
+    assert lines[0].description == (narrative + " " + continuation)[:300]
+
+
 def test_posting_rejects_wrong_currency_on_linked_bank_ledger(bank_context, monkeypatch):
     c=bank_context;today=date.today()
     account=BankAccount(company_id=c["company"].id,account_code="BANK-CUR",

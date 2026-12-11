@@ -954,7 +954,7 @@ def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
             if pending:
                 result.append(pending)
             in_narrative = False
-            match = re.match(r"^:61:(\\d{6})(?:\\d{4})?([CD])([A-Z]?)([0-9]+(?:[,.][0-9]+)?)(.*)$", row.strip())
+            match = re.match(r"^:61:(\d{6})(?:\d{4})?([CD])([A-Z]?)([0-9]+(?:[,.][0-9]+)?)(.*)$", row.strip())
             if not match:
                 raise HTTPException(422, f"Invalid MT940 transaction line: {row[:80]}")
             yymmdd, sign, _funds_code, amount_text, remainder = match.groups()
@@ -967,7 +967,7 @@ def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
                 raise HTTPException(422, "Invalid MT940 transaction date or amount") from exc
             if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -4:
                 raise HTTPException(422, "MT940 transaction amount must be positive with at most four decimal places")
-            reference_match = re.search(r"//([^\\s]+)", remainder)
+            reference_match = re.search(r"//([^\s]+)", remainder)
             pending = {
                 "transaction_date": transaction_date,
                 "description": (remainder.strip() or "MT940 bank transaction")[:300],

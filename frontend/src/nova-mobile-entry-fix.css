@@ -1,0 +1,144 @@
+/* Central platform responsive corrections.
+   Loaded last so these focused overrides take precedence over legacy visual layers. */
+@media (max-width: 600px) {
+  html,
+  body,
+  #root,
+  .app-shell.nova-core-ui {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  .app-shell.nova-core-ui .topbar {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    gap: 8px;
+    padding-inline: 10px !important;
+  }
+
+  .app-shell.nova-core-ui .nova-brand-cluster,
+  .app-shell.nova-core-ui .brand {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell.nova-core-ui .brand-name {
+    max-width: clamp(58px, 19vw, 86px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 16px;
+    letter-spacing: .08em;
+  }
+
+  .app-shell.nova-core-ui .top-actions,
+  .app-shell.nova-core-ui .nova-auth-top-actions {
+    min-width: 0;
+    max-width: 100%;
+    flex: 0 1 auto;
+    gap: 6px;
+  }
+
+  .app-shell.nova-core-ui .topbar :is(select, .language-button) {
+    min-width: 0;
+    max-width: min(132px, 34vw);
+  }
+
+  .app-shell.nova-core-ui .auth-layout {
+    width: calc(100% - 20px);
+    max-width: calc(100% - 20px);
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  /* Put the task-critical login/registration form before the decorative hero. */
+  .app-shell.nova-core-ui .auth-panel {
+    order: 1;
+    min-width: 0;
+    width: 100%;
+    padding: 24px 16px 28px;
+  }
+
+  .app-shell.nova-core-ui .auth-card,
+  .app-shell.nova-core-ui .auth-form,
+  .app-shell.nova-core-ui .input-wrap {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell.nova-core-ui .intro-panel {
+    order: 2;
+    min-width: 0;
+    width: 100%;
+    min-height: 0;
+    padding: 18px 18px 16px;
+  }
+
+  .app-shell.nova-core-ui .intro-heading {
+    margin-top: 14px;
+  }
+
+  .app-shell.nova-core-ui .intro-heading h1 {
+    font-size: clamp(21px, 6vw, 25px);
+    line-height: 1.3;
+  }
+
+  .app-shell.nova-core-ui .intro-heading p {
+    font-size: 12px;
+    line-height: 1.65;
+  }
+
+  .app-shell.nova-core-ui .intro-visual {
+    height: 56px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+
+  .app-shell.nova-core-ui .visual-core {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .app-shell.nova-core-ui .visual-core span {
+    font-size: 28px;
+  }
+
+  .app-shell.nova-core-ui .orbit-one {
+    width: 110px;
+    height: 48px;
+  }
+
+  .app-shell.nova-core-ui .orbit-two {
+    width: 140px;
+    height: 62px;
+  }
+
+  .app-shell.nova-core-ui .floating-tile {
+    width: 29px;
+    height: 29px;
+    border-radius: 9px;
+  }
+}
+
+@media (max-width: 380px) {
+  .app-shell.nova-core-ui .topbar {
+    padding-inline: 7px !important;
+  }
+
+  .app-shell.nova-core-ui .brand-name {
+    max-width: 54px;
+    font-size: 14px;
+  }
+
+  .app-shell.nova-core-ui .topbar :is(.icon-button, .language-button) {
+    min-width: 34px;
+    width: 34px;
+    height: 36px;
+    padding-inline: 5px;
+  }
+}

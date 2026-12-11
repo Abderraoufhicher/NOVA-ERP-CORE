@@ -474,8 +474,8 @@ def request_accounting_ai_agent_assessment(
     db: Session = Depends(get_db),
 ):
     _member(db, company_id, user)
-    bridge_url = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "").strip()
+    bridge_url = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "").strip().rstrip("/")
+    bridge_token = os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "").strip()
     if not bridge_url.startswith("https://") or len(bridge_token) < 32:
         raise HTTPException(503, "Fetch.ai accounting bridge is not configured on NOVA.")
     findings = db.scalars(select(AccountingAuditFinding).where(

@@ -16,6 +16,7 @@ const COPY = {
     empty: "لا توجد أخطاء أو تنبيهات مفتوحة حالياً.",
     open: "مفتوحة", acknowledged: "قيد المراجعة", resolved: "تمت المعالجة", completed: "اكتمل", partial: "مكتمل جزئياً",
     critical: "حرجة", high: "مرتفعة", medium: "متوسطة", low: "منخفضة", info: "معلومة",
+    accounting_audit_manager: "مدير تدقيق الحسابات",
     ledger_auditor: "مدقق الأستاذ العام",
     invoice_match_auditor: "مدقق الفواتير",
     bank_reconciliation_auditor: "مدقق البنوك",
@@ -23,7 +24,7 @@ const COPY = {
     source: "المصدر", recommendation: "الإجراء المقترح",
     acknowledge: "استلام للمراجعة", resolve: "تأكيد المعالجة", reopen: "إعادة فتح",
     error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص",
-    assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء Fetch.ai", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء وكلاء Fetch.ai", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات", assessmentUnavailable: "لم يتوفر شرح إضافي لهذا الفحص. راجع سجل الخطأ والمستند المصدر.",
+    assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء ASI:One", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء ASI:One", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات", assessmentUnavailable: "لم يتوفر شرح إضافي لهذا الفحص. راجع سجل الخطأ والمستند المصدر.",
   },
   en: {
     title: "Accounting AI monitoring",
@@ -32,6 +33,7 @@ const COPY = {
     empty: "No open accounting issues or alerts.",
     open: "Open", acknowledged: "Under review", resolved: "Resolved", completed: "Completed", partial: "Partially completed",
     critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info",
+    accounting_audit_manager: "Accounting audit manager",
     ledger_auditor: "General ledger auditor",
     invoice_match_auditor: "Invoice matching auditor",
     bank_reconciliation_auditor: "Bank reconciliation auditor",
@@ -39,7 +41,7 @@ const COPY = {
     source: "Source", recommendation: "Recommended action",
     acknowledge: "Acknowledge", resolve: "Mark resolved", reopen: "Reopen",
     error: "Could not load audit reports.", runDone: "Audit completed",
-    assign: "Assigned to staff", details: "Details", agentReport: "Fetch.ai agent report", agentNextAction: "Next review step", askAgents: "Ask Fetch.ai agents", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments", assessmentUnavailable: "No additional explanation is available. Review the finding and its source record.",
+    assign: "Assigned to staff", details: "Details", agentReport: "ASI:One agent report", agentNextAction: "Next review step", askAgents: "Ask ASI:One", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments", assessmentUnavailable: "No additional explanation is available. Review the finding and its source record.",
   },
   fr: {
     title: "Surveillance comptable par IA",
@@ -48,6 +50,7 @@ const COPY = {
     empty: "Aucune anomalie ou alerte ouverte.",
     open: "Ouverte", acknowledged: "En cours de vérification", resolved: "Résolue", completed: "Terminé", partial: "Partiellement terminé",
     critical: "Critique", high: "Élevée", medium: "Moyenne", low: "Faible", info: "Info",
+    accounting_audit_manager: "Responsable de l’audit comptable",
     ledger_auditor: "Auditeur du grand livre",
     invoice_match_auditor: "Auditeur des factures",
     bank_reconciliation_auditor: "Auditeur bancaire",
@@ -55,7 +58,7 @@ const COPY = {
     source: "Source", recommendation: "Action recommandée",
     acknowledge: "Prendre en charge", resolve: "Marquer comme résolue", reopen: "Rouvrir",
     error: "Impossible de charger les rapports.", runDone: "Audit terminé",
-    assign: "Assigné", details: "Détails", agentReport: "Rapport des agents Fetch.ai", agentNextAction: "Étape suivante", askAgents: "Interroger les agents Fetch.ai", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables", assessmentUnavailable: "Aucune explication supplémentaire. Vérifiez l’anomalie et son document source.",
+    assign: "Assigné", details: "Détails", agentReport: "Rapport ASI:One", agentNextAction: "Étape suivante", askAgents: "Interroger ASI:One", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables", assessmentUnavailable: "Aucune explication supplémentaire. Vérifiez l’anomalie et son document source.",
   },
 };
 

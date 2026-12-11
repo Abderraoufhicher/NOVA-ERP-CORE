@@ -36,7 +36,7 @@ from app.procurement.purchase_order_audit import (
 )
 from app.procurement.inventory import router as inventory_router
 from app.procurement.accounts import router as accounts_router
-from app.procurement.accounting_ai_audit import router as accounting_ai_audit_router, _run_and_persist as run_accounting_ai_audit, enrich_findings_with_fetch_ai
+from app.procurement.accounting_ai_audit import router as accounting_ai_audit_router, _run_and_persist as run_accounting_ai_audit, _request_agent_assessments
 from app.procurement.general_ledger import router as general_ledger_router
 from app.procurement.ar import router as accounts_receivable_router
 from app.procurement.banking import router as banking_router
@@ -96,7 +96,7 @@ app = FastAPI(
 def _enrich_accounting_findings_in_background(company_id: str) -> None:
     try:
         with SessionLocal() as ai_db:
-            enrich_findings_with_fetch_ai(ai_db, company_id, language="en")
+            _request_agent_assessments(ai_db, company_id, language="ar", force=False)
     except Exception:
         import logging
         logging.getLogger("nova.accounting_ai_audit").exception(

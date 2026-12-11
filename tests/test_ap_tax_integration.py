@@ -2883,6 +2883,11 @@ def test_partial_payment_idempotent_retry_does_not_accept_unrelated_journal(ap_t
     payment.cash_account_id = cash.id
     db.commit()
 
+    # The serializer must reject even an explicitly supplied unrelated journal.
+    serialized = accounts._supplier_payment_out(payment, invoice_journal)
+    assert serialized["journal_entry_id"] is None
+    assert serialized["journal_status"] is None
+
     retry = accounts.record_installment_partial_payment(
         c["company"].id, invoice.id, installment.id, payload, db, c["maker"],
     )

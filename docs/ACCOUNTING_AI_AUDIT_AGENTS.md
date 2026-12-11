@@ -23,7 +23,7 @@ The audit service never edits journal entries, approves invoices, matches bank t
 
 ## Automatic and periodic checks
 
-Successful writes to company Accounts, General Ledger, Banking, Tax, Receivables, Payroll and Opening Balances routes trigger a read-only audit scan.
+Successful writes to company Accounts, General Ledger, Banking, Tax, Receivables, Payroll and Opening Balances routes trigger a read-only audit scan. When findings exist, a background task requests a Fetch.ai explanation; repeat assessments are rate-limited per finding to avoid repeated reports.
 
 A Render Cron Job blueprint is included in this repository's render.yaml. It is scheduled every five minutes and runs:
 

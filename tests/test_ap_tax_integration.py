@@ -2856,7 +2856,9 @@ def test_partial_payment_idempotent_retry_does_not_accept_unrelated_journal(ap_t
         system_key="cash",
         is_active=True,
     )
-    db.add_all([period, invoice_journal, installment, cash])
+    db.add(period)
+    db.flush()
+    db.add_all([invoice_journal, installment, cash])
     db.commit()
 
     payload = accounts.InstallmentPaymentCreate(

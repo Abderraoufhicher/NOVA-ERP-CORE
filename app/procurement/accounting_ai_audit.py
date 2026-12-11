@@ -353,7 +353,15 @@ def _request_agent_assessments(
             if (
                 isinstance(item, dict)
                 and item.get("finding_id")
+                and item.get("agent_key") == report.agent_key
                 and item.get("status") == "review_ready"
+                and bool(str(item.get("summary") or "").strip())
+                and bool(str(item.get("next_action") or "").strip())
+                and item.get("human_review_required") is True
+                and not isinstance(item.get("confidence"), bool)
+                and isinstance(item.get("confidence"), (int, float))
+                and __import__("math").isfinite(float(item["confidence"]))
+                and 0.0 <= float(item["confidence"]) <= 1.0
             )
         }
         candidates = [row for row in candidates if row.id not in recently_assessed]

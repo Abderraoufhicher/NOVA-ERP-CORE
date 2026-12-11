@@ -382,7 +382,9 @@ def _request_agent_assessments(
                 "language": language if language in ("ar", "en", "fr") else "ar",
                 "findings": evidence,
             },
-            timeout=httpx.Timeout(45.0, connect=5.0),
+            # The shared ASI:One bridge allows up to 75 seconds for its model response.
+            # Keep the caller's read timeout above that ceiling so NOVA can persist the result.
+            timeout=httpx.Timeout(95.0, connect=5.0),
         )
         response.raise_for_status()
         result = response.json()

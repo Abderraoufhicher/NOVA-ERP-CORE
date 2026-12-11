@@ -218,3 +218,13 @@
     min-width: 36px !important;
   }
 }
+
+
+/* At 320px Chromium places the RTL vertical scrollbar on the left and
+   shifts the 100%-wide app shell by its 15px gutter. Keep the sticky entry
+   header inside the visible viewport instead of under that gutter. */
+@media (max-width: 340px) {
+  #root .app-shell.nova-core-ui:has(.auth-layout) .topbar {
+    transform: translateX(15px);
+  }
+}

@@ -1,5 +1,6 @@
 
 import json
+from contextlib import asynccontextmanager
 import os
 import time
 from collections import defaultdict, deque
@@ -87,9 +88,20 @@ from app.schemas import (
 from app.security import get_current_user, require_roles, _get_redis_client
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize shared platform resources during the FastAPI lifespan."""
+    Base.metadata.create_all(bind=engine)
+    if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
+        from scripts.seed_agent_service import main as seed_agent_service
+        seed_agent_service()
+    yield
+
+
 app = FastAPI(
     title="Nova Platform API",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 
@@ -352,12 +364,6 @@ def health():
     return {"status": "ok"}
 
 
-@app.on_event("startup")
-def on_startup():
-    Base.metadata.create_all(bind=engine)
-    if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
-        from scripts.seed_agent_service import main as seed_agent_service
-        seed_agent_service()
 
 
 # =========================================================

@@ -2810,3 +2810,81 @@ def test_installment_output_rejects_posted_payment_linked_to_invoice_journal(ap_
     assert result["paid_amount"] == "0.0000"
     assert result["pending_ledger_amount"] == "25.0000"
     assert result["payments"][0]["journal_status"] is None
+
+
+def test_partial_payment_idempotent_retry_does_not_accept_unrelated_journal(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    invoice.total_amount = Decimal("100.0000")
+    today = date.today()
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-PARTIAL-IDEMPOTENT-JOURNAL-INTEGRITY",
+        start_date=today - timedelta(days=2),
+        end_date=today + timedelta(days=2),
+        status="open",
+    )
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-PARTIAL-IDEMPOTENT-INV",
+        entry_date=today,
+        description="Supplier invoice",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="posted",
+        reference_type="supplier_invoice",
+        reference_id=invoice.id,
+        request_hash="c" * 64,
+        created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal("100.0000"),
+        due_date=today + timedelta(days=30),
+        status="planned",
+    )
+    cash = LedgerAccount(
+        company_id=c["company"].id,
+        code="1098",
+        name="Idempotent Retry Cash",
+        account_type="asset",
+        normal_balance="debit",
+        system_key="cash",
+        is_active=True,
+    )
+    db.add_all([period, invoice_journal, installment, cash])
+    db.commit()
+
+    payload = accounts.InstallmentPaymentCreate(
+        amount=Decimal("25.0000"),
+        external_payment_reference="IDEMPOTENT-UNRELATED-JOURNAL-001",
+    )
+    first = accounts.record_installment_partial_payment(
+        c["company"].id, invoice.id, installment.id, payload, db, c["maker"],
+    )
+    payment = db.scalar(select(AccountsInstallmentPayment).where(
+        AccountsInstallmentPayment.company_id == c["company"].id,
+        AccountsInstallmentPayment.id == first["id"],
+    ))
+    assert payment is not None
+
+    # Simulate a legacy/inconsistent row whose journal FK points at the
+    # supplier invoice journal instead of its own supplier-payment journal.
+    payment.status = "posted"
+    payment.journal_entry_id = invoice_journal.id
+    payment.exchange_rate = Decimal("1")
+    payment.carrying_base_amount = Decimal("25.0000")
+    payment.cash_account_id = cash.id
+    db.commit()
+
+    retry = accounts.record_installment_partial_payment(
+        c["company"].id, invoice.id, installment.id, payload, db, c["maker"],
+    )
+
+    assert retry["id"] == first["id"]
+    assert retry["journal_entry_id"] is None
+    assert retry["journal_status"] is None

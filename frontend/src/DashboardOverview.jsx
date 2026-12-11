@@ -24,7 +24,7 @@ export default function DashboardOverview({ company, language="ar", role="viewer
     if (!company?.id) return;
     setLoading(true); setError("");
     const canSeeOrders = ["company_admin","company_admin_limited","procurement_manager","procurement_user","requester","viewer"].includes(role);
-    const canSeeAgents = ["company_admin","company_admin_limited","procurement_manager"].includes(role);
+    const canSeeAgents = ["company_admin","procurement_manager","procurement_user"].includes(role);
     const canSeeFinance = ["company_admin","accounts_manager","accounts_clerk"].includes(role);
     const tasks = [];
     if (canSeeOrders) tasks.push(getManualPurchaseOrders(company.id));
@@ -47,7 +47,7 @@ export default function DashboardOverview({ company, language="ar", role="viewer
   const total = useMemo(()=>data.orders.reduce((sum,x)=>sum+Number(x.total_amount||x.total||x.grand_total||0),0),[data.orders]);
   const agentActive = data.agents.filter(x=>!["not_reported","not_run","not_configured"].includes(x.status)).length;
   const canSeeOrders = ["company_admin","company_admin_limited","procurement_manager","procurement_user","requester","viewer"].includes(role);
-  const canSeeAgents = ["company_admin","company_admin_limited","procurement_manager"].includes(role);
+  const canSeeAgents = ["company_admin","procurement_manager","procurement_user"].includes(role);
   const canSeeFinance = ["company_admin","accounts_manager","accounts_clerk"].includes(role);
   const roleSubtitle = role === "hr_manager" ? (language==="ar" ? "مساحة الموارد البشرية — تابع وحدات الموظفين وطلبات الموارد البشرية" : language==="fr" ? "Espace RH — gérez les employés et les demandes RH" : "HR workspace — manage employees and HR requests") : role === "accounts_manager" || role === "accounts_clerk" ? (language==="ar" ? "مساحة مالية — ملخص الحسابات والذمم" : language==="fr" ? "Espace financier — comptes et créances" : "Finance workspace — accounts and receivables") : role === "viewer" ? (language==="ar" ? "نظرة للقراءة فقط على بيانات الشركة المسموح بها" : language==="fr" ? "Vue en lecture seule des données autorisées" : "Read-only view of permitted company information") : t.subtitle;
   const overdue = data.invoices.filter(x=>String(x.status||"").toLowerCase().includes("overdue")).length;

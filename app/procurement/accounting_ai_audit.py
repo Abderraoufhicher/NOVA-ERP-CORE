@@ -308,15 +308,31 @@ def enrich_findings_with_fetch_ai(db: Session, company_id: str, limit: int = 20,
     bridge_token = os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "").strip()
     if not bridge_url or len(bridge_token) < 32:
         return {"status": "not_configured", "assessments_count": 0}
-    rows = db.scalars(select(AccountingAuditFinding).where(
+    candidates = db.scalars(select(AccountingAuditFinding).where(
         AccountingAuditFinding.company_id == company_id,
         AccountingAuditFinding.status.in_(("open", "acknowledged")),
-    ).order_by(
-        AccountingAuditFinding.severity.asc(),
-        AccountingAuditFinding.last_seen_at.desc(),
-    ).limit(max(1, min(limit, 20)))).all()
+    ).order_by(AccountingAuditFinding.last_seen_at.desc()).limit(500)).all()
+    now = datetime.now(timezone.utc)
+    severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+    rows = []
+    for candidate in candidates:
+        report = (candidate.details or {}).get("agent_report") or {}
+        generated = report.get("generated_at")
+        fresh = False
+        if generated:
+            try:
+                generated_at = datetime.fromisoformat(str(generated).replace("Z", "+00:00"))
+                if generated_at.tzinfo is None:
+                    generated_at = generated_at.replace(tzinfo=timezone.utc)
+                fresh = now - generated_at < timedelta(hours=6)
+            except ValueError:
+                fresh = False
+        if not fresh:
+            rows.append(candidate)
+    rows.sort(key=lambda row: (severity_order.get(row.severity, 9), -row.last_seen_at.timestamp()))
+    rows = rows[:max(1, min(limit, 20))]
     if not rows:
-        return {"status": "no_open_findings", "assessments_count": 0}
+        return {"status": "no_new_findings", "assessments_count": 0}
     findings = [{
         "request_id": str(uuid4()),
         "finding_id": row.id,
@@ -416,7 +432,10 @@ def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -
             row.title = item["title"]
             row.description = item["description"]
             row.recommendation = item["recommendation"]
-            row.details = item["details"]
+            previous_agent_report = (row.details or {}).get("agent_report")
+            row.details = dict(item["details"])
+            if previous_agent_report:
+                row.details["agent_report"] = previous_agent_report
             row.last_seen_at = now
             if row.status == "resolved":
                 row.status = "open"

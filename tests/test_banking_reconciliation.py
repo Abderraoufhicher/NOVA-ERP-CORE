@@ -470,6 +470,70 @@ def test_bank_matching_rejects_amount_mismatch_and_cross_company(bank_context):
     assert missing.value.status_code==404
 
 
+def test_manual_bank_match_rejects_ledger_lines_with_both_or_neither_sides(bank_context):
+    c = bank_context
+    today = date.today()
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-INVALID-LINE",
+            bank_name="Example Bank",
+            display_name="Invalid line test",
+            currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"], c["db"],
+    )
+    source = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.entry_number == "JE-BANK-1",
+    ))
+    invalid_both = JournalLine(
+        company_id=c["company"].id, entry_id=source.id,
+        account_id=c["bank_gl"].id, description="Invalid debit and credit",
+        debit=Decimal("5"), credit=Decimal("5"),
+        base_debit=Decimal("5"), base_credit=Decimal("5"),
+    )
+    invalid_neither = JournalLine(
+        company_id=c["company"].id, entry_id=source.id,
+        account_id=c["bank_gl"].id, description="Empty bank ledger line",
+        debit=Decimal("0"), credit=Decimal("0"),
+        base_debit=Decimal("0"), base_credit=Decimal("0"),
+    )
+    c["db"].add_all([invalid_both, invalid_neither])
+    c["db"].flush()
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"],
+            statement_number="ST-INVALID-LINE",
+            period_start=today, period_end=today,
+            opening_balance=Decimal("0"), closing_balance=Decimal("11"),
+            lines=[
+                banking.StatementLineInput(
+                    transaction_date=today, description="Malformed both-side line",
+                    direction="inflow", amount=Decimal("5"),
+                ),
+                banking.StatementLineInput(
+                    transaction_date=today, description="Malformed empty line",
+                    direction="inflow", amount=Decimal("6"),
+                ),
+            ],
+        ),
+        c["user"], c["db"],
+    )
+    for bank_line, journal_line in zip(statement["lines"], (invalid_both, invalid_neither)):
+        with pytest.raises(HTTPException) as error:
+            banking.match_statement_line(
+                c["company"].id, statement["id"], bank_line["id"],
+                banking.MatchInput(journal_line_id=journal_line.id),
+                c["user"], c["db"],
+            )
+        assert error.value.status_code == 422
+        c["db"].refresh(c["db"].get(BankStatementLine, bank_line["id"]))
+        assert c["db"].get(BankStatementLine, bank_line["id"]).status == "unmatched"
+
+
 def test_bank_reconciliation_cannot_close_with_unmatched_transactions(bank_context):
     c=bank_context;today=date.today()
     account=BankAccount(company_id=c["company"].id,account_code="BANK-03",bank_name="Bank",

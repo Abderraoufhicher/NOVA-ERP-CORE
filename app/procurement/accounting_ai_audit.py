@@ -335,10 +335,18 @@ def _request_agent_assessments(
             AccountingAuditAgentReport.company_id == company_id,
             AccountingAuditAgentReport.created_at >= cutoff,
         )).all()
+        # Only fully completed specialist reports suppress a retry. Partial,
+        # unavailable and malformed reports must never hide findings for six hours.
         recently_assessed = {
             str(item.get("finding_id"))
-            for report in recent for item in (report.assessments or [])
-            if isinstance(item, dict) and item.get("finding_id")
+            for report in recent
+            if report.status == "completed"
+            for item in (report.assessments or [])
+            if (
+                isinstance(item, dict)
+                and item.get("finding_id")
+                and item.get("status") == "review_ready"
+            )
         }
         candidates = [row for row in candidates if row.id not in recently_assessed]
     findings = candidates[:max(1, min(limit, 100))]
@@ -372,7 +380,7 @@ def _request_agent_assessments(
     except (httpx.HTTPError, ValueError):
         import logging
         logging.getLogger("nova.accounting_ai_audit").exception(
-            "Fetch.ai accounting assessment failed for company=%s", company_id
+            "ASI:One accounting assessment failed for company=%s", company_id
         )
         return {"status": "unavailable", "request_id": request_id, "assessments": []}
     items = result.get("assessments")
@@ -381,8 +389,11 @@ def _request_agent_assessments(
     now = datetime.now(timezone.utc)
     saved = []
     allowed_agents = {
-        "ledger_auditor", "invoice_match_auditor",
-        "bank_reconciliation_auditor", "tax_auditor",
+        "accounting_audit_manager",
+        "ledger_auditor",
+        "invoice_match_auditor",
+        "bank_reconciliation_auditor",
+        "tax_auditor",
     }
     for item in items:
         if not isinstance(item, dict):
@@ -411,6 +422,28 @@ def _request_agent_assessments(
         )
         db.add(row)
         saved.append(row)
+
+    # The shared ASI:One bridge returns a separate management_summary alongside
+    # the four specialist groups. Persist it as the fifth logical role.
+    management_summary = str(result.get("management_summary") or "").strip()[:4000]
+    manager_status = str(result.get("status") or "partial")
+    if manager_status not in ("completed", "partial", "unavailable"):
+        manager_status = "partial"
+    manager_report = AccountingAuditAgentReport(
+        company_id=company_id,
+        request_id=request_id,
+        agent_key="accounting_audit_manager",
+        status=manager_status if management_summary else "partial",
+        summary=management_summary or "ASI:One did not return a management summary for this assessment.",
+        assessments=[],
+        caveats=[
+            "Management summary is based only on the supplied deterministic findings.",
+            "Human review and authorization are required for every corrective action.",
+        ],
+        created_at=now,
+    )
+    db.add(manager_report)
+    saved.append(manager_report)
     db.commit()
     return {
         "request_id": request_id,
@@ -481,7 +514,11 @@ def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -
     return {
         "status": "completed", "company_id": company_id, "run_at": now,
         "findings_count": len(detected), "agents_checked": [
-            "ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor", "tax_auditor",
+            "accounting_audit_manager",
+            "ledger_auditor",
+            "invoice_match_auditor",
+            "bank_reconciliation_auditor",
+            "tax_auditor",
         ],
     }
 

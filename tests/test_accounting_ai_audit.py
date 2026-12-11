@@ -358,6 +358,6 @@ def test_bridge_client_timeout_exceeds_shared_asi_one_model_timeout(audit_db, mo
     monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
     _request_agent_assessments(db, company.id, "en", force=True)
 
-    assert captured["timeout"].read >= 90
+    assert captured["timeout"].read >= 110
     assert captured["timeout"].connect <= 5
 

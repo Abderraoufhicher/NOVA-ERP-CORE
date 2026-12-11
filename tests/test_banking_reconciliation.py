@@ -470,6 +470,33 @@ def test_bank_matching_rejects_amount_mismatch_and_cross_company(bank_context):
     assert missing.value.status_code==404
 
 
+@pytest.mark.parametrize(
+    ("debit", "credit"),
+    [
+        (Decimal("5"), Decimal("5")),
+        (Decimal("0"), Decimal("0")),
+        (Decimal("-5"), Decimal("0")),
+        (Decimal("0"), Decimal("-5")),
+    ],
+)
+def test_manual_bank_match_rejects_ledger_lines_with_both_or_neither_sides(debit, credit):
+    # The ledger table CHECK constraint correctly prevents these malformed
+    # rows from being persisted; exercise the defensive validation helper
+    # directly instead of trying to create an impossible database state.
+    with pytest.raises(HTTPException) as error:
+        banking._bank_ledger_line_amounts(debit, credit)
+    assert error.value.status_code == 422
+
+
+def test_manual_bank_match_derives_direction_from_exactly_one_positive_side():
+    assert banking._bank_ledger_line_amounts(Decimal("5"), Decimal("0")) == (
+        "inflow", Decimal("5"),
+    )
+    assert banking._bank_ledger_line_amounts(Decimal("0"), Decimal("7")) == (
+        "outflow", Decimal("7"),
+    )
+
+
 def test_bank_reconciliation_cannot_close_with_unmatched_transactions(bank_context):
     c=bank_context;today=date.today()
     account=BankAccount(company_id=c["company"].id,account_code="BANK-03",bank_name="Bank",

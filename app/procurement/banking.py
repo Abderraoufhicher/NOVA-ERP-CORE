@@ -32,6 +32,17 @@ WRITE_ROLES = ("company_admin", "accounts_manager")
 Q4 = Decimal("0.0001")
 
 
+def _bank_ledger_line_amounts(debit, credit):
+    """Return the direction and amount for a valid one-sided bank GL line."""
+    debit = Decimal(str(debit or 0))
+    credit = Decimal(str(credit or 0))
+    if (not debit.is_finite() or not credit.is_finite()
+            or (debit > 0 and credit > 0)
+            or (debit <= 0 and credit <= 0)):
+        raise HTTPException(422, "The posted ledger line must contain exactly one positive debit or credit amount")
+    return ("inflow", debit) if debit > 0 else ("outflow", credit)
+
+
 def _member(db: Session, company_id: str, user: User, write: bool = False):
     member = require_company_access(db, company_id, user, write=False)
     if member.role not in (WRITE_ROLES if write else READ_ROLES):
@@ -538,10 +549,10 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
     ))
     if existing_match:
         raise HTTPException(409, "This posted journal line is already reconciled to another bank transaction")
-    debit = Decimal(str(journal_line.debit))
-    credit = Decimal(str(journal_line.credit))
-    expected_direction = "inflow" if debit > 0 else "outflow"
-    expected_amount = debit if debit > 0 else credit
+    # Reject malformed GL rows before persisting a match.
+    expected_direction, expected_amount = _bank_ledger_line_amounts(
+        journal_line.debit, journal_line.credit,
+    )
     if expected_direction != bank_line.direction or expected_amount != Decimal(str(bank_line.amount)):
         raise HTTPException(422, "Bank transaction direction or amount does not exactly match the posted ledger line")
     bank_line.matched_journal_line_id = journal_line.id

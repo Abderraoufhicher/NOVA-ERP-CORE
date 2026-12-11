@@ -2896,6 +2896,8 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
         raise HTTPException(404, "Invoice not found")
     if row.status != "pending_review":
         raise HTTPException(409, "Only pending invoices can be reviewed")
+    if row.uploaded_by == user.id:
+        raise HTTPException(403, "The invoice uploader cannot approve or reject their own supplier invoice")
     if decision == "approved":
         _refresh_match(db, row)
     if decision == "approved" and row.match_status not in ("matched", "po_only", "price_variance"):

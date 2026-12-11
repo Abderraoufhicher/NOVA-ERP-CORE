@@ -1212,6 +1212,20 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
         CompanyMembership.user_id == context["manager"].id,
     ))
     membership.role = "accounts_manager"
+    invoice_reviewer = User(
+        phone="+971500000099",
+        full_name="Independent Accounts Reviewer",
+        hashed_password="test-password",
+        role="client",
+    )
+    db.add(invoice_reviewer)
+    db.flush()
+    db.add(CompanyMembership(
+        company_id=context["company"].id,
+        user_id=invoice_reviewer.id,
+        role="accounts_manager",
+        is_active=True,
+    ))
     db.commit()
 
     settlements = []
@@ -1257,7 +1271,7 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
             invoice_id=invoice.id,
             payload=InvoiceReview(note="Three-way match reviewed"),
             db=db,
-            user=context["manager"],
+            user=invoice_reviewer,
         )
         posting_payload = InvoiceLedgerPosting(
             period_id=period.id,

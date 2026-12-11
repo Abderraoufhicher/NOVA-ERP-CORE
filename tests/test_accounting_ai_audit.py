@@ -293,3 +293,20 @@ def test_bridge_request_uses_documented_env_aliases_and_caps_findings_at_30(audi
     monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
     _request_agent_assessments(db, company.id, "en", force=True, limit=100)
     assert len(sent["findings"]) == 30
+
+
+
+def test_malformed_bridge_response_is_rejected_without_saving_reports(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    _add_open_finding(db, company)
+    db.commit()
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "z" * 40)
+    monkeypatch.setattr(
+        "app.procurement.accounting_ai_audit.httpx.post",
+        lambda *args, **kwargs: _BridgeResponse(["not", "an", "object"]),
+    )
+
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+    assert result["status"] == "invalid_response"
+    assert db.scalar(select(func.count(AccountingAuditAgentReport.id))) == 0

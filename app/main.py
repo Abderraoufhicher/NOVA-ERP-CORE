@@ -36,6 +36,7 @@ from app.procurement.purchase_order_audit import (
 )
 from app.procurement.inventory import router as inventory_router
 from app.procurement.accounts import router as accounts_router
+from app.procurement.accounting_ai_audit import router as accounting_ai_audit_router, _run_and_persist as run_accounting_ai_audit
 from app.procurement.general_ledger import router as general_ledger_router
 from app.procurement.ar import router as accounts_receivable_router
 from app.procurement.banking import router as banking_router
@@ -64,7 +65,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db
+from app.db import Base, engine, get_db, SessionLocal
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership
 from app.order_service import (
@@ -91,6 +92,33 @@ app = FastAPI(
     version="1.0.0",
 )
 
+
+@app.middleware("http")
+async def trigger_accounting_ai_audit_after_finance_write(request: Request, call_next):
+    """Refresh accounting findings after successful company finance mutations."""
+    response = await call_next(request)
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"} or not (200 <= response.status_code < 300):
+        return response
+    parts = request.url.path.strip("/").split("/")
+    finance_modules = {
+        "accounts", "ledger", "banking", "tax", "receivables",
+        "people-finance", "opening-balances", "opening-balance-batches",
+    }
+    if len(parts) < 4 or parts[0] != "procurement" or parts[1] != "companies" or parts[3] not in finance_modules:
+        return response
+    company_id = parts[2]
+    try:
+        with SessionLocal() as audit_db:
+            run_accounting_ai_audit(audit_db, company_id, trigger="event")
+    except Exception:
+        # The business transaction has already succeeded; audit failures are logged
+        # and retried by the scheduled sweep, never allowed to roll back user work.
+        import logging
+        logging.getLogger("nova.accounting_ai_audit").exception(
+            "Post-write accounting audit failed for company=%s", company_id
+        )
+    return response
+
 # Authentication
 app.include_router(auth_router)
 app.include_router(auth_2fa_router)
@@ -106,6 +134,7 @@ app.include_router(rfq_router)
 app.include_router(quotations_router)
 app.include_router(inventory_router)
 app.include_router(accounts_router)
+app.include_router(accounting_ai_audit_router)
 app.include_router(general_ledger_router)
 app.include_router(accounts_receivable_router)
 app.include_router(banking_router)

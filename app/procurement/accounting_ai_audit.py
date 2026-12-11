@@ -476,7 +476,10 @@ def run_accounting_audit(
     if db.get(Company, company_id) is None:
         raise HTTPException(404, "Company not found")
     result = _run_and_persist(db, company_id, trigger="manual")
-    result["fetch_ai"] = _request_agent_assessments(db, company_id, language, force=False)
+    asi_one_result = _request_agent_assessments(db, company_id, language, force=False)
+    result["asi_one"] = asi_one_result
+    # Keep the legacy response key for clients that still read it.
+    result["fetch_ai"] = asi_one_result
     return result
 
 

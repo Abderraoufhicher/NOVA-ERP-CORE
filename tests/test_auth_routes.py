@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app import auth_router
+from app.auth_2fa import router as auth_2fa_router
 from app.auth_router import router
 from app.db import Base, get_db
 
@@ -32,6 +33,7 @@ def client(monkeypatch):
 
     application = FastAPI()
     application.include_router(router)
+    application.include_router(auth_2fa_router)
     application.dependency_overrides[get_db] = override_get_db
 
     monkeypatch.setattr(
@@ -608,3 +610,48 @@ def test_platform_owner_can_sign_in_without_mfa_enrollment(client, monkeypatch):
     assert "access_token" in payload
     assert payload.get("mfa_required") is not True
     assert "challenge_token" not in payload
+
+
+
+def test_user_can_opt_out_of_mfa_with_password_and_recovery_code(client, monkeypatch):
+    verify_registered_user(client, monkeypatch)
+    login = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    setup = client.post(
+        "/auth/2fa/self-setup",
+        json={"password": TEST_PASSWORD},
+        headers=headers,
+    )
+    assert setup.status_code == 200
+    import pyotp
+    code = pyotp.TOTP(setup.json()["secret"]).now()
+    verified = client.post(
+        "/auth/2fa/self-setup/verify",
+        json={"code": code},
+        headers=headers,
+    )
+    assert verified.status_code == 200
+    mfa_headers = {"Authorization": f"Bearer {verified.json()['access_token']}"}
+    recovery_code = verified.json()["backup_codes"][0]
+
+    disabled = client.post(
+        "/auth/2fa/disable",
+        json={"password": TEST_PASSWORD, "code": recovery_code},
+        headers=mfa_headers,
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["enabled"] is False
+    assert disabled.json()["required"] is False
+
+    next_login = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+    assert next_login.status_code == 200
+    assert "access_token" in next_login.json()
+    assert "challenge_token" not in next_login.json()

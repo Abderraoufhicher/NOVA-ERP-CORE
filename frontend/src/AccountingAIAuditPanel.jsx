@@ -20,7 +20,7 @@ const COPY = {
     source: "المصدر", recommendation: "الإجراء المقترح",
     acknowledge: "استلام للمراجعة", resolve: "تأكيد المعالجة", reopen: "إعادة فتح",
     error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص",
-    assign: "مسند إلى الموظف", details: "التفاصيل",
+    assign: "مسند إلى الموظف", details: "التفاصيل", askAgents: "استدعاء وكلاء Fetch.ai", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات",
   },
   en: {
     title: "Accounting AI monitoring",
@@ -35,7 +35,7 @@ const COPY = {
     source: "Source", recommendation: "Recommended action",
     acknowledge: "Acknowledge", resolve: "Mark resolved", reopen: "Reopen",
     error: "Could not load audit reports.", runDone: "Audit completed",
-    assign: "Assigned to staff", details: "Details",
+    assign: "Assigned to staff", details: "Details", askAgents: "Ask Fetch.ai agents", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments",
   },
   fr: {
     title: "Surveillance comptable par IA",
@@ -50,7 +50,7 @@ const COPY = {
     source: "Source", recommendation: "Action recommandée",
     acknowledge: "Prendre en charge", resolve: "Marquer comme résolue", reopen: "Rouvrir",
     error: "Impossible de charger les rapports.", runDone: "Audit terminé",
-    assign: "Assigné", details: "Détails",
+    assign: "Assigné", details: "Détails", askAgents: "Interroger les agents Fetch.ai", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables",
   },
 };
 
@@ -64,7 +64,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
   const t = COPY[language] || COPY.en;
   const rtl = ["ar", "fa", "ur"].includes(language);
   const canManage = ["company_admin", "accounts_manager"].includes(userRole);
-  const [findings, setFindings] = useState([]);
+  const [findings, setFindings] = useState([]);\n  const [agentReports, setAgentReports] = useState([]);\n  const [assessing, setAssessing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
@@ -97,6 +97,20 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
       setError(e.message || t.error);
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function askAgents() {
+    if (!company?.id || assessing) return;
+    setAssessing(true); setError(""); setNotice("");
+    try {
+      await requestAccountingAIAgentAssessment(company.id, language);
+      const reports = await getAccountingAIAgentReports(company.id);
+      setAgentReports(Array.isArray(reports) ? reports : []);
+    } catch (e) {
+      setError(e.message || t.error);
+    } finally {
+      setAssessing(false);
     }
   }
 
@@ -141,11 +155,22 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
         </div>
         <div className="naia-actions">
           <button type="button" onClick={load} disabled={loading}><RefreshCw size={12}/> {t.refresh}</button>
-          {canManage && <button type="button" className="primary" onClick={runAudit} disabled={running}><ShieldAlert size={12}/> {running ? t.loading : t.run}</button>}
+          {canManage && <button type="button" className="primary" onClick={runAudit} disabled={running}><ShieldAlert size={12}/> {running ? t.loading : t.run}</button>}\n          <button type="button" onClick={askAgents} disabled={assessing || !findings.some(item => ["open", "acknowledged"].includes(item.status))}><Bot size={12}/> {assessing ? t.assessing : t.askAgents}</button>
         </div>
       </div>
       {error && <div className="naia-error">{error}</div>}
       {notice && <div className="naia-meta"><CheckCircle2 size={13}/>{notice}</div>}
+      {agentReports.length > 0 && <section style={{display:"grid",gap:8}}>
+        <strong style={{fontSize:12}}>{t.aiReports}</strong>
+        <div className="naia-grid">{agentReports.slice(0, 6).map(report => (
+          <article className="naia-card" key={report.id}>
+            <div className="naia-meta"><span className="naia-pill">{report.status}</span><span>{t[report.agent_key] || report.agent_key}</span><span>{dateLabel(report.created_at, language)}</span></div>
+            <p>{report.summary}</p>
+            {(report.assessments || []).map((item, index) => <div className="naia-recommend" key={item.finding_id || index}>{item.explanation || item.action || JSON.stringify(item)}</div>)}
+            {(report.caveats || []).map((item, index) => <small key={index} style={{color:"var(--muted,#888)"}}>{String(item)}</small>)}
+          </article>
+        ))}</div>
+      </section>}
       {loading && !findings.length ? <div className="naia-empty">{t.loading}</div> :
         ordered.length ? <div className="naia-grid">{ordered.map(finding => (
           <article className="naia-card" key={finding.id}>

@@ -2126,6 +2126,11 @@ def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, us
             raise HTTPException(409, "Only a posted bank FX revaluation can be reversed")
     if original.reference_type == "ar_invoice":
         raise HTTPException(409, "Sales invoices require a dedicated credit-note workflow; direct reversal is disabled")
+    if original.reference_type == "ar_credit_note":
+        raise HTTPException(
+            409,
+            "Direct reversal of a posted sales credit note is disabled until a controlled accounts-receivable correction workflow is available; reversing it directly would desynchronize the subledger.",
+        )
     if original.reference_type == "inventory_cost":
         raise HTTPException(
             409,

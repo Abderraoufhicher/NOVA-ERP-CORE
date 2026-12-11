@@ -314,6 +314,16 @@ def test_sales_credit_note_requires_second_approval_and_posts_balanced_ar_journa
     assert posted["status"] == "posted"
     source_credit = ctx["db"].get(ARCreditNote, credit["id"])
     assert source_credit.status == "posted"
+    with pytest.raises(HTTPException) as direct_reversal:
+        general_ledger.reverse_entry(
+            ctx["company"].id, issued_credit["journal_entry_id"],
+            general_ledger.ReverseEntryInput(
+                period_id=ctx["period"].id, entry_date=date.today(),
+                description="Attempted direct credit-note reversal",
+            ), approver, ctx["db"],
+        )
+    assert direct_reversal.value.status_code == 409
+    assert "desynchronize the subledger" in direct_reversal.value.detail
     assert Decimal(ar._invoice_out(ctx["db"], ctx["db"].get(ARInvoice, invoice["id"]))["outstanding_amount"]) == Decimal("105.0000")
     statement = ar.customer_statement(ctx["company"].id, customer["id"], user=ctx["user"], db=ctx["db"])
     assert any(row["document_type"] == "credit_note" for row in statement["transactions"])

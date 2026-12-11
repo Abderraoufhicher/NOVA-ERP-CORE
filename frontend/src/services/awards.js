@@ -1,10 +1,5 @@
 
-import { getToken, clearToken } from "./api";
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  "https://nova-api-xpv0.onrender.com"
-).replace(/\/+$/, "");
+import { API_BASE_URL, getToken, clearToken } from "./api";
 
 function getHeaders(json = false) {
   const headers = { Accept: "application/json" };

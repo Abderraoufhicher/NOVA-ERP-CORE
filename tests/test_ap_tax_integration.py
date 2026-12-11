@@ -2591,3 +2591,77 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+def test_cheque_request_rejects_whitespace_only_reason(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    invoice.total_amount = Decimal("105.0000")
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal("105.0000"),
+        due_date=date.today()+timedelta(days=30),
+        status="planned",
+    )
+    c["db"].add(installment)
+    c["db"].commit()
+    monkeypatch.setattr(
+        accounts,
+        "require_company_access",
+        lambda *args, **kwargs: type("Member", (), {"role": "company_admin"})(),
+    )
+    with pytest.raises(HTTPException) as blank:
+        accounts.create_cheque_request(
+            c["company"].id,
+            accounts.ChequeRequestCreate(
+                invoice_id=invoice.id,
+                installment_id=installment.id,
+                amount=Decimal("105.0000"),
+                reason="     ",
+            ),
+            c["db"],
+            c["maker"],
+        )
+    assert blank.value.status_code == 422
+    assert c["db"].scalar(select(ChequeRequest).where(
+        ChequeRequest.company_id == c["company"].id,
+        ChequeRequest.installment_id == installment.id,
+    )) is None
+
+
+def test_invoice_upload_rejects_whitespace_only_invoice_number(ap_tax_context, monkeypatch):
+    import asyncio
+
+    c = ap_tax_context
+
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    monkeypatch.setattr(accounts, "_member", lambda *args, **kwargs: None)
+    with pytest.raises(HTTPException) as blank:
+        asyncio.run(accounts.upload_invoice(
+            c["company"].id,
+            "   ",
+            c["supplier"].id,
+            "AED",
+            Decimal("100.0000"),
+            Decimal("0.0000"),
+            Decimal("100.0000"),
+            c["po"].id,
+            "manual",
+            None,
+            None,
+            PDFUpload(),
+            c["db"],
+            c["maker"],
+        ))
+    assert blank.value.status_code == 422
+    assert c["db"].scalar(select(AccountsInvoice).where(
+        AccountsInvoice.company_id == c["company"].id,
+        AccountsInvoice.invoice_number == "",
+    )) is None

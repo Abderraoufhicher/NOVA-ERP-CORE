@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck, LockKeyhole } from "lucide-react";
-import { getMfaStatus, beginOptionalMfaSetup, verifyOptionalMfaSetup, regenerateMfaBackupCodes } from "./services/api";
+import { getMfaStatus, beginOptionalMfaSetup, verifyOptionalMfaSetup, regenerateMfaBackupCodes, disableMfa } from "./services/api";
 
 const copy = {
-  ar: { title: "المصادقة الثنائية", password: "كلمة المرور الحالية", enabled: "مفعّلة", required: "مطلوبة حسب صلاحيات الحساب", off: "غير مفعّلة — اختيارية", enable: "تفعيل المصادقة الثنائية", intro: "استخدم Google Authenticator أو Microsoft Authenticator.", key: "مفتاح الإعداد", code: "رمز التحقق من التطبيق", verify: "تأكيد التفعيل", saving: "جارٍ الحفظ...", backup: "احفظ رموز الاسترداد؛ ستظهر مرة واحدة فقط.", regenerate: "إنشاء رموز استرداد جديدة", recoveryPassword: "كلمة المرور الحالية", recoveryCode: "رمز المصادقة الحالي", remaining: "رموز متبقية", error: "تعذر تحميل إعدادات الأمان." },
-  fr: { title: "Authentification à deux facteurs", password: "Mot de passe actuel", enabled: "Activée", required: "Obligatoire selon le rôle du compte", off: "Désactivée — facultative", enable: "Activer l’authentification à deux facteurs", intro: "Utilisez Google Authenticator ou Microsoft Authenticator.", key: "Clé de configuration", code: "Code de l’application", verify: "Confirmer l’activation", saving: "Enregistrement…", backup: "Conservez les codes de secours ; ils ne seront affichés qu’une seule fois.", regenerate: "Générer de nouveaux codes de secours", recoveryPassword: "Mot de passe actuel", recoveryCode: "Code actuel de l’application", remaining: "Codes restants", error: "Impossible de charger les paramètres de sécurité." },
-  en: { title: "Two-factor authentication", password: "Current password", enabled: "Enabled", required: "Required for this account role", off: "Not enabled — optional", enable: "Enable two-factor authentication", intro: "Use Google Authenticator or Microsoft Authenticator.", key: "Setup key", code: "Authenticator code", verify: "Confirm activation", saving: "Saving…", backup: "Save these recovery codes; they are shown only once.", regenerate: "Generate new recovery codes", recoveryPassword: "Current password", recoveryCode: "Current authenticator code", remaining: "Codes remaining", error: "Could not load security settings." },
+  ar: { title: "المصادقة الثنائية", password: "كلمة المرور الحالية", enabled: "مفعّلة", required: "مطلوبة حسب صلاحيات الحساب", off: "غير مفعّلة — اختيارية", enable: "تفعيل المصادقة الثنائية", intro: "استخدم Google Authenticator أو Microsoft Authenticator.", key: "مفتاح الإعداد", code: "رمز التحقق من التطبيق", verify: "تأكيد التفعيل", saving: "جارٍ الحفظ...", backup: "احفظ رموز الاسترداد؛ ستظهر مرة واحدة فقط.", regenerate: "إنشاء رموز استرداد جديدة", disable: "إيقاف المصادقة الثنائية", disablePassword: "كلمة المرور الحالية", disableCode: "رمز المصادقة أو الاسترداد", recoveryPassword: "كلمة المرور الحالية", recoveryCode: "رمز المصادقة الحالي", remaining: "رموز متبقية", error: "تعذر تحميل إعدادات الأمان." },
+  fr: { title: "Authentification à deux facteurs", password: "Mot de passe actuel", enabled: "Activée", required: "Obligatoire selon le rôle du compte", off: "Désactivée — facultative", enable: "Activer l’authentification à deux facteurs", intro: "Utilisez Google Authenticator ou Microsoft Authenticator.", key: "Clé de configuration", code: "Code de l’application", verify: "Confirmer l’activation", saving: "Enregistrement…", backup: "Conservez les codes de secours ; ils ne seront affichés qu’une seule fois.", regenerate: "Générer de nouveaux codes de secours", disable: "Désactiver l’authentification à deux facteurs", disablePassword: "Mot de passe actuel", disableCode: "Code d’authentification ou de secours", recoveryPassword: "Mot de passe actuel", recoveryCode: "Code actuel de l’application", remaining: "Codes restants", error: "Impossible de charger les paramètres de sécurité." },
+  en: { title: "Two-factor authentication", password: "Current password", enabled: "Enabled", required: "Required for this account role", off: "Not enabled — optional", enable: "Enable two-factor authentication", intro: "Use Google Authenticator or Microsoft Authenticator.", key: "Setup key", code: "Authenticator code", verify: "Confirm activation", saving: "Saving…", backup: "Save these recovery codes; they are shown only once.", regenerate: "Generate new recovery codes", disable: "Disable two-factor authentication", disablePassword: "Current password", disableCode: "Authenticator or recovery code", recoveryPassword: "Current password", recoveryCode: "Current authenticator code", remaining: "Codes remaining", error: "Could not load security settings." },
 };
 
 export default function TwoFactorSettings({ language = "en" }) {
@@ -17,6 +17,8 @@ export default function TwoFactorSettings({ language = "en" }) {
   const [backup, setBackup] = useState([]);
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
+  const [disablePassword, setDisablePassword] = useState("");
+  const [disableCode, setDisableCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -43,6 +45,17 @@ export default function TwoFactorSettings({ language = "en" }) {
   }
 
 
+  async function disable() {
+    if (!disablePassword || !/^([0-9]{6}|[A-Fa-f0-9]{10})$/.test(disableCode.trim())) return;
+    setLoading(true); setError("");
+    try {
+      await disableMfa(disablePassword, disableCode.trim());
+      setDisablePassword(""); setDisableCode(""); setBackup([]);
+      await refresh();
+    } catch (e) { setError(e.message || t.error); }
+    finally { setLoading(false); }
+  }
+
   async function regenerate() {
     if (!recoveryPassword || !/^\d{6}$/.test(recoveryCode.trim())) return;
     setLoading(true); setError("");
@@ -66,6 +79,13 @@ export default function TwoFactorSettings({ language = "en" }) {
         <code style={{padding:9,borderRadius:8,background:"var(--surface-2)",overflowWrap:"anywhere",color:"var(--text)"}}>{secret}</code>
         <input aria-label={t.code} value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" style={{width:"100%",padding:10,border:"1px solid var(--border)",borderRadius:8,background:"var(--surface)",color:"var(--text)"}} />
         <button type="button" className="nova-menu-action" disabled={loading || code.length!==6} onClick={confirm}>{loading ? t.saving : t.verify}</button>
+      </>}
+      {status?.enabled && <>
+        <label>{t.disablePassword}</label>
+        <input type="password" autoComplete="current-password" value={disablePassword} onChange={e=>setDisablePassword(e.target.value)} style={{width:"100%",padding:10,border:"1px solid var(--border)",borderRadius:8,background:"var(--surface)",color:"var(--text)"}}/>
+        <label>{t.disableCode}</label>
+        <input value={disableCode} onChange={e=>setDisableCode(e.target.value.replace(/[^0-9a-fA-F]/g,"").slice(0,20))} autoComplete="one-time-code" placeholder="000000" style={{width:"100%",padding:10,border:"1px solid var(--border)",borderRadius:8,background:"var(--surface)",color:"var(--text)"}}/>
+        <button type="button" className="nova-menu-action" disabled={loading || !disablePassword || disableCode.trim().length < 6} onClick={disable}>{loading ? t.saving : t.disable}</button>
       </>}
       {status?.enabled && !backup.length && <>
         <label>{t.recoveryPassword}</label>

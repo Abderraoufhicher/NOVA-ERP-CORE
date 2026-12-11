@@ -280,6 +280,11 @@ def run_accounting_audit(
     _member(db, company_id, user, write=True)
     if db.get(Company, company_id) is None:
         raise HTTPException(404, "Company not found")
+    result = _run_and_persist(db, company_id, trigger="manual")
+    return result
+
+
+def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     detected = _scan_company(db, company_id, now)
     current = {item["fingerprint"] for item in detected}
@@ -312,14 +317,13 @@ def run_accounting_audit(
             row.resolved_at = now
     run_key = sha256(f"{company_id}:{now.isoformat()}".encode()).hexdigest()
     db.add(AccountingAuditRun(
-        company_id=company_id, run_key=run_key, trigger="manual",
+        company_id=company_id, run_key=run_key, trigger=trigger,
         findings_count=len(detected), created_at=now,
     ))
     db.commit()
-    open_count = sum(1 for row in detected)
     return {
         "status": "completed", "company_id": company_id, "run_at": now,
-        "findings_count": open_count, "agents_checked": [
+        "findings_count": len(detected), "agents_checked": [
             "ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor",
         ],
     }

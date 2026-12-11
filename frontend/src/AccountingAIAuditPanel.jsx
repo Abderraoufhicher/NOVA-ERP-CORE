@@ -20,7 +20,7 @@ const COPY = {
     source: "المصدر", recommendation: "الإجراء المقترح",
     acknowledge: "استلام للمراجعة", resolve: "تأكيد المعالجة", reopen: "إعادة فتح",
     error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص",
-    assign: "مسند إلى الموظف", details: "التفاصيل", askAgents: "استدعاء وكلاء Fetch.ai", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات",
+    assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء Fetch.ai", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء وكلاء Fetch.ai", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات",
   },
   en: {
     title: "Accounting AI monitoring",
@@ -35,7 +35,7 @@ const COPY = {
     source: "Source", recommendation: "Recommended action",
     acknowledge: "Acknowledge", resolve: "Mark resolved", reopen: "Reopen",
     error: "Could not load audit reports.", runDone: "Audit completed",
-    assign: "Assigned to staff", details: "Details", askAgents: "Ask Fetch.ai agents", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments",
+    assign: "Assigned to staff", details: "Details", agentReport: "Fetch.ai agent report", agentNextAction: "Next review step", askAgents: "Ask Fetch.ai agents", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments",
   },
   fr: {
     title: "Surveillance comptable par IA",
@@ -50,7 +50,7 @@ const COPY = {
     source: "Source", recommendation: "Action recommandée",
     acknowledge: "Prendre en charge", resolve: "Marquer comme résolue", reopen: "Rouvrir",
     error: "Impossible de charger les rapports.", runDone: "Audit terminé",
-    assign: "Assigné", details: "Détails", askAgents: "Interroger les agents Fetch.ai", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables",
+    assign: "Assigné", details: "Détails", agentReport: "Rapport des agents Fetch.ai", agentNextAction: "Étape suivante", askAgents: "Interroger les agents Fetch.ai", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables",
   },
 };
 
@@ -182,6 +182,13 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
             <h4>{finding.title}</h4>
             <p>{finding.description}</p>
             <div className="naia-recommend"><strong>{t.recommendation}: </strong>{finding.recommendation}</div>
+            {finding.details?.agent_report && <div className="naia-recommend">
+              <strong>{t.agentReport} · {finding.details.agent_report.provider || "Fetch.ai"}</strong>
+              <p>{finding.details.agent_report.summary}</p>
+              <p><strong>{t.agentNextAction}: </strong>{finding.details.agent_report.next_action}</p>
+              {finding.details.agent_report.management_summary && <p>{finding.details.agent_report.management_summary}</p>}
+              <span className="naia-meta">{dateLabel(finding.details.agent_report.generated_at, language)} · {finding.details.agent_report.human_review_required ? t.acknowledge : ""}</span>
+            </div>}
             <div className="naia-details">
               <span>{t.source}: {finding.source_type} · {finding.source_id}</span>
               <span><Clock3 size={11} style={{verticalAlign:"middle",marginInlineEnd:4}}/>{dateLabel(finding.last_seen_at, language)}</span>

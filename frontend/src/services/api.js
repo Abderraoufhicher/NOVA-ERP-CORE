@@ -123,16 +123,20 @@ async function request(path, options = {}) {
     if (response.status === 401 && token) {
       clearToken();
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("nova:session-expired"));
-      throw new Error("Your NOVA session has expired or is invalid. Please sign in again. (HTTP 401)");
+      const error = new Error("Your NOVA session has expired or is invalid. Please sign in again.");
+      error.status = 401;
+      throw error;
     }
 
     if (response.status === 503) {
-      throw new Error("الخدمة تستيقظ، حاول بعد دقيقة (HTTP 503)");
+      const error = new Error("الخدمة تستيقظ، حاول بعد دقيقة");
+      error.status = 503;
+      throw error;
     }
 
-    throw new Error(
-      `${formatErrorDetail(detail)} (HTTP ${response.status})`
-    );
+    const error = new Error(formatErrorDetail(detail));
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -215,7 +219,11 @@ async function mfaChallengeRequest(path, challengeToken, payload = {}) {
     body: JSON.stringify(payload),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(formatErrorDetail(data.detail || data.message) + ` (HTTP ${response.status})`);
+  if (!response.ok) {
+    const error = new Error(formatErrorDetail(data.detail || data.message));
+    error.status = response.status;
+    throw error;
+  }
   if (data.access_token) saveToken(data.access_token);
   return data;
 }

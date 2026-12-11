@@ -468,6 +468,45 @@ def test_bridge_client_timeout_exceeds_shared_asi_one_model_timeout(audit_db, mo
     assert captured["timeout"].connect <= 5
 
 
+def test_completed_bridge_group_missing_expected_finding_is_saved_as_partial(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    finding_one = _add_open_finding(db, company, suffix="missing-row-1")
+    finding_two = _add_open_finding(db, company, suffix="missing-row-2")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+
+    def fake_post(url, **kwargs):
+        return _BridgeResponse({
+            "status": "completed",
+            "management_summary": "Review summary",
+            "assessments": [{
+                "agent_key": "ledger_auditor",
+                "status": "completed",
+                "summary": "Only one of two findings was returned.",
+                "assessment_json": json.dumps([{
+                    "finding_id": finding_one.id,
+                    "agent_key": "ledger_auditor",
+                    "status": "review_ready",
+                    "summary": "Verified explanation",
+                    "next_action": "Human reviewer checks the source.",
+                    "confidence": 0.9,
+                    "human_review_required": True,
+                }]),
+                "caveats_json": "[]",
+            }],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+    report = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "ledger_auditor",
+    ))
+    assert report.status == "partial"
+    assert [row["finding_id"] for row in report.assessments] == [finding_one.id]
+
+
 def test_completed_bridge_group_with_empty_assessment_rows_is_saved_as_partial(audit_db, monkeypatch):
     db, company, user, period = audit_db
     finding = _add_open_finding(db, company)

@@ -14,7 +14,7 @@ const COPY = {
     subtitle: "فحص آلي للقيود والفواتير والتسويات البنكية مع إبقاء التصحيح بيد الموظف.",
     run: "فحص الآن", refresh: "تحديث", loading: "جارٍ الفحص...",
     empty: "لا توجد أخطاء أو تنبيهات مفتوحة حالياً.",
-    open: "مفتوحة", acknowledged: "قيد المراجعة", resolved: "تمت المعالجة",
+    open: "مفتوحة", acknowledged: "قيد المراجعة", resolved: "تمت المعالجة", completed: "اكتمل", partial: "مكتمل جزئياً",
     critical: "حرجة", high: "مرتفعة", medium: "متوسطة", low: "منخفضة", info: "معلومة",
     ledger_auditor: "مدقق الأستاذ العام",
     invoice_match_auditor: "مدقق الفواتير",
@@ -30,7 +30,7 @@ const COPY = {
     subtitle: "Automated checks for journals, supplier invoices and bank reconciliation. Corrections remain with staff.",
     run: "Run audit", refresh: "Refresh", loading: "Auditing...",
     empty: "No open accounting issues or alerts.",
-    open: "Open", acknowledged: "Under review", resolved: "Resolved",
+    open: "Open", acknowledged: "Under review", resolved: "Resolved", completed: "Completed", partial: "Partially completed",
     critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info",
     ledger_auditor: "General ledger auditor",
     invoice_match_auditor: "Invoice matching auditor",
@@ -46,7 +46,7 @@ const COPY = {
     subtitle: "Contrôles des écritures, factures fournisseurs et rapprochements bancaires. Les corrections restent humaines.",
     run: "Lancer l’audit", refresh: "Actualiser", loading: "Audit en cours...",
     empty: "Aucune anomalie ou alerte ouverte.",
-    open: "Ouverte", acknowledged: "En cours de vérification", resolved: "Résolue",
+    open: "Ouverte", acknowledged: "En cours de vérification", resolved: "Résolue", completed: "Terminé", partial: "Partiellement terminé",
     critical: "Critique", high: "Élevée", medium: "Moyenne", low: "Faible", info: "Info",
     ledger_auditor: "Auditeur du grand livre",
     invoice_match_auditor: "Auditeur des factures",
@@ -176,7 +176,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
         <strong style={{fontSize:12}}>{t.aiReports}</strong>
         <div className="naia-grid">{agentReports.slice(0, 6).map(report => (
           <article className="naia-card" key={report.id}>
-            <div className="naia-meta"><span className="naia-pill">{report.status}</span><span>{t[report.agent_key] || report.agent_key}</span><span>{dateLabel(report.created_at, language)}</span></div>
+            <div className="naia-meta"><span className="naia-pill">{t[report.status] || t.partial}</span><span>{t[report.agent_key] || report.agent_key}</span><span>{dateLabel(report.created_at, language)}</span></div>
             <p>{report.summary}</p>
             {(report.assessments || []).map((item, index) => <div className="naia-recommend" key={item.finding_id || index}>
               <strong>{item.title || item.finding_title || t.details}</strong>

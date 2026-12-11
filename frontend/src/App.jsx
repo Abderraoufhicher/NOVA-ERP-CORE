@@ -569,7 +569,7 @@ function App() {
     setLoading(true);
 
     try {
-      const loginResult = await login(email, password);
+      await login(email, password);
       await completeAuthenticatedLogin();
     } catch (err) {
       setError(err.message || t.errorGeneric);
@@ -1250,6 +1250,19 @@ function App() {
             <div className="auth-card">
               <div className="form-heading">
                 <span className="form-icon">
+                  {mode === "company-request" || mode === "company-approval" ? (
+                    <Building2 size={21} />
+                  ) : mode === "reset" ? (
+                    <LockKeyhole size={21} />
+                  ) : mode === "forgot" ? (
+                    <Mail size={21} />
+                  ) : mode === "resend" ? (
+                    <RefreshCw size={21} />
+                  ) : (
+                    <ShieldCheck size={21} />
+                  )}
+                </span>
+                <h2>
                   {mode === "company-request" ? t.companyRequestTitle : mode === "forgot" ? t.forgotTitle : mode === "resend" ? t.resendTitle : mode === "reset" ? t.resetTitle : mode === "company-approval" ? t.companyApprovalTitle : mode === "verify" ? t.verifyTitle : t.loginTitle}
                 </h2>
 
@@ -1495,7 +1508,7 @@ function App() {
                 mode === "reset" ||
                 mode === "verify" ||
                 mode === "company-request" ||
-                mode === "company-approval" ) && (
+                mode === "company-approval") && (
                 <button
                   type="button"
                   className="back-link"

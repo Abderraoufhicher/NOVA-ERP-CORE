@@ -93,16 +93,17 @@ app = FastAPI(
 )
 
 
-def _enrich_accounting_findings_in_background(company_id: str) -> None:
+def _audit_accounting_company_in_background(company_id: str) -> None:
     try:
-        with SessionLocal() as ai_db:
-            _request_agent_assessments(ai_db, company_id, language="ar", force=False)
+        with SessionLocal() as audit_db:
+            result = run_accounting_ai_audit(audit_db, company_id, trigger="event")
+            if result.get("findings_count"):
+                _request_agent_assessments(audit_db, company_id, language="ar", force=False)
     except Exception:
         import logging
         logging.getLogger("nova.accounting_ai_audit").exception(
-            "Fetch.ai accounting assessment failed for company=%s", company_id
+            "Event-triggered accounting audit failed for company=%s", company_id
         )
-
 
 @app.middleware("http")
 async def trigger_accounting_ai_audit_after_finance_write(request: Request, call_next):
@@ -118,22 +119,13 @@ async def trigger_accounting_ai_audit_after_finance_write(request: Request, call
     if len(parts) < 4 or parts[0] != "procurement" or parts[1] != "companies" or parts[3] not in finance_modules:
         return response
     company_id = parts[2]
-    try:
-        with SessionLocal() as audit_db:
-            audit_result = run_accounting_ai_audit(audit_db, company_id, trigger="event")
-        if audit_result.get("findings_count"):
-            Thread(
-                target=_enrich_accounting_findings_in_background,
-                args=(company_id,),
-                daemon=True,
-            ).start()
-    except Exception:
-        # The business transaction has already succeeded; audit failures are logged
-        # and retried by the scheduled sweep, never allowed to roll back user work.
-        import logging
-        logging.getLogger("nova.accounting_ai_audit").exception(
-            "Post-write accounting audit failed for company=%s", company_id
-        )
+    # Run the full scan and optional Fetch.ai explanation off the request path.
+    # The scheduled sweep retries any scan that is missed during process shutdown.
+    Thread(
+        target=_audit_accounting_company_in_background,
+        args=(company_id,),
+        daemon=True,
+    ).start()
     return response
 
 # Authentication

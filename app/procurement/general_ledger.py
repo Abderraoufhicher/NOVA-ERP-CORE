@@ -1695,6 +1695,22 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
             ).with_for_update())
             if source_invoice is None or source_invoice.status != "approved":
                 raise HTTPException(409, "The supplier invoice source is missing or no longer approved for reversal")
+            from app.procurement.accounts_models import ChequeRequest
+            active_cheque = db.scalar(select(ChequeRequest.status).where(
+                ChequeRequest.company_id == company_id,
+                ChequeRequest.invoice_id == original_for_fx.reference_id,
+                ChequeRequest.status.in_(("pending_procurement_approval", "approved", "executed")),
+            ).order_by(ChequeRequest.created_at, ChequeRequest.id).limit(1))
+            if active_cheque == "executed":
+                raise HTTPException(
+                    409,
+                    "A cheque has already been issued for this supplier invoice. Reconcile or reverse the cheque payment before posting the invoice reversal.",
+                )
+            if active_cheque in ("pending_procurement_approval", "approved"):
+                raise HTTPException(
+                    409,
+                    "An active cheque request exists for this supplier invoice. Reject or resolve it before posting the invoice reversal.",
+                )
             active_partial_payment = db.scalar(select(AccountsInstallmentPayment.id).where(
                 AccountsInstallmentPayment.company_id == company_id,
                 AccountsInstallmentPayment.invoice_id == original_for_fx.reference_id,

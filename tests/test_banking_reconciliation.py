@@ -854,7 +854,8 @@ def test_cheque_execution_locks_invoice_journal_before_invoice_and_installment(m
             entity = query.column_descriptions[0]["entity"]
             if query._for_update_arg is not None:
                 locked_models.append(entity)
-            return Result([invoice_journal] if entity is JournalEntry else [])
+            is_invoice_journal_query = entity is JournalEntry and "supplier_invoice" in str(query)
+            return Result([invoice_journal] if is_invoice_journal_query else [])
 
         def commit(self):
             pass

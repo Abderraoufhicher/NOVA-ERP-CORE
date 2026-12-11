@@ -3,6 +3,7 @@ from decimal import Decimal
 import json
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -10,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 import app.main  # noqa: F401 - register all ORM models before create_all
 from app.db import Base
 from app.models import User
-from app.procurement.models import Company
+from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.accounting_ai_audit import (
     AccountingAuditAgentReport, AccountingAuditFinding,
@@ -243,6 +244,7 @@ def test_agent_report_listing_is_company_scoped(audit_db, monkeypatch):
     db.flush()
     now = datetime.now(timezone.utc)
     db.add_all([
+        CompanyMembership(company_id=company.id, user_id=user.id, role="accounts_clerk", is_active=True),
         AccountingAuditAgentReport(
             company_id=company.id, request_id="company-a", agent_key="ledger_auditor",
             status="completed", summary="Company A only", assessments=[], caveats=[], created_at=now,
@@ -253,11 +255,13 @@ def test_agent_report_listing_is_company_scoped(audit_db, monkeypatch):
         ),
     ])
     db.commit()
-    monkeypatch.setattr("app.procurement.accounting_ai_audit._member", lambda *args, **kwargs: None)
 
     rows = list_accounting_ai_agent_reports(company.id, 30, user, db)
     assert len(rows) == 1
     assert rows[0]["summary"] == "Company A only"
+    with pytest.raises(HTTPException) as exc:
+        list_accounting_ai_agent_reports(other.id, 30, user, db)
+    assert exc.value.status_code == 403
 
 
 

@@ -2019,7 +2019,7 @@ def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_conte
         due_date=date.today()+timedelta(days=30), status="planned",
         external_payment_reference="LEGACY-TRANSFER-REFERENCE",
     )
-    db.add_all([period, invoice_journal, installment])
+    db.add_all([invoice_journal, installment])
     db.commit()
 
     with pytest.raises(HTTPException) as duplicate:
@@ -2591,3 +2591,56 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+def test_legacy_installment_payment_rejects_whitespace_only_external_reference(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    period = FiscalPeriod(
+        company_id=c["company"].id,
+        name="FY-AP-BLANK-REFERENCE",
+        start_date=date.today()-timedelta(days=5),
+        end_date=date.today()+timedelta(days=5),
+        status="open",
+    )
+    db.add(period)
+    db.flush()
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id,
+        period_id=period.id,
+        entry_number="JE-AP-BLANK-REFERENCE",
+        entry_date=date.today(),
+        description="Supplier invoice",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="posted",
+        reference_type="supplier_invoice",
+        reference_id=invoice.id,
+        request_hash="7" * 64,
+        created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal(str(invoice.total_amount)),
+        due_date=date.today()+timedelta(days=30),
+        status="planned",
+    )
+    db.add_all([period, invoice_journal, installment])
+    db.commit()
+
+    with pytest.raises(HTTPException) as blank:
+        accounts.record_installment_payment(
+            c["company"].id,
+            invoice.id,
+            installment.id,
+            accounts.PaymentRecord(external_payment_reference="   "),
+            db,
+            c["maker"],
+        )
+    assert blank.value.status_code == 422
+    db.refresh(installment)
+    assert installment.status == "planned"
+    assert installment.external_payment_reference is None

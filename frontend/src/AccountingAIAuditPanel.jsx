@@ -4,6 +4,8 @@ import {
   getAccountingAIAuditFindings,
   runAccountingAIAudit,
   updateAccountingAIAuditFinding,
+  getAccountingAIAgentReports,
+  requestAccountingAIAgentAssessment,
 } from "./services/api";
 
 const COPY = {
@@ -64,7 +66,9 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
   const t = COPY[language] || COPY.en;
   const rtl = ["ar", "fa", "ur"].includes(language);
   const canManage = ["company_admin", "accounts_manager"].includes(userRole);
-  const [findings, setFindings] = useState([]);\n  const [agentReports, setAgentReports] = useState([]);\n  const [assessing, setAssessing] = useState(false);
+  const [findings, setFindings] = useState([]);
+  const [agentReports, setAgentReports] = useState([]);
+  const [assessing, setAssessing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
@@ -75,8 +79,12 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
     setLoading(true);
     setError("");
     try {
-      const rows = await getAccountingAIAuditFindings(company.id, "");
+      const [rows, reports] = await Promise.all([
+        getAccountingAIAuditFindings(company.id, ""),
+        getAccountingAIAgentReports(company.id).catch(() => []),
+      ]);
       setFindings(Array.isArray(rows) ? rows : []);
+      setAgentReports(Array.isArray(reports) ? reports : []);
     } catch (e) {
       setError(e.message || t.error);
     } finally {
@@ -155,7 +163,8 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
         </div>
         <div className="naia-actions">
           <button type="button" onClick={load} disabled={loading}><RefreshCw size={12}/> {t.refresh}</button>
-          {canManage && <button type="button" className="primary" onClick={runAudit} disabled={running}><ShieldAlert size={12}/> {running ? t.loading : t.run}</button>}\n          <button type="button" onClick={askAgents} disabled={assessing || !findings.some(item => ["open", "acknowledged"].includes(item.status))}><Bot size={12}/> {assessing ? t.assessing : t.askAgents}</button>
+          {canManage && <button type="button" className="primary" onClick={runAudit} disabled={running}><ShieldAlert size={12}/> {running ? t.loading : t.run}</button>}
+          <button type="button" onClick={askAgents} disabled={assessing || !findings.some(item => ["open", "acknowledged"].includes(item.status))}><Bot size={12}/> {assessing ? t.assessing : t.askAgents}</button>
         </div>
       </div>
       {error && <div className="naia-error">{error}</div>}

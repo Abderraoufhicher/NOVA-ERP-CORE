@@ -792,7 +792,17 @@ function displayValue(value) {
     return value.map((entry) => displayValue(entry)).join(", ");
   }
   if (typeof value === "object") {
-    return JSON.stringify(value, null, 2);
+    return Object.entries(value)
+      .filter(([, entry]) => entry !== null && entry !== undefined && entry !== "")
+      .map(([key, entry]) => {
+        const readableKey = key
+          .replace(/([A-Z])/g, " $1")
+          .replace(/[_-]+/g, " ")
+          .replace(/\\s+/g, " ")
+          .trim();
+        return readableKey + ": " + displayValue(entry);
+      })
+      .join(" · ") || "—";
   }
   return String(value);
 }

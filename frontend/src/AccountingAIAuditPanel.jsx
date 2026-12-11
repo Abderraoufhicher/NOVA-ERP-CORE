@@ -201,7 +201,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
             <div className="naia-details">
               <span>{t.source}: {finding.source_type} · {finding.source_id}</span>
               <span><Clock3 size={11} style={{verticalAlign:"middle",marginInlineEnd:4}}/>{dateLabel(finding.last_seen_at, language)}</span>
-              {Object.entries(finding.details || {}).slice(0, 4).map(([key, value]) =>
+              {Object.entries(finding.details || {}).filter(([key, value]) => key !== "agent_report" && (value === null || typeof value !== "object")).slice(0, 4).map(([key, value]) =>
                 <span key={key}>{key.replaceAll("_", " ")}: {String(value)}</span>
               )}
             </div>

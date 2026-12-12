@@ -47,19 +47,60 @@ def _security_row(db: Session, user_id: int) -> UserSecurity:
     return row
 
 
-def mfa_required_for_user(db: Session, user: User) -> bool:
-    """MFA is opt-in for every account, regardless of platform or company role.
+#: Company roles whose holders must use TOTP MFA (when the policy setting is
+#: on). These roles can move money, see payroll/HR data, or administer a
+#: tenant, so a phished password alone must not be enough to sign in.
+PRIVILEGED_COMPANY_ROLES = frozenset({
+    "company_admin",
+    "company_admin_limited",
+    "hr_manager",
+    "accounts_manager",
+})
 
-    Keep this helper for the status API and callers that need to expose policy,
-    but never infer a mandatory MFA requirement from privileged roles.
+
+def mfa_required_for_user(db: Session, user: User) -> bool:
+    """Whether policy mandates TOTP MFA for this account.
+
+    True (when ``require_mfa_for_privileged_roles`` is on) for the platform
+    owner, holders of an active delegated platform-admin grant, and users
+    with an active company membership in a privileged role. The ``service``
+    principal is exempt: it authenticates with its own scoped credentials
+    and cannot perform an interactive TOTP flow.
     """
-    return False
+    if not settings.require_mfa_for_privileged_roles:
+        return False
+    if user.role == "service":
+        return False
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        return True
+    # Imported here to avoid import cycles at module load.
+    from app.platform_admin_models import PlatformAdminGrant
+    from app.procurement.models import CompanyMembership
+
+    if db.scalar(
+        select(PlatformAdminGrant.id).where(
+            PlatformAdminGrant.user_id == user.id,
+            PlatformAdminGrant.is_active.is_(True),
+        )
+    ) is not None:
+        return True
+    return db.scalar(
+        select(CompanyMembership.id).where(
+            CompanyMembership.user_id == user.id,
+            CompanyMembership.is_active.is_(True),
+            CompanyMembership.role.in_(PRIVILEGED_COMPANY_ROLES),
+        )
+    ) is not None
 
 
 def issue_login_challenge(db: Session, user: User) -> dict:
     row = _security_row(db, user.id)
-    if not row.totp_enabled:
+    if not row.totp_enabled and not mfa_required_for_user(db, user):
         return {"access_token": create_access_token(str(user.id), auth_version=user.auth_version), "token_type": "bearer"}
+    # TOTP enabled -> mfa_challenge; required but not yet enrolled ->
+    # mfa_enroll, so a privileged user can never obtain a plain access
+    # token: they must finish enrollment (setup + setup/verify) first.
     jti = secrets.token_hex(24)
     row.last_challenge_jti = jti
     db.commit()
@@ -117,9 +158,14 @@ def disable_mfa(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Allow every user to turn off their opt-in MFA after fresh verification."""
+    """Turn off MFA after fresh verification, unless policy mandates it."""
     if not verify_password(data.password, user.hashed_password):
         raise HTTPException(401, "Password confirmation failed")
+    if mfa_required_for_user(db, user):
+        raise HTTPException(
+            403,
+            "Two-factor authentication is required for your role and cannot be disabled",
+        )
 
     row = db.scalar(
         select(UserSecurity)
@@ -157,7 +203,8 @@ def disable_mfa(
     row.last_totp_counter = 0
     row.last_challenge_jti = None
     db.commit()
-    return {"enabled": False, "required": False, "message": "Two-factor authentication disabled"}
+    return {"enabled": False, "required": mfa_required_for_user(db, user),
+            "message": "Two-factor authentication disabled"}
 
 
 class SelfSetupInput(BaseModel):

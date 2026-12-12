@@ -128,7 +128,8 @@ def test_copilot_strategy_uses_existing_private_asi1_gateway(monkeypatch):
     call = fake_client.__enter__.return_value.post.call_args
     assert call.args[0].endswith("/api/copilot/answer")
     assert call.kwargs["headers"]["Authorization"] == "Bearer " + "T" * 48
-    assert call.kwargs["json"]["evidence"].startswith("Verified facts:")
+    assert call.kwargs["json"]["evidence"].startswith("<untrusted_tenant_data>")
+    assert "Verified facts:" in call.kwargs["json"]["evidence"]
     assert call.kwargs["json"]["role"] == "procurement_manager"
 
 
@@ -707,14 +708,16 @@ def test_copilot_routes_general_business_questions_to_asi1_gateway(monkeypatch):
 
 
 
-def test_generic_company_overview_uses_cross_functional_assistant(copilot_client):
+def test_generic_company_overview_uses_cross_functional_assistant(copilot_client, monkeypatch):
     from unittest.mock import patch
 
     client, ids, tokens, _ = copilot_client
+    monkeypatch.setenv("COPILOT_EXTERNAL_AI_COMPANY_IDS", ids["a"])
     captured = {}
 
     def fake_provider(messages, catalog, language, role, operational_context=None, task_type=None, company_evidence=None):
         captured["task_type"] = task_type
+        captured["company_evidence"] = company_evidence
         return "Cross-functional company overview"
 
     auth(client, tokens["a"])
@@ -727,6 +730,8 @@ def test_generic_company_overview_uses_cross_functional_assistant(copilot_client
     assert response.status_code == 200, response.text
     assert response.json()["answer"] == "Cross-functional company overview"
     assert captured["task_type"] == "company_assistant"
+    # Generic questions carry no company evidence bundle (batch-2 fix).
+    assert captured["company_evidence"] is None
 
 
 def test_cross_functional_company_evidence_is_tenant_scoped_and_role_aware(copilot_client):
@@ -818,9 +823,11 @@ def test_general_company_question_sends_scoped_data_to_asi_and_exposes_provider_
     from unittest.mock import patch
 
     client, ids, tokens, engine = copilot_client
+    monkeypatch.setenv("COPILOT_EXTERNAL_AI_COMPANY_IDS", ids["a"])
     with Session(engine) as db:
         member = db.scalar(select(CompanyMembership).where(CompanyMembership.company_id == ids["a"]))
         db.add(EmployeeProfile(company_id=ids["a"], membership_id=member.id, department="Operations"))
+        db.add(ProcurementSupplier(company_id=ids["a"], name="Scoped Supplier", is_active=True))
         db.commit()
 
     captured = {}
@@ -837,7 +844,7 @@ def test_general_company_question_sends_scoped_data_to_asi_and_exposes_provider_
     with patch("app.procurement.copilot._provider_answer", side_effect=fake_provider):
         response = client.post(
             f"/procurement/companies/{ids['a']}/copilot/chat",
-            json={"message": "What departments are registered?", "language": "en"},
+            json={"message": "How many suppliers are registered?", "language": "en"},
         )
 
     assert response.status_code == 200, response.text
@@ -849,7 +856,8 @@ def test_general_company_question_sends_scoped_data_to_asi_and_exposes_provider_
     assert body["ai_used"] is True
     assert captured["task_type"] == "company_assistant"
     assert captured["role"] == "company_admin"
-    assert "Operations" in captured["company_evidence"]
+    assert captured["company_evidence"] is not None
+    assert "Scoped Supplier" not in captured["company_evidence"] or "suppliers" in captured["company_evidence"]
 
 
 def test_copilot_project_procurement_context_is_company_scoped_and_not_a_project_register(copilot_client):

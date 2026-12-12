@@ -231,6 +231,7 @@ def login(
             form.password,
             user.hashed_password,
         )
+        or not user.is_active
     ):
         record_login_failure([email_key, ip_key])
 
@@ -286,6 +287,7 @@ def issue_service_token(
         user is None
         or user.role != "service"
         or not verify_password(form.password, user.hashed_password)
+        or not user.is_active
     ):
         record_login_failure([email_key, ip_key])
         raise HTTPException(

@@ -1,11 +1,13 @@
 """Owner-controlled delegated platform administrators with explicit read-only scopes."""
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
-from app.models import User
+from app.models import APIKey, User
 from app.security import get_current_user
 from app.platform_admin_models import PlatformAdminGrant
 
@@ -134,6 +136,34 @@ def delegated_users(user: User = Depends(require_scope("users_read")), db: Sessi
     return [{"id": row.id, "full_name": row.full_name, "email": row.email,
              "email_verified": row.email_verified, "created_at": row.created_at.isoformat() if row.created_at else None}
             for row in rows]
+
+class UserActiveRequest(BaseModel):
+    is_active: bool
+
+@router.patch("/users/{user_id}/active")
+def set_user_active(user_id: int, data: UserActiveRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Platform-owner kill switch for a user account, across all companies."""
+    require_owner(user)
+    if user_id == user.id:
+        raise HTTPException(status_code=400, detail="The platform owner cannot disable their own account.")
+    account = db.get(User, user_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if data.is_active:
+        account.is_active = True
+    else:
+        account.is_active = False
+        # Invalidate every existing session and API key immediately.
+        # Re-enabling later does not resurrect revoked keys.
+        account.auth_version += 1
+        now = datetime.now(timezone.utc)
+        for key in db.scalars(select(APIKey).where(
+            APIKey.user_id == account.id, APIKey.revoked_at.is_(None)
+        )).all():
+            key.revoked_at = now
+    db.commit()
+    db.refresh(account)
+    return {"id": account.id, "email": account.email, "is_active": account.is_active}
 
 @router.get("/services")
 def delegated_services(user: User = Depends(require_scope("services_read"))):

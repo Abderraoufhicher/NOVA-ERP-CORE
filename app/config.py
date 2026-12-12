@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     allow_direct_company_creation: bool = False
     allow_open_registration: bool = False
 
+    # Mandatory TOTP MFA for privileged accounts (platform owner, delegated
+    # platform admins, company admins, HR and accounts managers). On by
+    # default; disabling is a deliberate, visible weakening of account
+    # security and should only be done temporarily (e.g. tests, or a
+    # break-glass recovery while re-enrolling a locked-out admin).
+    require_mfa_for_privileged_roles: bool = True
+
     # Brevo
     brevo_api_key: str | None = None
 

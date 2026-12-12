@@ -8,6 +8,10 @@ os.environ["DATABASE_URL"] = "sqlite:///./nova-test-app.db"
 # Test fixtures create users/companies directly; production defaults stay fail-closed.
 os.environ.setdefault("ALLOW_DIRECT_COMPANY_CREATION", "true")
 os.environ.setdefault("ALLOW_OPEN_REGISTRATION", "true")
+# Existing fixtures log privileged users in without TOTP; production default
+# (mandatory MFA for privileged roles) stays on. MFA policy tests opt back in
+# explicitly via monkeypatch.
+os.environ.setdefault("REQUIRE_MFA_FOR_PRIVILEGED_ROLES", "false")
 
 # PostgreSQL integration tests require an explicit opt-in.
 # Without it, a previously exported database URL is ignored.

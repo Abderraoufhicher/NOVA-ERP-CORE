@@ -385,6 +385,25 @@ def update_agent_instructions(company_id: str, agent_key: str, payload: AgentIns
 TASKS = {"rfq_team_start", "quotes", "negotiation", "po", "followup", "inventory", "forecast"}
 
 
+def _bridge_config(not_connected_detail: str) -> tuple[str, str]:
+    """Return (bridge_url, bridge_token), failing closed on unsafe config.
+
+    The bridge token is a bearer credential for the external agent gateway;
+    it must never travel over cleartext, so a non-HTTPS bridge URL is a
+    configuration error, not something to silently send the token to.
+    """
+    bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")
+    bridge_token = os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "").strip()
+    if not bridge_url or len(bridge_token) < 32:
+        raise HTTPException(status_code=503, detail=not_connected_detail)
+    if not bridge_url.lower().startswith("https://"):
+        raise HTTPException(
+            status_code=503,
+            detail="NOVA_AGENT_BRIDGE_URL must use https://; refusing to send the bridge token over cleartext.",
+        )
+    return bridge_url, bridge_token
+
+
 class AgentTaskRequest(BaseModel):
     payload: dict = Field(min_length=1)
 
@@ -405,10 +424,9 @@ def execute_agent_command(
     _membership(db, company_id, user, write=True)
     if payload.agent_key not in AGENTS:
         raise HTTPException(status_code=404, detail="Unknown NOVA procurement agent")
-    bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "").strip()
-    if not bridge_url or len(bridge_token) < 32:
-        raise HTTPException(status_code=503, detail="The private procurement agent bridge is not connected")
+    bridge_url, bridge_token = _bridge_config(
+        "The private procurement agent bridge is not connected"
+    )
     profile = db.scalar(select(AgentInstructionProfile).where(
         AgentInstructionProfile.company_id == company_id,
         AgentInstructionProfile.agent_key == payload.agent_key,
@@ -474,10 +492,9 @@ def submit_agent_task(company_id: str, task: str, request: AgentTaskRequest, db:
     _membership(db, company_id, user, write=True)
     if task not in TASKS:
         raise HTTPException(status_code=404, detail="Unknown or disallowed procurement agent task")
-    bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "").strip()
-    if not bridge_url or len(bridge_token) < 32:
-        raise HTTPException(status_code=503, detail="The private uAgents bridge is not connected to NOVA Platform")
+    bridge_url, bridge_token = _bridge_config(
+        "The private uAgents bridge is not connected to NOVA Platform"
+    )
     payload = dict(request.payload)
     if not str(payload.get("request_id", "")).strip():
         raise HTTPException(status_code=422, detail="request_id is required")

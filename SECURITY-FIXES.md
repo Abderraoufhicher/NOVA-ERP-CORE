@@ -33,3 +33,22 @@ Fixes for the highest-severity findings from the tenant-isolation audit.
 
 ## Tests
 New regression suites: `tests/test_fix_api_keys.py`, `test_fix_custom_module_acl.py`, `test_fix_email_senders.py`, `test_fix_cheque_settlement.py`, `test_fix_inventory_and_registration.py`.
+
+## Batch 2 (2026-12-12)
+
+### Mandatory MFA for privileged roles (`app/auth_2fa.py`, `app/config.py`)
+- `REQUIRE_MFA_FOR_PRIVILEGED_ROLES` default true. Platform owner, delegated platform admins, and active members with role company_admin / company_admin_limited / hr_manager / accounts_manager must enroll in TOTP at next login (enrollment challenge instead of access token) and cannot disable MFA.
+- Existing non-MFA JWTs and API keys of privileged users stop working on deploy (session invalidation). Break-glass: temporarily set the env var false, or reset the user's `user_security` row. There is no admin MFA-reset endpoint yet.
+
+### Shared agent bridge secret removed inbound (`app/procurement/agent_service.py`, `agent_control.py`)
+- `X-NOVA-Agent-Bridge-Token` is no longer accepted on `/agent-service/*`; only the service account's API key/JWT. Provision via `scripts.seed_agent_service` + `POST /auth/service-token` before deploying, and rotate `NOVA_AGENT_BRIDGE_TOKEN` if it was ever the inbound secret.
+- Outbound bridge calls require an `https://` `NOVA_AGENT_BRIDGE_URL`.
+
+### Global user disable (`app/models.py`, `app/security.py`, `app/auth_router.py`, `app/platform_admin.py`, migration `usr20261212a`)
+- `users.is_active` (migration adds column, existing rows active). Inactive users are rejected on login, JWT, and API-key paths.
+- Owner-only `PATCH /platform-admin/users/{id}/active`: disabling revokes all API keys and bumps `auth_version`; re-enabling does not revive old keys/tokens. Owner cannot disable themselves.
+- Run the migration against a disposable Postgres before production; the SQLite test suite does not exercise it.
+
+### Copilot restrictions (`app/procurement/copilot.py`)
+- Knowledge catalog + refresh are `company_admin` only.
+- Company evidence/catalog go to the external AI provider only for companies listed in `COPILOT_EXTERNAL_AI_COMPANY_IDS` (default: none), and evidence is attached only for data questions with authorized live results. Tenant-derived text is wrapped as untrusted data in provider prompts.

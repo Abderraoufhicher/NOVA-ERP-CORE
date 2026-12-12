@@ -25,6 +25,19 @@ can be created with `POST /tokens` and JSON body
 `POST /auth/login` remains the existing form-encoded OAuth2 login flow and
 continues issuing the normal short-lived access token.
 
+Inbound calls to `/agent-service/*` must authenticate as this service
+principal with that API key (`X-API-Key`) or a short-lived JWT. The shared
+bridge secret header (`X-NOVA-Agent-Bridge-Token`) is **no longer accepted**
+inbound: a single static secret spanning every tenant cannot be scoped,
+expired, or revoked per caller.
+
+`NOVA_AGENT_BRIDGE_TOKEN` still exists, but only as the *outbound* credential
+this platform presents to the external agent gateway
+(`NOVA_AGENT_BRIDGE_URL`, which must be `https://` — cleartext URLs are
+refused). If the same value was ever also used as the inbound shared secret,
+rotate it: it has effectively been a cross-tenant credential and should be
+treated as exposed to every system that held it.
+
 ## Agent events, pagination, CORS and rate limits
 
 - `GET /agents/events` supports `company_id`, `since`, `event_type`, and

@@ -172,7 +172,7 @@ def test_historical_price_lookup_is_company_scoped_and_active_only():
 
 
 
-def test_agent_service_accepts_shared_private_bridge_credential(monkeypatch):
+def test_agent_service_rejects_shared_private_bridge_credential(monkeypatch):
     client, engine, company_a, company_b, inactive_id = build_client(override_service=False)
     try:
         shared_secret = "bridge-service-test-secret-" + ("x" * 32)
@@ -181,8 +181,8 @@ def test_agent_service_accepts_shared_private_bridge_credential(monkeypatch):
             "/agent-service/companies",
             headers={"X-NOVA-Agent-Bridge-Token": shared_secret},
         )
-        assert response.status_code == 200, response.text
-        assert {row["id"] for row in response.json()} == {company_a, company_b}
+        # Shared bridge secret is no longer an inbound credential (batch-2 fix).
+        assert response.status_code == 401, response.text
         denied = client.get("/agent-service/companies")
         assert denied.status_code == 401
     finally:

@@ -25,6 +25,11 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    # Platform-wide kill switch: inactive users cannot log in or use
+    # existing JWTs/API keys, regardless of company memberships.
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
     full_name: Mapped[str] = mapped_column(String(120))
     hashed_password: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(20), default="client")

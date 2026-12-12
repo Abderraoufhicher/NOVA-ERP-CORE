@@ -394,7 +394,7 @@ def get_current_user(
         if expiry <= now:
             raise credentials_error
         user = db.get(User, record.user_id)
-        if user is None:
+        if user is None or not user.is_active:
             raise credentials_error
         record.last_used_at = now
         db.commit()
@@ -428,7 +428,7 @@ def get_current_user(
     else:
         raise credentials_error
 
-    if user is None:
+    if user is None or not user.is_active:
         raise credentials_error
 
     request.state.auth_method = "api_key" if api_key else "jwt"

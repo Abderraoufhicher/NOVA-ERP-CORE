@@ -577,7 +577,7 @@ def list_entries(company_id: str, status: str | None = None, user: User = Depend
 
 
 @router.post("/entries", status_code=201)
-def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db), *, allow_bank_transfer: bool = False):
     _member(db, company_id, user, write=True)
     _, base_currency = _company(db, company_id)
     currency = payload.currency.strip().upper()
@@ -591,6 +591,8 @@ def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depe
         "year_end_close", "bank_fx_revaluation",
     ):
         raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
+    if reference_type == "bank_transfer" and not allow_bank_transfer:
+        raise HTTPException(422, "Bank transfer journals must be created through the controlled bank-transfer workflow")
     if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):
         raise HTTPException(422, "This idempotency namespace is reserved for a controlled inventory or bank FX workflow; the inventory_cost idempotency namespace is restricted to the inventory costing workflow")
     rate = Decimal(payload.exchange_rate).quantize(Q8, rounding=ROUND_HALF_UP)

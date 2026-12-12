@@ -52,6 +52,7 @@ def upgrade():
         WHERE supplier.id IS NULL
            OR category.id IS NULL
            OR supplier.company_id <> category.company_id
+           OR (link.company_id IS NOT NULL AND link.company_id <> supplier.company_id)
     """)).scalar_one() or 0)
     if mismatches:
         raise RuntimeError(
@@ -71,7 +72,7 @@ def upgrade():
         SET company_id = supplier.company_id
         FROM procurement_suppliers AS supplier
         WHERE supplier.id = link.supplier_id
-          AND link.company_id IS DISTINCT FROM supplier.company_id
+          AND link.company_id IS NULL
     """))
 
     if not _has_unique(bind, "supplier_categories", ("company_id", "id")):

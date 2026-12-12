@@ -59,6 +59,12 @@ def test_service_token_endpoint_issues_revocable_api_key(monkeypatch):
         assert record.key_hash == sha256(raw_key.encode()).hexdigest()
         assert record.expires_at is not None
 
+    revoke = client.post("/auth/service-token/revoke", headers={"X-API-Key": raw_key})
+    assert revoke.status_code == 200
+    assert revoke.json() == {"revoked": True}
+    rejected = client.get("/auth/me", headers={"X-API-Key": raw_key})
+    assert rejected.status_code == 401
+
     application.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
     engine.dispose()

@@ -268,6 +268,7 @@ class ChequeRequest(Base):
     """Company-scoped cheque request routed from procurement approval to accounts execution."""
     __tablename__ = "accounts_cheque_requests"
     __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_cheque_request_company_id"),
         UniqueConstraint("company_id", "request_number", name="uq_cheque_request_company_number"),
         ForeignKeyConstraint(
             ["company_id", "invoice_id"],
@@ -309,8 +310,18 @@ class ChequeRequest(Base):
 class ChequeRequestAttachment(Base):
     """A single company-scoped PDF/image attachment for a cheque request."""
     __tablename__ = "accounts_cheque_request_attachments"
+    __table_args__ = (
+        UniqueConstraint("company_id", "cheque_request_id", name="uq_cheque_attachment_company_request"),
+        ForeignKeyConstraint(
+            ["company_id", "cheque_request_id"],
+            ["accounts_cheque_requests.company_id", "accounts_cheque_requests.id"],
+            name="fk_cheque_attachment_company_request",
+            ondelete="CASCADE",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    cheque_request_id: Mapped[str] = mapped_column(ForeignKey("accounts_cheque_requests.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    cheque_request_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True, index=True)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)
     file_size: Mapped[int] = mapped_column(nullable=False)

@@ -309,6 +309,35 @@ def issue_service_token(
     )
 
 
+@router.post("/service-token/revoke")
+def revoke_service_token(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Revoke the service API key presented with this request."""
+    if user.role != "service":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Service account required")
+
+    raw_key = (request.headers.get("X-API-Key") or "").strip()
+    if not raw_key:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Present the API key to revoke it")
+
+    key_hash = sha256(raw_key.encode("utf-8")).hexdigest()
+    record = db.scalar(
+        select(APIKey).where(
+            APIKey.user_id == user.id,
+            APIKey.key_hash == key_hash,
+        ).with_for_update()
+    )
+    if record is None or record.revoked_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="API key is invalid or already revoked")
+
+    record.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"revoked": True}
+
+
 @router.post("/logout")
 def logout(
     request: Request,

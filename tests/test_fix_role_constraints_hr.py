@@ -120,15 +120,27 @@ def test_migration_role_list_covers_known_roles():
     spec = importlib.util.spec_from_file_location("role_migration", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert set(KNOWN_ROLES) <= set(module.ALLOWED_ROLES)
     assert module.down_revision == "dev20261212a"
-    # Model constraint carries the same allowlist.
+    # role20261213a is applied and frozen; enterprise roles extend the
+    # CHECK in ent20261213a, whose PREVIOUS_ROLES must be exactly the
+    # original allowlist and whose ALLOWED_ROLES must cover every
+    # assignable role.
+    ent_path = (pathlib.Path(__file__).parents[1] / "migrations" / "versions"
+                / "ent20261213a_enterprise_foundation.py")
+    ent_spec = importlib.util.spec_from_file_location("ent_migration", ent_path)
+    ent = importlib.util.module_from_spec(ent_spec)
+    ent_spec.loader.exec_module(ent)
+    assert ent.down_revision == "fnpriv20261213a"
+    assert tuple(ent.PREVIOUS_ROLES) == tuple(module.ALLOWED_ROLES)
+    assert set(KNOWN_ROLES) <= set(ent.ALLOWED_ROLES)
+    assert set(module.ALLOWED_ROLES) <= set(ent.ALLOWED_ROLES)
+    # Model constraint carries the current (extended) allowlist.
     checks = [
         str(c.sqltext) for c in CompanyMembership.__table__.constraints
         if getattr(c, "name", None) == "ck_company_membership_role"
     ]
     assert len(checks) == 1
-    for role in module.ALLOWED_ROLES:
+    for role in ent.ALLOWED_ROLES:
         assert f"'{role}'" in checks[0]
 
 

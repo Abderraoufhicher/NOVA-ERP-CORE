@@ -79,16 +79,40 @@ def _load_migration():
 
 
 def test_migration_table_list_matches_models():
-    """Future company-scoped tables must be added to the RLS migration."""
+    """Every company-scoped table must be covered by an RLS migration.
+
+    rls20261212a is applied and frozen; tables added later must be
+    covered by their own migration installing the same fail-closed
+    tenant_isolation policy (ent20261213a for audit_events /
+    notifications), never by editing the applied migration.
+    """
     import app.main  # noqa: F401  (loads every model)
     from app.db import Base
 
     migration = _load_migration()
     assert migration.down_revision == "ob20261212a"
+    ent_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions"
+        / "ent20261213a_enterprise_foundation.py"
+    )
+    spec = importlib.util.spec_from_file_location("ent_migration", ent_path)
+    ent = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ent)
+    assert ent.down_revision == "fnpriv20261213a"
+    # The enterprise migration really installs RLS on its tables.
+    ent_source = ent_path.read_text()
+    assert "ENABLE ROW LEVEL SECURITY" in ent_source
+    assert "FORCE ROW LEVEL SECURITY" in ent_source
+    assert "tenant_isolation" in ent_source
     model_tables = {
         name for name, table in Base.metadata.tables.items()
         if "company_id" in table.c
     }
-    assert set(migration.COMPANY_TABLES) == model_tables
+    covered = set(migration.COMPANY_TABLES) | set(ent.NEW_TABLES)
+    assert covered == model_tables
+    # No table is double-covered or listed twice.
+    assert not set(migration.COMPANY_TABLES) & set(ent.NEW_TABLES)
     assert len(migration.COMPANY_TABLES) == len(set(migration.COMPANY_TABLES))
+    assert len(ent.NEW_TABLES) == len(set(ent.NEW_TABLES))
     assert migration.COMPANY_ID_TABLES == {"companies": "id"}

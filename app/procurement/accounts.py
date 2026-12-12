@@ -1244,6 +1244,8 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         total_sum += line_total
         prepared.append(AccountsInvoiceLine(
             company_id=company_id, invoice_id=invoice.id,
+            purchase_order_id=invoice.purchase_order_id,
+            manual_purchase_order_id=invoice.manual_purchase_order_id,
             purchase_order_item_id=line.purchase_order_item_id,
             manual_purchase_order_item_id=line.manual_purchase_order_item_id,
             description=po_line.item_description, quantity=line.quantity, unit=line.unit.strip(),

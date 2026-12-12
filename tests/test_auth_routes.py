@@ -442,6 +442,11 @@ def test_password_reset_changes_password(client, monkeypatch):
 
     assert old_login.status_code == 401
     assert new_login.status_code == 200
+    new_session = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {new_login.json()['access_token']}"},
+    )
+    assert new_session.status_code == 200
 
 
 def test_invalid_verification_token_is_rejected(client):

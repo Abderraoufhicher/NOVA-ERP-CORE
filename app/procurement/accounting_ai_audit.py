@@ -338,8 +338,8 @@ def _request_agent_assessments(
             AccountingAuditAgentReport.company_id == company_id,
             AccountingAuditAgentReport.created_at >= cutoff,
         )).all()
-        # Only fully completed specialist reports suppress a retry. Partial,
-        # unavailable and malformed reports must never hide findings for six hours.
+        # Only individually valid review-ready finding rows suppress a retry.
+        # A partial report may still contain valid rows; malformed rows never suppress.
         recently_assessed = {
             str(item.get("finding_id"))
             for report in recent
@@ -427,11 +427,17 @@ def _request_agent_assessments(
         "tax_auditor",
     }
     saved_agent_keys: set[str] = set()
+    malformed_groups = False
     for item in items:
         if not isinstance(item, dict):
+            malformed_groups = True
             continue
         agent_key = str(item.get("agent_key") or "")
-        if agent_key not in allowed_agents or agent_key in saved_agent_keys:
+        if agent_key not in allowed_agents:
+            malformed_groups = True
+            continue
+        if agent_key in saved_agent_keys:
+            malformed_groups = True
             continue
         saved_agent_keys.add(agent_key)
         try:
@@ -558,7 +564,11 @@ def _request_agent_assessments(
     # Never report an overall success when the manager summary is absent or
     # any returned specialist group is incomplete.
     overall_status = bridge_status
-    if not management_summary or any(row.status != "completed" for row in saved if row.agent_key != "accounting_audit_manager"):
+    if (
+        malformed_groups
+        or not management_summary
+        or any(row.status != "completed" for row in saved if row.agent_key != "accounting_audit_manager")
+    ):
         overall_status = "partial"
     return {
         "request_id": request_id,

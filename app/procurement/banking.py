@@ -375,7 +375,9 @@ def reconciliation_candidates(company_id: str, statement_id: str, user: User = D
             continue
         debit = Decimal(str(line.debit or 0))
         credit = Decimal(str(line.credit or 0))
-        if (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+        # Keep the candidate list consistent with manual/automatic matching:
+        # a bank journal line must have exactly one positive, non-negative side.
+        if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
             continue
         amount = debit if debit > 0 else credit
         direction = "inflow" if debit > 0 else "outflow"

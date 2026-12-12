@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -432,11 +433,18 @@ def add_registered_employee(
             detail="You are already managing this company",
         )
 
+    # Lock an existing membership row so concurrent re-invites of a
+    # declined/revoked/deactivated member serialize: the loser
+    # re-reads the winner's committed row, sees invite_status
+    # 'pending', and gets the 409 below instead of a second 201
+    # with a duplicate audit row and a silently rotated token.
     existing = db.scalar(
-        select(CompanyMembership).where(
+        select(CompanyMembership)
+        .where(
             CompanyMembership.company_id == company_id,
             CompanyMembership.user_id == employee.id,
         )
+        .with_for_update()
     )
 
     if existing is not None and existing.is_active:
@@ -486,22 +494,49 @@ def add_registered_employee(
     # Pending until the invitee accepts: no company access meanwhile
     # (every membership guard requires is_active).
     token = _issue_invite_token(membership)
-    db.flush()
-    record_permission_change(
-        db=db,
-        company_id=company_id,
-        target=membership,
-        actor=user,
-        action="member_invited",
-        before_state=before_state,
-        after_state={
-            "role": payload.role,
-            "can_approve_awards": payload.can_approve_awards,
-            "is_active": False,
-            "invite_status": "pending",
-        },
-    )
-    db.commit()
+    try:
+        db.flush()
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=membership,
+            actor=user,
+            action="member_invited",
+            before_state=before_state,
+            after_state={
+                "role": payload.role,
+                "can_approve_awards": payload.can_approve_awards,
+                "is_active": False,
+                "invite_status": "pending",
+            },
+        )
+        db.commit()
+    except IntegrityError:
+        # Concurrent invite creation for the same user: there was no
+        # row to lock, both admins passed the existing-check, and
+        # the (company_id, user_id) unique constraint rejected the
+        # loser's insert. Roll back (audit row included, same
+        # transaction) and answer the deterministic 409 the
+        # sequential path gives, not a 500.
+        db.rollback()
+        winner = db.scalar(
+            select(CompanyMembership).where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.user_id == employee.id,
+            )
+        )
+        if winner is None:
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An invitation is already pending for this user; "
+                "resend or revoke it instead."
+                if winner.invite_status == "pending"
+                else "This user already has a membership record "
+                "for this company."
+            ),
+        )
     db.refresh(membership)
 
     invitation_sent = _send_invite_email(

@@ -161,3 +161,106 @@ def test_concurrent_accept_vs_decline_consistent_outcome(pg_sessions):
     assert membership.invite_status in ("accepted", "declined")
     assert membership.invite_token_hash is None
     db.close()
+
+
+def _seed_admins_and_target(sessions, *, declined=False):
+    db = sessions()
+    company = Company(name="Invite Creation Co")
+    admins = [
+        User(email=f"admin{i}-{uuid4().hex}@test.local",
+             full_name=f"Admin {i}",
+             hashed_password=hash_password("AdminPass123!"),
+             email_verified=True, role="client")
+        for i in (1, 2)
+    ]
+    target = User(email=f"target-{uuid4().hex}@test.local",
+                  full_name="Target",
+                  hashed_password=hash_password("TargetPass123!"),
+                  email_verified=True, role="client")
+    db.add_all([company, target, *admins])
+    db.flush()
+    for admin in admins:
+        db.add(CompanyMembership(
+            company_id=company.id, user_id=admin.id,
+            role="company_admin", is_active=True,
+            invite_status="accepted"))
+    if declined:
+        db.add(CompanyMembership(
+            company_id=company.id, user_id=target.id, role="viewer",
+            is_active=False, invite_status="declined"))
+    db.commit()
+    ids = (company.id, [a.id for a in admins], target.id, target.email)
+    db.close()
+    return ids
+
+
+def _run_concurrent_invite_creation(sessions, company_id, admin_ids,
+                                    target_email):
+    from app.procurement.member_schemas import MembershipInvite
+    from app.procurement.members import add_registered_employee
+
+    barrier = threading.Barrier(len(admin_ids))
+    outcomes = [None] * len(admin_ids)
+
+    def run(index, admin_id):
+        db = sessions()
+        try:
+            admin = db.get(User, admin_id)
+            barrier.wait(timeout=30)
+            add_registered_employee(
+                company_id,
+                MembershipInvite(email=target_email,
+                                 role="procurement_user"),
+                db, admin)
+            outcomes[index] = 201
+        except HTTPException as exc:
+            db.rollback()
+            outcomes[index] = exc.status_code
+        finally:
+            db.close()
+
+    threads = [threading.Thread(target=run, args=(i, a))
+               for i, a in enumerate(admin_ids)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+    return outcomes
+
+
+def _assert_single_pending_invite(sessions, company_id, target_id):
+    from app.procurement.award_models import MembershipPermissionAudit
+
+    db = sessions()
+    rows = db.scalars(select(CompanyMembership).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id == target_id)).all()
+    assert len(rows) == 1
+    assert rows[0].invite_status == "pending"
+    assert rows[0].is_active is False
+    assert rows[0].invite_token_hash
+    assert db.scalar(
+        select(func.count()).select_from(MembershipPermissionAudit).where(
+            MembershipPermissionAudit.company_id == company_id,
+            MembershipPermissionAudit.target_user_id == target_id,
+            MembershipPermissionAudit.action == "member_invited")) == 1
+    db.close()
+
+
+def test_concurrent_invite_creation_one_201_one_409(pg_sessions):
+    company_id, admin_ids, target_id, target_email = \
+        _seed_admins_and_target(pg_sessions)
+    outcomes = _run_concurrent_invite_creation(
+        pg_sessions, company_id, admin_ids, target_email)
+    # Never a 500 from the (company_id, user_id) unique constraint.
+    assert sorted(outcomes) == [201, 409]
+    _assert_single_pending_invite(pg_sessions, company_id, target_id)
+
+
+def test_concurrent_reinvite_declined_one_201_one_409(pg_sessions):
+    company_id, admin_ids, target_id, target_email = \
+        _seed_admins_and_target(pg_sessions, declined=True)
+    outcomes = _run_concurrent_invite_creation(
+        pg_sessions, company_id, admin_ids, target_email)
+    assert sorted(outcomes) == [201, 409]
+    _assert_single_pending_invite(pg_sessions, company_id, target_id)

@@ -47,6 +47,12 @@ class ProcurementAwardDecision(Base):
             ["procurement_suppliers.company_id", "procurement_suppliers.id"],
             name="fk_award_decision_company_supplier",
         ),
+        ForeignKeyConstraint(
+            ["rfq_id", "quotation_id"],
+            ["procurement_quotations.rfq_id", "procurement_quotations.id"],
+            name="fk_award_decision_rfq_quotation",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(

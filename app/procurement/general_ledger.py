@@ -1431,9 +1431,11 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                     cash_value = (amount * Decimal(str(payment.exchange_rate))).quantize(Q4, rounding=ROUND_HALF_UP)
                     expected_cash_account_id = payment.cash_account_id
                 else:
-                    installment = db.scalar(select(AccountsInstallment).where(
+                    installment = db.scalar(select(AccountsInstallment).join(
+                        AccountsInvoice, AccountsInvoice.id == AccountsInstallment.invoice_id
+                    ).where(
                         AccountsInstallment.id == row.reference_id,
-                        AccountsInstallment.company_id == company_id,
+                        AccountsInvoice.company_id == company_id,
                     ).with_for_update())
                     invoice = db.scalar(select(AccountsInvoice).where(
                         AccountsInvoice.company_id == company_id,

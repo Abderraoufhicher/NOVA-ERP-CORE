@@ -464,6 +464,7 @@ def create_stock_adjustment(
                 serial.last_movement_id = movement.id
                 db.add(InventoryMovementTracking(
                     company_id=company_id,
+                    item_id=item.id,
                     movement_id=movement.id,
                     serial_id=serial.id,
                     quantity=Decimal("1"),

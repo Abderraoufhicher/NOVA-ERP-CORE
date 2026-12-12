@@ -460,6 +460,8 @@ def create_purchase_order(
         )
         .where(
             ProcurementQuotationItem.quotation_id == quotation.id,
+            ProcurementQuotationItem.rfq_id == rfq_id,
+            ProcurementQuotation.rfq_id == rfq_id,
             ProcurementRFQItem.rfq_id == rfq_id,
         )
         .order_by(ProcurementQuotationItem.id)

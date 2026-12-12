@@ -1787,3 +1787,27 @@ def test_read_only_member_cannot_submit_external_agent_task(
             )
     assert denied.value.status_code == 403
 
+def test_rfq_item_source_is_bound_to_the_same_purchase_request():
+    from app.procurement.models import ProcurementRFQItem
+
+    table = ProcurementRFQItem.__table__
+    fk_targets = {
+        constraint.name: (
+            tuple(element.parent.name for element in constraint.elements),
+            tuple(element.column.name for element in constraint.elements),
+        )
+        for constraint in table.foreign_key_constraints
+    }
+    assert fk_targets["fk_rfq_item_source_request_matches_rfq"] == (
+        ("rfq_id", "source_purchase_request_id"),
+        ("id", "purchase_request_id"),
+    )
+    assert fk_targets["fk_rfq_item_source_item_matches_request"] == (
+        ("source_purchase_request_item_id", "source_purchase_request_id"),
+        ("id", "purchase_request_id"),
+    )
+    assert any(
+        constraint.name == "ck_rfq_item_source_request_required"
+        for constraint in table.constraints
+    )
+

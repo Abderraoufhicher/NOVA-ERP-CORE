@@ -517,7 +517,10 @@ class ProcurementQuotationItem(Base):
 
 class SupplierCategory(Base):
     __tablename__ = "supplier_categories"
-    __table_args__ = (UniqueConstraint("company_id", "name", name="uq_supplier_category_company_name"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "name", name="uq_supplier_category_company_name"),
+        UniqueConstraint("company_id", "id", name="uq_supplier_category_company_id"),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -528,10 +531,25 @@ class SupplierCategory(Base):
 
 class SupplierCategoryLink(Base):
     __tablename__ = "supplier_category_links"
-    __table_args__ = (UniqueConstraint("supplier_id", "category_id", name="uq_supplier_category_link"),)
+    __table_args__ = (
+        UniqueConstraint("supplier_id", "category_id", name="uq_supplier_category_link"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_supplier_category_link_company_supplier",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "category_id"],
+            ["supplier_categories.company_id", "supplier_categories.id"],
+            name="fk_supplier_category_link_company_category",
+            ondelete="RESTRICT",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
-    supplier_id: Mapped[str] = mapped_column(ForeignKey("procurement_suppliers.id"), nullable=False, index=True)
-    category_id: Mapped[str] = mapped_column(ForeignKey("supplier_categories.id"), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    category_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
 
 
 class RFQAgentRun(Base):

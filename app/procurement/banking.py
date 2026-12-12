@@ -816,10 +816,20 @@ def _parse_statement_csv(raw: bytes) -> list[StatementLineInput]:
         source = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise HTTPException(422, "CSV must use UTF-8 encoding") from exc
-    reader = csv.DictReader(io.StringIO(source))
+    reader = csv.DictReader(
+        io.StringIO(source), restkey="__nova_extra_columns__", restval=None, strict=True,
+    )
     if not reader.fieldnames:
         raise HTTPException(422, "CSV file must contain a header row")
-    headers = {str(name or "").strip().lower().replace(" ", "_"): name for name in reader.fieldnames}
+    normalized_headers = [
+        str(name or "").strip().lower().replace(" ", "_")
+        for name in reader.fieldnames
+    ]
+    if any(not name or name == "__nova_extra_columns__" for name in normalized_headers):
+        raise HTTPException(422, "CSV contains an empty or reserved column header")
+    if len(set(normalized_headers)) != len(normalized_headers):
+        raise HTTPException(422, "CSV contains duplicate column headers")
+    headers = dict(zip(normalized_headers, reader.fieldnames))
     date_key = next((headers[x] for x in ("transaction_date", "date", "booking_date") if x in headers), None)
     description_key = next((headers[x] for x in ("description", "narrative", "details", "memo") if x in headers), None)
     direction_key = next((headers[x] for x in ("direction", "type", "debit_credit") if x in headers), None)
@@ -832,9 +842,15 @@ def _parse_statement_csv(raw: bytes) -> list[StatementLineInput]:
             "CSV requires date, description, and either direction plus amount columns or separate debit and credit columns",
         )
     result = []
-    for row_number, row in enumerate(reader, start=2):
-        if not any(str(value or "").strip() for value in row.values()):
-            continue
+    try:
+        rows = enumerate(reader, start=2)
+        for row_number, row in rows:
+            if "__nova_extra_columns__" in row:
+                raise HTTPException(422, f"CSV row {row_number} has more values than its header")
+            if any(value is None for value in row.values()):
+                raise HTTPException(422, f"CSV row {row_number} has fewer values than its header")
+            if not any(str(value or "").strip() for value in row.values()):
+                continue
         if len(result) >= 2000:
             raise HTTPException(413, "CSV exceeds the 2,000 transaction limit")
         raw_date = str(row.get(date_key) or "").strip()
@@ -875,10 +891,12 @@ def _parse_statement_csv(raw: bytes) -> list[StatementLineInput]:
         if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -4:
             raise HTTPException(422, f"Amount on CSV row {row_number} must be positive with at most four decimal places")
         reference = str(row.get(reference_key) or "").strip() if reference_key else ""
-        result.append(StatementLineInput(
-            transaction_date=transaction_date, description=description,
-            external_reference=reference or None, direction=direction, amount=amount,
-        ))
+            result.append(StatementLineInput(
+                transaction_date=transaction_date, description=description,
+                external_reference=reference or None, direction=direction, amount=amount,
+            ))
+    except csv.Error as exc:
+        raise HTTPException(422, "CSV contains malformed quoting or row structure") from exc
     if not result:
         raise HTTPException(422, "CSV contains no bank transactions")
     return result
@@ -950,7 +968,10 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
 
 
 def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
-    source = raw.decode("utf-8-sig", errors="replace")
+    try:
+        source = raw.decode("utf-8-sig", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(422, "MT940 file must use UTF-8 encoding") from exc
     rows = source.splitlines()
     result = []
     pending = None

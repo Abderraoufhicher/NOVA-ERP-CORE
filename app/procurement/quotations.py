@@ -248,6 +248,7 @@ def create_quotation(
         .where(
             ProcurementRFQSupplier.id == rfq_supplier_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
         )
         .with_for_update()
     )

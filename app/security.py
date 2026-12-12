@@ -312,6 +312,7 @@ def create_access_token(
     expires_minutes: int | None = None,
     token_type: str = "access",
     mfa_verified: bool = False,
+    auth_version: int = 0,
 ) -> str:
     now = datetime.now(timezone.utc)
     lifetime = expires_minutes or settings.access_token_expire_minutes
@@ -322,6 +323,7 @@ def create_access_token(
         "exp": expire,
         "type": token_type,
         "mfa": mfa_verified,
+        "ver": auth_version,
         "jti": uuid4().hex,
     }
     return jwt.encode(payload, settings.secret_key, algorithm=JWT_ALGORITHM)
@@ -393,6 +395,8 @@ def get_current_user(
             ) is not None:
                 raise credentials_error
             user = db.get(User, int(user_id))
+            if user is not None and payload.get("ver", 0) != user.auth_version:
+                raise credentials_error
         except (JWTError, ValueError, TypeError, OverflowError):
             raise credentials_error
     else:

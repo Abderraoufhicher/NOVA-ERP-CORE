@@ -22,10 +22,12 @@ dropping existing objects or data:
    nullable because a NOT NULL column without a default cannot be
    backfilled safely -- such columns need an operator backfill and a
    follow-up SET NOT NULL, see report);
-3. adds any missing named constraints (PK/FK/unique/check) and indexes
-   -- this also installs the composite tenant FKs on tables that
-   startup create_all made before those migrations ran. If existing
-   data violates a missing constraint, the migration fails atomically
+3. adds any missing constraints (PK/FK/unique/check) and indexes,
+   judged per table by name and by definition (renamed objects are
+   detected, name collisions install under a repair name) -- this
+   also installs the composite tenant FKs on tables that startup
+   create_all made before those migrations ran. If existing data
+   violates a missing constraint, the migration fails atomically
    rather than weakening tenant isolation; clean the data and re-run;
 4. installs the tenant_isolation RLS policy (ENABLE + FORCE, same
    predicate as rls20261212a) on every company-scoped table when
@@ -46,6 +48,8 @@ Dropping repaired tables/columns on downgrade could destroy data
 written after the repair; rollback remains restore-from-backup or
 forward-fix, as documented for the chain generally.
 """
+
+import re
 
 from alembic import op
 import sqlalchemy as sa
@@ -1275,12 +1279,67 @@ def _add_missing_columns(bind, table, spec):
         if name in present:
             continue
         ddl = definition
-        if "NOT NULL" in ddl.upper() and "DEFAULT" not in ddl.upper():
+        # Word-boundary match on the part after the column name: a plain
+        # substring check mistakes e.g. `is_default boolean NOT NULL`
+        # for a column WITH a default and the ADD COLUMN then fails on
+        # a populated table.
+        rest = ddl[len(ddl.split()[0]):]
+        if re.search(r"\bNOT\s+NULL\b", rest, re.I) \
+                and not re.search(r"\bDEFAULT\b", rest, re.I):
             if _row_count(bind, table):
                 # Cannot backfill safely; add nullable for operator
                 # backfill + later SET NOT NULL (documented).
-                ddl = ddl.replace("NOT NULL", "").strip()
+                ddl = re.sub(r"\bNOT\s+NULL\b", "", ddl, flags=re.I).strip()
         op.execute(f'ALTER TABLE "{table}" ADD COLUMN {ddl}')
+
+
+def _ensure_sequences_and_defaults(bind, table, spec):
+    """Create the table's sequences if absent and set sequence defaults
+    on columns that currently have no default (never overwriting an
+    existing default). Needed when the table existed but its id column
+    (or the default) was missing: the create-table path is not taken."""
+    for seq_name, seq_ddl in _SEQUENCES.items():
+        if not seq_ddl or seq_name.endswith(":owned"):
+            continue
+        if f"public.{table}_" not in seq_ddl:
+            continue
+        exists = bind.execute(sa.text(
+            "SELECT 1 FROM pg_class WHERE relkind = 'S' "
+            "AND relname = :n AND relnamespace = "
+            "'public'::regnamespace"), {"n": seq_name}).first()
+        if not exists:
+            op.execute(seq_ddl)
+    for seq_name, seq_ddl in _SEQUENCES.items():
+        if not seq_ddl or not seq_name.endswith(":owned") \
+                or f"public.{table}_" not in seq_ddl:
+            continue
+        base = seq_name[:-len(":owned")]
+        owner = bind.execute(sa.text(
+            "SELECT t.relname || '.' || a.attname FROM pg_class s "
+            "JOIN pg_depend d ON d.objid = s.oid AND d.deptype = 'a' "
+            "JOIN pg_class t ON t.oid = d.refobjid "
+            "JOIN pg_attribute a ON a.attrelid = t.oid "
+            "AND a.attnum = d.refobjsubid "
+            "WHERE s.relkind = 'S' AND s.relname = :n"),
+            {"n": base}).scalar()
+        if owner is None:
+            op.execute(seq_ddl)
+    for stmt in spec["defaults"]:
+        match = re.search(r"ALTER COLUMN (\w+) SET DEFAULT", stmt)
+        if not match:
+            continue
+        current = bind.execute(sa.text(
+            "SELECT column_default FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = :t "
+            "AND column_name = :c"),
+            {"t": table, "c": match.group(1)}).scalar()
+        if current is None:
+            op.execute(stmt)
+
+
+def _norm_def(text):
+    text = text.replace("public.", "")
+    return re.sub(r"\s+", " ", text).strip().rstrip(";")
 
 
 def upgrade():
@@ -1291,42 +1350,66 @@ def upgrade():
     # 1+2: tables and columns.
     for table, spec in _TABLES.items():
         if table not in existing:
-            for seq_name, seq_ddl in _SEQUENCES.items():
-                if not seq_ddl or seq_name.endswith(":owned"):
-                    continue
-                if f"public.{table}_" not in seq_ddl:
-                    continue
-                exists = bind.execute(sa.text(
-                    "SELECT 1 FROM pg_class WHERE relkind = 'S' "
-                    "AND relname = :n AND relnamespace = "
-                    "'public'::regnamespace"), {"n": seq_name}).first()
-                if not exists:
-                    op.execute(seq_ddl)
             op.execute(spec["create"])
-            for seq_name, seq_ddl in _SEQUENCES.items():
-                if seq_ddl and seq_name.endswith(":owned") \
-                        and f"public.{table}_" in seq_ddl:
-                    op.execute(seq_ddl)
-            for stmt in spec["defaults"]:
-                op.execute(stmt)
         else:
             _add_missing_columns(bind, table, spec)
-    # 3: constraints and indexes, by name.
-    constraint_names = {
-        row[0] for row in bind.execute(sa.text(
-            "SELECT conname FROM pg_constraint "
-            "WHERE connamespace = 'public'::regnamespace"))
-    }
-    for _table, name, stmt in _CONSTRAINTS:
-        if name not in constraint_names:
-            op.execute(stmt)
-    index_names = {
-        row[0] for row in bind.execute(sa.text(
-            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'"))
-    }
-    for _table, name, stmt in _INDEXES:
-        if name not in index_names:
-            op.execute(stmt)
+        _ensure_sequences_and_defaults(bind, table, spec)
+    # 3: constraints and indexes. Existence is judged per table by
+    # name AND by definition: a name-only check (a) silently skips a
+    # needed constraint whose name exists on a different table,
+    # (b) tries to add a second PRIMARY KEY when the PK was renamed,
+    # and (c) duplicates an index that exists under another name.
+    existing_cons = bind.execute(sa.text(
+        "SELECT rel.relname, con.conname, con.contype, "
+        "pg_get_constraintdef(con.oid) FROM pg_constraint con "
+        "JOIN pg_class rel ON rel.oid = con.conrelid "
+        "WHERE con.connamespace = 'public'::regnamespace")).fetchall()
+    cons_by_name = {(t, n) for t, n, _ty, _d in existing_cons}
+    cons_names_anywhere = {n for _t, n, _ty, _d in existing_cons}
+    cons_by_def = {(t, _norm_def(d)) for t, _n, _ty, d in existing_cons}
+    tables_with_pk = {t for t, _n, ty, _d in existing_cons if ty == "p"}
+    for table, name, stmt in _CONSTRAINTS:
+        definition = _norm_def(stmt.split("ADD CONSTRAINT", 1)[1]
+                                .strip().split(None, 1)[1])
+        if (table, definition) in cons_by_def:
+            continue
+        if definition.startswith("PRIMARY KEY") and table in tables_with_pk:
+            continue
+        if name in cons_names_anywhere:
+            # Name taken -- on this table with a different (possibly
+            # weaker) definition, or on another table (PK/unique
+            # constraint names double as schema-unique index names, so
+            # reusing it would fail): install the required definition
+            # under a repair name rather than failing or silently
+            # keeping/skipping to the weaker state.
+            repair_name = (name + "_rpr")[:63]
+            if repair_name in cons_names_anywhere:
+                continue
+            stmt = stmt.replace(f"ADD CONSTRAINT {name} ",
+                                f"ADD CONSTRAINT {repair_name} ", 1)
+        op.execute(stmt)
+    existing_idx = bind.execute(sa.text(
+        "SELECT tablename, indexname, indexdef FROM pg_indexes "
+        "WHERE schemaname = 'public'")).fetchall()
+
+    def _norm_indexdef(indexdef):
+        # Drop the index name: CREATE [UNIQUE] INDEX <name> ON ...
+        return _norm_def(re.sub(
+            r"^(CREATE (?:UNIQUE )?INDEX) \S+ ", r"\1 ", indexdef))
+
+    idx_by_name = {n for _t, n, _d in existing_idx}
+    idx_by_def = {(t, _norm_indexdef(d)) for t, _n, d in existing_idx}
+    for table, name, stmt in _INDEXES:
+        if (table, _norm_indexdef(stmt)) in idx_by_def:
+            continue
+        if name in idx_by_name:
+            # Name taken (index names are schema-unique) by a
+            # different definition: create under a repair name.
+            repair_name = (name + "_rpr")[:63]
+            if repair_name in idx_by_name:
+                continue
+            stmt = stmt.replace(f"INDEX {name} ", f"INDEX {repair_name} ", 1)
+        op.execute(stmt)
     # 4: RLS policies (runtime stays off until RLS_ENABLED).
     existing = _existing_tables(bind)
     for table in TENANT_TABLES + ["companies"]:

@@ -262,6 +262,12 @@ class InventoryReceiptLine(Base):
             name="fk_inventory_receipt_line_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.id"],
+            name="fk_inventory_receipt_line_company_po_item",
+            ondelete="RESTRICT",
+        ),
     )
 
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)

@@ -241,11 +241,15 @@ def _order_or_404(db: Session, company_id: str, order_id: str, lock: bool = Fals
     return order
 
 
-def _items(db: Session, order_id: str):
+def _items(db: Session, company_id: str, order_id: str):
     return list(
         db.scalars(
             select(PurchaseOrderItem)
-            .where(PurchaseOrderItem.purchase_order_id == order_id)
+            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id)
+            .where(
+                PurchaseOrderItem.purchase_order_id == order_id,
+                PurchaseOrder.company_id == company_id,
+            )
             .order_by(PurchaseOrderItem.id)
         ).all()
     )
@@ -256,7 +260,7 @@ def _response(db: Session, order: PurchaseOrder) -> PurchaseOrderOut:
         column.name: getattr(order, column.name)
         for column in PurchaseOrder.__table__.columns
     }
-    data["items"] = _items(db, order.id)
+    data["items"] = _items(db, order.company_id, order.id)
     return PurchaseOrderOut(**data)
 
 
@@ -305,7 +309,8 @@ def create_purchase_order(
 
     existing = db.scalar(
         select(PurchaseOrder).where(
-            PurchaseOrder.award_decision_id == decision.id
+            PurchaseOrder.award_decision_id == decision.id,
+            PurchaseOrder.company_id == company_id,
         )
     )
 
@@ -319,9 +324,28 @@ def create_purchase_order(
         )
     )
 
-    quotation = db.get(ProcurementQuotation, decision.quotation_id)
-    supplier = db.get(ProcurementSupplier, decision.supplier_id)
-    invitation = db.get(ProcurementRFQSupplier, quotation.rfq_supplier_id) if quotation else None
+    # Resolve the award's source chain in one tenant-scoped query.  Do not
+    # load a quotation, invitation, or supplier by globally unique ID alone.
+    source = db.execute(
+        select(ProcurementQuotation, ProcurementRFQSupplier, ProcurementSupplier)
+        .join(
+            ProcurementRFQSupplier,
+            ProcurementRFQSupplier.id == ProcurementQuotation.rfq_supplier_id,
+        )
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
+        .join(ProcurementRFQ, ProcurementRFQ.id == ProcurementRFQSupplier.rfq_id)
+        .where(
+            ProcurementQuotation.id == decision.quotation_id,
+            ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementSupplier.id == decision.supplier_id,
+            ProcurementSupplier.company_id == company_id,
+            ProcurementRFQ.company_id == company_id,
+        )
+    ).first()
+    quotation, invitation, supplier = source if source is not None else (None, None, None)
 
     if (
         rfq is None
@@ -410,7 +434,14 @@ def create_purchase_order(
 
     quotation_items = db.scalars(
         select(ProcurementQuotationItem)
-        .where(ProcurementQuotationItem.quotation_id == quotation.id)
+        .join(
+            ProcurementRFQItem,
+            ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+        )
+        .where(
+            ProcurementQuotationItem.quotation_id == quotation.id,
+            ProcurementRFQItem.rfq_id == rfq_id,
+        )
         .order_by(ProcurementQuotationItem.id)
     ).all()
 

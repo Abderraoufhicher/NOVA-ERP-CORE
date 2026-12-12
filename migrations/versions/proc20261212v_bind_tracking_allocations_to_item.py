@@ -13,7 +13,7 @@ depends_on = None
 def upgrade():
     bind = op.get_bind()
     required = {"inventory_movements", "inventory_lots", "inventory_serials", "inventory_movement_tracking", "inventory_cost_transactions"}
-    missing = required - set(inspector.get_table_names())
+    missing = required - set(sa.inspect(bind).get_table_names())
     if missing:
         raise RuntimeError(
             "Inventory tracking item-link migration stopped; missing tables: "

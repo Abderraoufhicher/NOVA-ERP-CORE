@@ -338,6 +338,18 @@ class ProcurementRFQSupplier(Base):
             name="uq_procurement_rfq_supplier_rfq_id",
         ),
         ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_rfq_supplier_company_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_rfq_supplier_company_supplier",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["contact_id", "supplier_id"],
             ["supplier_contacts.id", "supplier_contacts.supplier_id"],
             name="fk_rfq_supplier_contact_same_supplier",
@@ -347,6 +359,9 @@ class ProcurementRFQSupplier(Base):
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
+    )
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
     )
     rfq_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_rfqs.id"), nullable=False, index=True

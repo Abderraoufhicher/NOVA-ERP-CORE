@@ -186,6 +186,26 @@ def upgrade():
     _ensure_unique("procurement_purchase_order_items", ("company_id", "id"), "uq_purchase_order_item_company_id")
     _ensure_unique("procurement_manual_purchase_order_items", ("company_id", "id"), "uq_manual_po_item_company_id")
 
+    # If a tenant column already exists, verify it rather than silently
+    # overwriting a contradictory owner. Only newly added/null values may be
+    # derived from the receipt parent.
+    for line_table, receipt_table, label in (
+        ("inventory_receipt_lines", "inventory_receipts", "RFQ receipt line"),
+        ("manual_inventory_receipt_lines", "manual_inventory_receipts", "manual receipt line"),
+    ):
+        if "company_id" in _columns(bind, line_table):
+            _assert_no_violations(
+                bind,
+                label + " tenant ownership",
+                f"""
+                SELECT COUNT(*)
+                FROM {line_table} line
+                JOIN {receipt_table} receipt ON receipt.id = line.receipt_id
+                WHERE line.company_id IS NOT NULL
+                  AND line.company_id <> receipt.company_id
+                """,
+            )
+
     # Add tenant identity to legacy receipt lines only after all source references
     # have passed the fail-closed preflight above.
     if "company_id" not in _columns(bind, "inventory_receipt_lines"):
@@ -204,14 +224,14 @@ def upgrade():
         SET company_id = receipt.company_id
         FROM inventory_receipts AS receipt
         WHERE receipt.id = line.receipt_id
-          AND line.company_id IS DISTINCT FROM receipt.company_id
+          AND line.company_id IS NULL
     """))
     bind.execute(sa.text("""
         UPDATE manual_inventory_receipt_lines AS line
         SET company_id = receipt.company_id
         FROM manual_inventory_receipts AS receipt
         WHERE receipt.id = line.receipt_id
-          AND line.company_id IS DISTINCT FROM receipt.company_id
+          AND line.company_id IS NULL
     """))
 
     op.alter_column("inventory_receipt_lines", "company_id",

@@ -157,13 +157,33 @@ def get_rfq_or_404(db, company_id, rfq_id, lock=False):
 
 
 def quotation_response(db, quotation):
-    items = list(
-        db.scalars(
-            select(ProcurementQuotationItem)
-            .where(ProcurementQuotationItem.quotation_id == quotation.id)
-            .order_by(ProcurementQuotationItem.id)
-        ).all()
+    # Fail closed if the quotation's invitation cannot be resolved. A
+    # quotation item must belong to the exact RFQ that owns its invitation;
+    # an otherwise valid item ID from another RFQ must never be serialized.
+    quotation_rfq_id = db.scalar(
+        select(ProcurementRFQSupplier.rfq_id)
+        .join(
+            ProcurementQuotation,
+            ProcurementQuotation.rfq_supplier_id == ProcurementRFQSupplier.id,
+        )
+        .where(ProcurementQuotation.id == quotation.id)
     )
+    items = []
+    if quotation_rfq_id is not None:
+        items = list(
+            db.scalars(
+                select(ProcurementQuotationItem)
+                .join(
+                    ProcurementRFQItem,
+                    ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+                )
+                .where(
+                    ProcurementQuotationItem.quotation_id == quotation.id,
+                    ProcurementRFQItem.rfq_id == quotation_rfq_id,
+                )
+                .order_by(ProcurementQuotationItem.id)
+            ).all()
+        )
 
     return ProcurementQuotationOut(
         id=quotation.id,

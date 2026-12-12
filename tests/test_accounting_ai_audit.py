@@ -833,3 +833,44 @@ def test_extremely_large_confidence_is_rejected_without_crashing(audit_db, monke
     assert report.status == "partial"
     assert report.assessments == []
 
+@pytest.mark.parametrize("confidence", [True, float("nan"), float("inf"), float("-inf")])
+def test_non_finite_or_boolean_confidence_is_rejected(audit_db, monkeypatch, confidence):
+    db, company, user, period = audit_db
+    finding = _add_open_finding(db, company, agent_key="ledger_auditor")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "z" * 40)
+    assessment = {
+        "finding_id": finding.id,
+        "agent_key": "ledger_auditor",
+        "status": "review_ready",
+        "summary": "Confidence boundary validation.",
+        "next_action": "Human reviewer verifies source.",
+        "confidence": confidence,
+        "human_review_required": True,
+    }
+    monkeypatch.setattr(
+        "app.procurement.accounting_ai_audit.httpx.post",
+        lambda *args, **kwargs: _BridgeResponse({
+            "status": "completed",
+            "management_summary": "Review summary.",
+            "assessments": [{
+                "agent_key": "ledger_auditor",
+                "status": "completed",
+                "summary": "Ledger review.",
+                "assessment_json": json.dumps([assessment]),
+                "caveats_json": "[]",
+            }],
+        }),
+    )
+
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+
+    report = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "ledger_auditor",
+    ))
+    assert result["status"] == "partial"
+    assert report.status == "partial"
+    assert report.assessments == []
+

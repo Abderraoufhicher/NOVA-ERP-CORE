@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, Float, ForeignKey, String, Text, select
+from sqlalchemy import DateTime, Float, ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db import Base, get_db
@@ -22,6 +22,18 @@ def utcnow():
 
 class EmployeeProfile(Base):
     __tablename__ = "company_employee_profiles"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_employee_profile_company_membership",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "direct_manager_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_employee_profile_company_manager",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
@@ -34,6 +46,19 @@ class EmployeeProfile(Base):
 
 class LeaveWorkflowRequest(Base):
     __tablename__ = "company_hr_leave_requests"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_hr_leave_request_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "requester_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_leave_request_company_requester",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manager_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_leave_request_company_manager",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     requester_membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id"), nullable=False, index=True)
@@ -58,6 +83,13 @@ class LeaveWorkflowRequest(Base):
 
 class LeaveWorkflowAudit(Base):
     __tablename__ = "company_hr_leave_audit"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "request_id"],
+            ["company_hr_leave_requests.company_id", "company_hr_leave_requests.id"],
+            name="fk_hr_leave_audit_company_request",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     request_id: Mapped[str] = mapped_column(ForeignKey("company_hr_leave_requests.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -69,6 +101,18 @@ class LeaveWorkflowAudit(Base):
 
 class CompanyHRNotification(Base):
     __tablename__ = "company_hr_notifications"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "recipient_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_notification_company_recipient",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "request_id"],
+            ["company_hr_leave_requests.company_id", "company_hr_leave_requests.id"],
+            name="fk_hr_notification_company_request",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     recipient_membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False, index=True)

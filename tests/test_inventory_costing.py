@@ -15,7 +15,7 @@ from app.models import User
 from app.procurement.models import Company
 from app.procurement import inventory
 from app.procurement import inventory_costing
-from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments
+from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments, inventory_bins
 from app.procurement.inventory_models import (
     InventoryBin,
     InventoryBalance,

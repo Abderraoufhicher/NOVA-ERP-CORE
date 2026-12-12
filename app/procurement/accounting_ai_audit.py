@@ -516,14 +516,14 @@ def _request_agent_assessments(
     missing_agents = allowed_agents - saved_agent_keys
     for agent_key in sorted(missing_agents):
         expected_ids = [row.id for row in findings if row.agent_key == agent_key]
+        # A role with no findings has no report obligation for this request.
+        # Missing a role that had findings is an incomplete specialist response.
+        if not expected_ids:
+            continue
         row = AccountingAuditAgentReport(
             company_id=company_id, request_id=request_id, agent_key=agent_key,
-            status="partial" if expected_ids else "unavailable",
-            summary=(
-                "The bridge omitted this specialist group while findings required assessment."
-                if expected_ids else
-                "The bridge did not return this specialist group."
-            ),
+            status="partial",
+            summary="The bridge omitted this specialist group while findings required assessment.",
             assessments=[], caveats=["Specialist group was absent from the bridge response."],
             created_at=now,
         )

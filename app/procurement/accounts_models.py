@@ -17,6 +17,24 @@ class AccountsInvoice(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "supplier_id", "invoice_number", name="uq_accounts_invoice_company_supplier_number"),
         UniqueConstraint("company_id", "id", name="uq_accounts_invoice_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_ap_invoice_company_supplier",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_ap_invoice_company_purchase_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id"],
+            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
+            name="fk_ap_invoice_company_manual_purchase_order",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -215,6 +233,18 @@ class ChequeRequest(Base):
     __tablename__ = "accounts_cheque_requests"
     __table_args__ = (
         UniqueConstraint("company_id", "request_number", name="uq_cheque_request_company_number"),
+        ForeignKeyConstraint(
+            ["company_id", "invoice_id"],
+            ["accounts_invoices.company_id", "accounts_invoices.id"],
+            name="fk_cheque_request_company_invoice",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_id", "installment_id"],
+            ["accounts_installments.invoice_id", "accounts_installments.id"],
+            name="fk_cheque_request_invoice_installment",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

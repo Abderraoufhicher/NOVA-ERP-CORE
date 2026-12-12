@@ -66,6 +66,17 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
         InventoryMovementTracking: {
             "fk_inventory_movement_tracking_company_movement": ("company_id", "movement_id"),
         },
+        InventoryValuationBalance: {
+            "fk_inventory_valuation_company_item": ("company_id", "item_id"),
+            "fk_inventory_valuation_company_warehouse": ("company_id", "warehouse_id"),
+        },
+        InventoryCostTransaction: {
+            "fk_inventory_cost_company_item": ("company_id", "item_id"),
+            "fk_inventory_cost_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_cost_company_movement": ("company_id", "movement_id"),
+            "fk_inventory_cost_company_reference_movement": ("company_id", "reference_movement_id"),
+            "fk_inventory_cost_company_journal_entry": ("company_id", "journal_entry_id"),
+        },
     }
 
     for model, required in expected.items():

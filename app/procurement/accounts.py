@@ -765,7 +765,10 @@ def _inventory_receipt_cost_for_po_line(
                 "A received inventory cost is waiting for its fiscal-period journal. Prepare the pending inventory journal before posting this supplier invoice.",
             )
         _assert_cost_transaction_journal_integrity(db, tx)
-        receipt_journal = db.get(JournalEntry, tx.journal_entry_id)
+        receipt_journal = db.scalar(select(JournalEntry).where(
+            JournalEntry.id == tx.journal_entry_id,
+            JournalEntry.company_id == tx.company_id,
+        ))
         if receipt_journal is None:
             raise HTTPException(409, "A receipt valuation journal is missing; GRNI cannot be cleared safely")
         if receipt_journal.status != "posted" or tx.accounting_status != "posted":
@@ -1326,7 +1329,10 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
         ).order_by(AccountsInstallmentPayment.payment_date, AccountsInstallmentPayment.created_at, AccountsInstallmentPayment.id)).all()
         if payment_rows:
             for payment in payment_rows:
-                journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
+                journal = db.scalar(select(JournalEntry).where(
+                    JournalEntry.id == payment.journal_entry_id,
+                    JournalEntry.company_id == payment.company_id,
+                )) if payment.journal_entry_id else None
                 payments_out.append(_supplier_payment_out(payment, journal))
                 amount = Decimal(str(payment.amount)).quantize(Decimal("0.0001"))
                 if payment.status == "posted":
@@ -2211,7 +2217,10 @@ def record_installment_partial_payment(
             and (existing_reference.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
         )
         if same_request:
-            journal = db.get(JournalEntry, existing_reference.journal_entry_id) if existing_reference.journal_entry_id else None
+            journal = db.scalar(select(JournalEntry).where(
+                JournalEntry.id == existing_reference.journal_entry_id,
+                JournalEntry.company_id == company_id,
+            )) if existing_reference.journal_entry_id else None
             return _supplier_payment_out(existing_reference, journal)
         raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
     open_payment_period = db.scalar(select(FiscalPeriod.id).where(
@@ -2303,7 +2312,10 @@ def record_installment_partial_payment(
                 and (existing.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
             )
             if same_request:
-                journal = db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None
+                journal = db.scalar(select(JournalEntry).where(
+                    JournalEntry.id == existing.journal_entry_id,
+                    JournalEntry.company_id == company_id,
+                )) if existing.journal_entry_id else None
                 return _supplier_payment_out(existing, journal)
             raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
         raise HTTPException(409, "The supplier payment could not be recorded; refresh and reconcile the installment")
@@ -3707,10 +3719,16 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
         raise HTTPException(404, "Invoice supplier not found")
     po_number = None
     if invoice.purchase_order_id:
-        po = db.get(PurchaseOrder, invoice.purchase_order_id)
+        po = db.scalar(select(PurchaseOrder).where(
+            PurchaseOrder.id == invoice.purchase_order_id,
+            PurchaseOrder.company_id == company_id,
+        ))
         po_number = po.po_number if po else None
     elif invoice.manual_purchase_order_id:
-        po = db.get(ManualPurchaseOrder, invoice.manual_purchase_order_id)
+        po = db.scalar(select(ManualPurchaseOrder).where(
+            ManualPurchaseOrder.id == invoice.manual_purchase_order_id,
+            ManualPurchaseOrder.company_id == company_id,
+        ))
         po_number = po.po_number if po else None
 
     row = ChequeRequest(

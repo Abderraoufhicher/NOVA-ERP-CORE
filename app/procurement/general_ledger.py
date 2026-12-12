@@ -847,15 +847,11 @@ def _validate_bank_transfer_journal_source(db: Session, company_id: str, journal
         if fee != 0 or non_bank_lines:
             raise HTTPException(409, "A fee-free bank transfer must contain only its two bank lines")
     else:
-        if fee <= 0 or len(non_bank_lines) != 2:
-            raise HTTPException(409, "A fee-bearing bank transfer must contain one expense debit and its matching source-bank credit")
-        fee_debits = [line for line in non_bank_lines
-                      if Decimal(str(line.debit)) == fee and Decimal(str(line.credit)) == 0]
-        if len(fee_debits) != 1 or any(
-            Decimal(str(line.debit)) != 0 or Decimal(str(line.credit)) != fee
-            for line in non_bank_lines if line is not fee_debits[0]
-        ):
-            raise HTTPException(409, "The bank transfer fee lines do not reconcile to the source-bank debit")
+        if fee <= 0 or len(non_bank_lines) != 1:
+            raise HTTPException(409, "A fee-bearing bank transfer must contain exactly one expense debit in addition to its bank lines")
+        fee_debit = non_bank_lines[0]
+        if Decimal(str(fee_debit.debit)) != fee or Decimal(str(fee_debit.credit)) != 0:
+            raise HTTPException(409, "The bank transfer expense debit does not reconcile to the source-bank fee")
         fee_account = db.scalar(select(LedgerAccount).where(
             LedgerAccount.company_id == company_id,
             LedgerAccount.id == fee_debits[0].account_id,

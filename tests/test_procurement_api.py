@@ -1038,6 +1038,12 @@ def test_supplier_category_links_are_tenant_bound(procurement_client):
     )
     assert cross_company.status_code == 422
 
+    duplicate_category = client.put(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories",
+        json={"category_ids": [category_a.json()["id"], category_a.json()["id"]]},
+    )
+    assert duplicate_category.status_code == 422
+
     listed = client.get(
         f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories"
     )

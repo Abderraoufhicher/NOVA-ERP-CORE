@@ -968,6 +968,75 @@ def test_tracking_history_never_joins_a_foreign_company_movement(costing_db, mon
     assert rows == []
 
 
+def test_foreign_company_balance_does_not_block_bin_deactivation(costing_db, monkeypatch):
+    ctx = costing_db
+    db = ctx["db"]
+    company_id = ctx["company"].id
+    target_bin = InventoryBin(
+        company_id=company_id,
+        warehouse_id=ctx["warehouses"][0].id,
+        bin_code="NONDEFAULT",
+        name="Non-default bin",
+        is_default=False,
+        is_active=True,
+        created_by=ctx["user"].id,
+    )
+    foreign_company = Company(
+        name="Foreign Bin Balance Company",
+        country="AE",
+        currency="AED",
+    )
+    db.add_all([target_bin, foreign_company])
+    db.flush()
+    foreign_warehouse = InventoryWarehouse(
+        company_id=foreign_company.id,
+        warehouse_code="FOREIGN-BIN-BALANCE",
+        name="Foreign balance warehouse",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    foreign_item = InventoryItem(
+        company_id=foreign_company.id,
+        sku="FOREIGN-BIN-BALANCE-ITEM",
+        name="Foreign balance item",
+        unit="EA",
+        minimum_stock=Decimal("0"),
+        tracking_mode="none",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    db.add_all([foreign_warehouse, foreign_item])
+    db.flush()
+    db.add(
+        InventoryBalance(
+            company_id=foreign_company.id,
+            warehouse_id=foreign_warehouse.id,
+            item_id=foreign_item.id,
+            bin_id=target_bin.id,
+            quantity=Decimal("5"),
+        )
+    )
+    db.commit()
+
+    monkeypatch.setattr(
+        inventory_bins,
+        "check_membership",
+        lambda *args, **kwargs: None,
+    )
+    result = inventory_bins.update_bin(
+        company_id,
+        target_bin.id,
+        inventory_bins.BinUpdate(
+            name="Non-default bin",
+            is_active=False,
+            is_default=False,
+        ),
+        user=ctx["user"],
+        db=db,
+    )
+    assert result.is_active is False
+
+
 def test_stock_adjustment_replay_requires_same_resolved_bin():
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:

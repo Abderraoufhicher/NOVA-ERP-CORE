@@ -258,6 +258,7 @@ def _items(db: Session, company_id: str, order_id: str):
             select(PurchaseOrderItem)
             .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id)
             .where(
+                PurchaseOrderItem.company_id == company_id,
                 PurchaseOrderItem.purchase_order_id == order_id,
                 PurchaseOrder.company_id == company_id,
             )

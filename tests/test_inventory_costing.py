@@ -13,7 +13,7 @@ import app.main  # noqa: F401 - register all ORM models
 from app.db import Base
 from app.models import User
 from app.procurement.models import Company
-from app.procurement.accounts_models import AccountsInvoiceLine
+from app.procurement.accounts_models import AccountsInvoiceLine, ChequeRequestAttachment
 from app.procurement import inventory
 from app.procurement import inventory_costing
 from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments, inventory_bins
@@ -46,6 +46,9 @@ from app.procurement.inventory_costing import (
 
 def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
     expected = {
+        ChequeRequestAttachment: {
+            "fk_cheque_attachment_company_request": ("company_id", "cheque_request_id"),
+        },
         AccountsInvoiceLine: {
             "fk_accounts_invoice_line_company_invoice_po": ("company_id", "invoice_id", "purchase_order_id"),
             "fk_accounts_invoice_line_company_invoice_manual_po": ("company_id", "invoice_id", "manual_purchase_order_id"),

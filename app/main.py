@@ -68,7 +68,7 @@ from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, Cheq
 from app.config import settings
 from app.db import Base, engine, get_db, SessionLocal
 from app.models import AgentEvent, Order, Product, Store, User
-from app.procurement.models import CompanyMembership
+from app.procurement.models import CompanyMembership, ProcurementRFQ
 from app.order_service import (
     OrderServiceError,
     create_order_transaction,
@@ -747,6 +747,16 @@ def ingest_agent_event(
         "company_admin", "procurement_manager", "procurement_user"
     ):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
+
+    if payload.rfq_id is not None:
+        rfq_exists = db.scalar(
+            select(ProcurementRFQ.id).where(
+                ProcurementRFQ.id == payload.rfq_id,
+                ProcurementRFQ.company_id == payload.company_id,
+            )
+        )
+        if rfq_exists is None:
+            raise HTTPException(status_code=404, detail="RFQ not found in the event company")
 
     existing = db.scalar(
         select(AgentEvent).where(

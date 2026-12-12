@@ -53,7 +53,26 @@ def upgrade():
             ["company_id", "id"],
         )
 
-    if "company_id" not in _columns(bind, "accounts_cheque_request_attachments"):
+    had_company_id = "company_id" in _columns(
+        bind, "accounts_cheque_request_attachments"
+    )
+    if had_company_id:
+        mismatched = int(bind.execute(sa.text("""
+            SELECT COUNT(*)
+            FROM accounts_cheque_request_attachments AS attachment
+            JOIN accounts_cheque_requests AS request
+              ON request.id = attachment.cheque_request_id
+            WHERE attachment.company_id IS NOT NULL
+              AND attachment.company_id <> request.company_id
+        """)).scalar_one() or 0)
+        if mismatched:
+            raise RuntimeError(
+                "Cheque attachment tenant migration blocked: "
+                f"{mismatched} attachment(s) already carry a company_id "
+                "different from their cheque request. Resolve the ownership "
+                "conflict explicitly before retrying; no rows were reassigned."
+            )
+    else:
         op.add_column(
             "accounts_cheque_request_attachments",
             sa.Column(
@@ -64,12 +83,14 @@ def upgrade():
             ),
         )
 
+    # Backfill only missing ownership. Never silently reassign an existing
+    # attachment from one company to another during a schema migration.
     bind.execute(sa.text("""
         UPDATE accounts_cheque_request_attachments AS attachment
         SET company_id = request.company_id
         FROM accounts_cheque_requests AS request
         WHERE request.id = attachment.cheque_request_id
-          AND attachment.company_id IS DISTINCT FROM request.company_id
+          AND attachment.company_id IS NULL
     """))
     op.alter_column(
         "accounts_cheque_request_attachments",

@@ -548,7 +548,10 @@ def get_rfq_communications(company_id: str, rfq_id: str, db: Session = Depends(g
         select(RFQCommunicationLog)
         .join(
             ProcurementRFQSupplier,
-            ProcurementRFQSupplier.id == RFQCommunicationLog.rfq_supplier_id,
+            (
+                (ProcurementRFQSupplier.id == RFQCommunicationLog.rfq_supplier_id)
+                & (ProcurementRFQSupplier.rfq_id == RFQCommunicationLog.rfq_id)
+            ),
         )
         .join(
             ProcurementSupplier,

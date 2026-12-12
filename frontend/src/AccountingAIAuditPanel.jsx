@@ -94,7 +94,8 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
       if (reportsResult.status === "fulfilled") {
         setAgentReports(Array.isArray(reportsResult.value) ? reportsResult.value : []);
       } else {
-        setAgentReports([]);
+        // Keep the last successfully loaded reports visible during a transient
+        // reports-endpoint failure; the error still makes the stale state clear.
         setError(reportsResult.reason?.message || t.error);
       }
     } catch (e) {

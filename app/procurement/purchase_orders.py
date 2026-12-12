@@ -116,8 +116,19 @@ class PurchaseOrder(Base):
 
 class PurchaseOrderItem(Base):
     __tablename__ = "procurement_purchase_order_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_item_company_order",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
+    )
     purchase_order_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_purchase_orders.id"), nullable=False, index=True
     )
@@ -490,6 +501,7 @@ def create_purchase_order(
 
         db.add(
             PurchaseOrderItem(
+                company_id=company_id,
                 purchase_order_id=order.id,
                 source_quotation_item_id=quoted_item.id,
                 item_description=quoted_item.quoted_description or rfq_item.item_description,

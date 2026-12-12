@@ -285,7 +285,9 @@ ORDER BY e.table_name;
 -- USING = WITH CHECK = fail-closed predicate:
 --   (company_id::text = nullif(current_setting('app.company_id',true),''))
 --   OR (current_setting('app.platform_access',true) = 'on')
--- (companies: id::text). Flags evaluate the actual definitions.
+-- (companies: id::text). Verification is strict normalized structural
+-- equality per table (companies=id, other 97=company_id); substring
+-- matches are never accepted as healthy.
 WITH expected(table_name) AS (VALUES
     ('accounting_ai_audit_agent_reports'),
     ('accounting_ai_audit_findings'),
@@ -403,14 +405,23 @@ eval AS (
     -- UPDATE/ALL use both. A NULL in a non-applicable slot is ignored.
     (cmd IN ('ALL','SELECT','UPDATE','DELETE')) AS using_applies,
     (cmd IN ('ALL','INSERT','UPDATE')) AS check_applies,
-    -- Fail-closed shape: tenant column compared to nullif(GUC,'')
-    -- plus the explicit platform_access branch.
-    (qn LIKE '%nullif(current_setting(%app.company_id%'
-     AND qn LIKE '%app.platform_access%'
-     AND (qn LIKE '%company_id)::text=nullif%' OR qn LIKE '%id)::text=nullif%')) AS using_fail_closed,
-    (wn LIKE '%nullif(current_setting(%app.company_id%'
-     AND wn LIKE '%app.platform_access%'
-     AND (wn LIKE '%company_id)::text=nullif%' OR wn LIKE '%id)::text=nullif%')) AS check_fail_closed
+    -- Strict table-specific structural equality: the normalized
+    -- (lowercase, whitespace-stripped) deparsed predicate must equal
+    -- EXACTLY the expected fail-closed expression for THIS table:
+    -- companies uses id, every other tenant table uses company_id.
+    -- PostgreSQL deparsing canonicalizes quoting/parenthesization/
+    -- cast spelling, so equivalent spellings normalize identically;
+    -- any extra OR branch, weakened logic, wrong column, or missing
+    -- tenant reference fails equality and is an explicit anomaly,
+    -- never OK. (Form captured from pg_policies on PostgreSQL 16.2.)
+    CASE WHEN tablename = 'companies'
+         THEN '(((id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+         ELSE '(((company_id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+    END AS expected_pred,
+    CASE WHEN tablename = 'companies'
+         THEN '(((company_id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+         ELSE '(((id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+    END AS wrong_column_pred
   FROM pol
 )
 SELECT tablename, policyname, cmd, permissive, roles,
@@ -433,26 +444,28 @@ SELECT tablename, policyname, cmd, permissive, roles,
          WHEN policyname='tenant_isolation' AND permissive <> 'PERMISSIVE'
            THEN 'UNEXPECTED_RESTRICTIVE'
          WHEN policyname='tenant_isolation' AND cmd <> 'ALL' THEN 'CMD_NOT_ALL'
-         WHEN policyname='tenant_isolation' AND using_applies
-              AND NOT using_fail_closed THEN 'USING_NOT_FAIL_CLOSED'
-         WHEN policyname='tenant_isolation' AND check_applies
-              AND NOT check_fail_closed THEN 'WITH_CHECK_NOT_FAIL_CLOSED'
-         WHEN policyname='tenant_isolation' AND qn <> wn
-           THEN 'USING_WITH_CHECK_MISMATCH'
+         -- Restrictive extras are unexpected configuration even
+         -- though they can only narrow access.
+         WHEN policyname <> 'tenant_isolation'
+              AND permissive = 'RESTRICTIVE' THEN 'UNEXPECTED_RESTRICTIVE'
+         -- Wrong tenant column for this table (id on an ordinary
+         -- tenant table, company_id on companies), exact otherwise.
+         WHEN (using_applies AND qn = wrong_column_pred)
+              OR (check_applies AND wn = wrong_column_pred)
+           THEN 'WRONG_TENANT_COLUMN'
+         -- Any applicable predicate not exactly the expected
+         -- fail-closed expression: extra permissive OR branches,
+         -- weakened/embedded logic, missing tenant reference, or a
+         -- USING/WITH CHECK mismatch all land here, never OK.
+         WHEN (using_applies AND qn <> expected_pred)
+              OR (check_applies AND wn <> expected_pred)
+           THEN 'PREDICATE_NOT_EXACT'
          WHEN policyname='tenant_isolation' THEN 'OK'
-         -- Non-tenant_isolation policies: safe only if every applicable
-         -- predicate is fail-closed. Restrictive extras are unexpected
-         -- configuration even though they can only narrow access.
-         WHEN permissive = 'RESTRICTIVE' THEN 'UNEXPECTED_RESTRICTIVE'
-         WHEN (NOT using_applies OR using_fail_closed)
-              AND (NOT check_applies OR check_fail_closed)
-              AND roles = ARRAY['public']::name[] THEN 'OK'
+         -- Non-tenant_isolation policies: OK only if every applicable
+         -- predicate is exactly fail-closed with roles {public}.
+         WHEN roles = ARRAY['public']::name[] THEN 'OK'
          WHEN 'public' = ANY(roles) THEN 'PUBLIC_NOT_EXPECTED'
-         WHEN roles <> ARRAY['public']::name[]
-              AND (NOT using_applies OR using_fail_closed)
-              AND (NOT check_applies OR check_fail_closed)
-           THEN 'UNEXPECTED_ROLES'
-         ELSE 'UNEXPECTED_PERMISSIVE' END AS audit_result,
+         ELSE 'UNEXPECTED_ROLES' END AS audit_result,
        qual, with_check
 FROM eval ORDER BY tablename, policyname;
 
@@ -570,14 +583,14 @@ eval AS (
   SELECT *,
     (cmd IN ('ALL','SELECT','UPDATE','DELETE')) AS using_applies,
     (cmd IN ('ALL','INSERT','UPDATE')) AS check_applies,
-    (qn LIKE '%nullif(current_setting(%app.company_id%'
-     AND qn LIKE '%app.platform_access%'
-     AND (qn LIKE '%company_id)::text=nullif%' OR qn LIKE '%id)::text=nullif%'))
-      AS using_fail_closed,
-    (wn LIKE '%nullif(current_setting(%app.company_id%'
-     AND wn LIKE '%app.platform_access%'
-     AND (wn LIKE '%company_id)::text=nullif%' OR wn LIKE '%id)::text=nullif%'))
-      AS check_fail_closed
+    CASE WHEN tablename = 'companies'
+         THEN '(((id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+         ELSE '(((company_id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+    END AS expected_pred,
+    CASE WHEN tablename = 'companies'
+         THEN '(((company_id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+         ELSE '(((id)::text=nullif(current_setting(''app.company_id''::text,true),''''::text))or(current_setting(''app.platform_access''::text,true)=''on''::text))'
+    END AS wrong_column_pred
   FROM pol
 ),
 verdict AS (
@@ -595,23 +608,18 @@ verdict AS (
          WHEN policyname='tenant_isolation' AND permissive <> 'PERMISSIVE'
            THEN 'UNEXPECTED_RESTRICTIVE'
          WHEN policyname='tenant_isolation' AND cmd <> 'ALL' THEN 'CMD_NOT_ALL'
-         WHEN policyname='tenant_isolation' AND using_applies
-              AND NOT using_fail_closed THEN 'USING_NOT_FAIL_CLOSED'
-         WHEN policyname='tenant_isolation' AND check_applies
-              AND NOT check_fail_closed THEN 'WITH_CHECK_NOT_FAIL_CLOSED'
-         WHEN policyname='tenant_isolation' AND qn <> wn
-           THEN 'USING_WITH_CHECK_MISMATCH'
+         WHEN policyname <> 'tenant_isolation'
+              AND permissive = 'RESTRICTIVE' THEN 'UNEXPECTED_RESTRICTIVE'
+         WHEN (using_applies AND qn = wrong_column_pred)
+              OR (check_applies AND wn = wrong_column_pred)
+           THEN 'WRONG_TENANT_COLUMN'
+         WHEN (using_applies AND qn <> expected_pred)
+              OR (check_applies AND wn <> expected_pred)
+           THEN 'PREDICATE_NOT_EXACT'
          WHEN policyname='tenant_isolation' THEN 'OK'
-         WHEN permissive = 'RESTRICTIVE' THEN 'UNEXPECTED_RESTRICTIVE'
-         WHEN (NOT using_applies OR using_fail_closed)
-              AND (NOT check_applies OR check_fail_closed)
-              AND roles = ARRAY['public']::name[] THEN 'OK'
+         WHEN roles = ARRAY['public']::name[] THEN 'OK'
          WHEN 'public' = ANY(roles) THEN 'PUBLIC_NOT_EXPECTED'
-         WHEN roles <> ARRAY['public']::name[]
-              AND (NOT using_applies OR using_fail_closed)
-              AND (NOT check_applies OR check_fail_closed)
-           THEN 'UNEXPECTED_ROLES'
-         ELSE 'UNEXPECTED_PERMISSIVE' END AS audit_result,
+         ELSE 'UNEXPECTED_ROLES' END AS audit_result,
          using_applies, check_applies, qn, wn
   FROM eval
 )
@@ -635,25 +643,72 @@ SELECT
     AS unexpected_permissive,
   count(*) FILTER (WHERE audit_result='UNEXPECTED_RESTRICTIVE')
     AS unexpected_restrictive,
+  count(*) FILTER (WHERE audit_result='WRONG_TENANT_COLUMN')
+    AS wrong_tenant_column,
+  count(*) FILTER (WHERE audit_result='PREDICATE_NOT_EXACT')
+    AS predicate_not_exact,
   count(*) FILTER (WHERE audit_result NOT IN ('OK')) AS non_ok_policies,
   count(*) FILTER (WHERE audit_result='OK') AS ok_policies
 FROM verdict;
 
 \echo === 4. Application role (BLOCKED if app_role unset/nonexistent) ===
-SELECT CASE WHEN :'app_role' = '' THEN 'BLOCKED: app_role not set (-v app_role=<role>)'
+-- Every check below reports status OK / ANOMALY / BLOCKED with a
+-- reason. When app_role is empty or nonexistent the privilege,
+-- sequence, and membership checks are BLOCKED and their counts are
+-- NULL -- never zero, which would misleadingly look healthy. The
+-- pack continues so unrelated sections still complete.
+SELECT 'role_status' AS check_name,
+       CASE WHEN :'app_role' = '' THEN 'BLOCKED'
             WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
-            THEN 'BLOCKED: role ' || :'app_role' || ' does not exist'
-            ELSE 'OK' END AS role_status;
-SELECT rolname, rolsuper, rolbypassrls, rolcanlogin, rolcreaterole,
-       rolcreatedb, rolreplication,
-       (NOT rolsuper AND NOT rolbypassrls AND rolcanlogin) AS attributes_ok
-FROM pg_roles WHERE rolname = :'app_role';
--- Privileged role memberships (expect 0 rows)
-SELECT r.rolname AS member_of
-FROM pg_auth_members m
-JOIN pg_roles r ON r.oid = m.roleid
-JOIN pg_roles u ON u.oid = m.member
-WHERE u.rolname = :'app_role'
+            THEN 'BLOCKED'
+            ELSE 'OK' END AS status,
+       CASE WHEN :'app_role' = ''
+            THEN 'app_role not set (-v app_role=<role>)'
+            WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+            THEN 'role ' || :'app_role' || ' does not exist'
+            ELSE 'role ' || :'app_role' || ' exists' END AS detail;
+SELECT 'role_attributes' AS check_name,
+       CASE WHEN :'app_role' = '' THEN 'BLOCKED'
+            WHEN r.oid IS NULL THEN 'BLOCKED'
+            WHEN NOT r.rolsuper AND NOT r.rolbypassrls AND r.rolcanlogin
+                 AND NOT r.rolcreaterole AND NOT r.rolcreatedb
+                 AND NOT r.rolreplication THEN 'OK'
+            ELSE 'ANOMALY' END AS status,
+       CASE WHEN :'app_role' = '' THEN 'app_role not set'
+            WHEN r.oid IS NULL THEN 'role ' || :'app_role' || ' does not exist'
+            ELSE 'rolsuper=' || r.rolsuper || ' rolbypassrls=' || r.rolbypassrls
+                 || ' rolcanlogin=' || r.rolcanlogin
+                 || ' rolcreaterole=' || r.rolcreaterole
+                 || ' rolcreatedb=' || r.rolcreatedb
+                 || ' rolreplication=' || r.rolreplication END AS detail,
+       r.rolsuper, r.rolbypassrls, r.rolcanlogin, r.rolcreaterole,
+       r.rolcreatedb, r.rolreplication,
+       CASE WHEN r.oid IS NULL THEN NULL
+            ELSE (NOT r.rolsuper AND NOT r.rolbypassrls AND r.rolcanlogin)
+       END AS attributes_ok
+FROM (SELECT 1) dummy
+LEFT JOIN pg_roles r ON r.rolname = :'app_role' AND :'app_role' <> '';
+-- Privileged role memberships (expect OK, count 0)
+SELECT 'privileged_memberships' AS check_name,
+       CASE WHEN :'app_role' = '' THEN 'BLOCKED'
+            WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+            THEN 'BLOCKED'
+            WHEN count(r.oid) > 0 THEN 'ANOMALY'
+            ELSE 'OK' END AS status,
+       CASE WHEN :'app_role' = '' THEN 'app_role not set'
+            WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+            THEN 'role ' || :'app_role' || ' does not exist'
+            WHEN count(r.oid) > 0
+            THEN 'member of privileged role(s): '
+                 || string_agg(r.rolname, ', ' ORDER BY r.rolname)
+            ELSE 'no privileged memberships' END AS detail,
+       CASE WHEN :'app_role' = ''
+                 OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+            THEN NULL ELSE count(r.oid) END AS privileged_membership_count
+FROM (SELECT 1) dummy
+LEFT JOIN pg_roles u ON u.rolname = :'app_role'
+LEFT JOIN pg_auth_members m ON m.member = u.oid
+LEFT JOIN pg_roles r ON r.oid = m.roleid
   AND (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb);
 -- Tenant-table DML privilege gaps + ownership (owner is still subject
 -- to FORCE, but ownership allows ALTER/DROP: flag for review)
@@ -756,32 +811,98 @@ WITH expected(table_name) AS (VALUES
     ('supplier_categories'),
     ('supplier_category_links'),
     ('companies')
+),
+role_ok AS (
+  SELECT (:'app_role' <> ''
+          AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role'))
+         AS ok
+),
+gaps AS (
+  SELECT
+    count(*) FILTER (WHERE to_regclass('public.'||table_name) IS NOT NULL)
+      AS tables_present,
+    count(*) FILTER (WHERE to_regclass('public.'||table_name) IS NULL)
+      AS tables_missing,
+    count(*) FILTER (WHERE CASE WHEN (SELECT ok FROM role_ok)
+        AND to_regclass('public.'||table_name) IS NOT NULL
+      THEN NOT has_table_privilege(:'app_role', 'public.'||table_name, 'SELECT')
+      ELSE false END) AS missing_select,
+    count(*) FILTER (WHERE CASE WHEN (SELECT ok FROM role_ok)
+        AND to_regclass('public.'||table_name) IS NOT NULL
+      THEN NOT has_table_privilege(:'app_role', 'public.'||table_name, 'INSERT')
+      ELSE false END) AS missing_insert,
+    count(*) FILTER (WHERE CASE WHEN (SELECT ok FROM role_ok)
+        AND to_regclass('public.'||table_name) IS NOT NULL
+      THEN NOT has_table_privilege(:'app_role', 'public.'||table_name, 'UPDATE')
+      ELSE false END) AS missing_update,
+    count(*) FILTER (WHERE CASE WHEN (SELECT ok FROM role_ok)
+        AND to_regclass('public.'||table_name) IS NOT NULL
+      THEN NOT has_table_privilege(:'app_role', 'public.'||table_name, 'DELETE')
+      ELSE false END) AS missing_delete,
+    count(*) FILTER (WHERE EXISTS (
+      SELECT 1 FROM pg_class c JOIN pg_roles o ON o.oid = c.relowner
+      WHERE c.relname = table_name AND c.relnamespace='public'::regnamespace
+        AND o.rolname = :'app_role' AND :'app_role' <> ''))
+      AS tenant_tables_owned_by_app_role
+  FROM expected
 )
-SELECT
-  count(*) FILTER (WHERE to_regclass('public.'||table_name) IS NOT NULL
-    AND :'app_role' <> '' AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname=:'app_role')
-    AND NOT has_table_privilege(:'app_role', 'public.'||table_name, 'SELECT')) AS missing_select,
-  count(*) FILTER (WHERE to_regclass('public.'||table_name) IS NOT NULL
-    AND :'app_role' <> '' AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname=:'app_role')
-    AND NOT has_table_privilege(:'app_role', 'public.'||table_name, 'INSERT')) AS missing_insert,
-  count(*) FILTER (WHERE to_regclass('public.'||table_name) IS NOT NULL
-    AND :'app_role' <> '' AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname=:'app_role')
-    AND NOT has_table_privilege(:'app_role', 'public.'||table_name, 'UPDATE')) AS missing_update,
-  count(*) FILTER (WHERE to_regclass('public.'||table_name) IS NOT NULL
-    AND :'app_role' <> '' AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname=:'app_role')
-    AND NOT has_table_privilege(:'app_role', 'public.'||table_name, 'DELETE')) AS missing_delete,
-  count(*) FILTER (WHERE EXISTS (
-    SELECT 1 FROM pg_class c JOIN pg_roles o ON o.oid = c.relowner
-    WHERE c.relname = table_name AND c.relnamespace='public'::regnamespace
-      AND o.rolname = :'app_role')) AS tenant_tables_owned_by_app_role
-FROM expected;
--- Sequence USAGE gaps (expect 0)
-SELECT count(*) AS sequences_missing_usage
+SELECT 'table_privileges' AS check_name,
+       CASE WHEN NOT (SELECT ok FROM role_ok) THEN 'BLOCKED'
+            WHEN tables_missing > 0 THEN 'BLOCKED'
+            WHEN missing_select + missing_insert + missing_update
+                 + missing_delete > 0 THEN 'ANOMALY'
+            ELSE 'OK' END AS status,
+       CASE WHEN :'app_role' = '' THEN 'app_role not set'
+            WHEN NOT (SELECT ok FROM role_ok)
+            THEN 'role ' || :'app_role' || ' does not exist'
+            WHEN tables_missing > 0
+            THEN tables_missing || ' expected tenant table(s) missing; '
+                 || 'gaps counted over present tables only'
+            WHEN missing_select + missing_insert + missing_update
+                 + missing_delete > 0 THEN 'DML privilege gaps present'
+            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 98 tenant tables'
+       END AS detail,
+       tables_present, tables_missing,
+       CASE WHEN (SELECT ok FROM role_ok) THEN missing_select END
+         AS missing_select,
+       CASE WHEN (SELECT ok FROM role_ok) THEN missing_insert END
+         AS missing_insert,
+       CASE WHEN (SELECT ok FROM role_ok) THEN missing_update END
+         AS missing_update,
+       CASE WHEN (SELECT ok FROM role_ok) THEN missing_delete END
+         AS missing_delete,
+       CASE WHEN (SELECT ok FROM role_ok)
+            THEN tenant_tables_owned_by_app_role END
+         AS tenant_tables_owned_by_app_role
+FROM gaps;
+-- Sequence USAGE gaps (expect OK, count 0). Role passed as an OID
+-- subquery (NULL when nonexistent) so the privilege function is
+-- never evaluated against a nonexistent role name.
+SELECT 'sequence_privileges' AS check_name,
+       CASE WHEN :'app_role' = '' THEN 'BLOCKED'
+            WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+            THEN 'BLOCKED'
+            WHEN count(*) FILTER (WHERE CASE
+                   WHEN :'app_role' <> '' AND EXISTS
+                        (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+                   THEN NOT has_sequence_privilege((SELECT oid FROM pg_roles WHERE rolname = :'app_role'),
+                          quote_ident(s.schemaname)||'.'
+                          ||quote_ident(s.sequencename), 'USAGE')
+                   ELSE false END) > 0 THEN 'ANOMALY'
+            ELSE 'OK' END AS status,
+       CASE WHEN :'app_role' = '' THEN 'app_role not set'
+            WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+            THEN 'role ' || :'app_role' || ' does not exist'
+            ELSE 'sequences in public checked for USAGE' END AS detail,
+       CASE WHEN :'app_role' = ''
+                 OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+            THEN NULL
+            ELSE count(*) FILTER (WHERE NOT has_sequence_privilege((SELECT oid FROM pg_roles WHERE rolname = :'app_role'),
+                   quote_ident(s.schemaname)||'.'
+                   ||quote_ident(s.sequencename), 'USAGE'))
+       END AS sequences_missing_usage
 FROM pg_sequences s
-WHERE s.schemaname='public'
-  AND :'app_role' <> '' AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname=:'app_role')
-  AND NOT has_sequence_privilege(:'app_role',
-        quote_ident(s.schemaname)||'.'||quote_ident(s.sequencename), 'USAGE');
+WHERE s.schemaname = 'public';
 
 \echo === 5. Email claim function privileges (exact signature) ===
 -- Exact identity: public.nova_email_sender_claimed_by_other(text, text).
@@ -987,11 +1108,24 @@ END
 $diag$;
 
 \echo === 7c. Business consistency (expect 0 unbalanced) ===
+-- Schema facts (general_ledger_models + gl20261206a): journal entry
+-- id is the primary key and (company_id,id) is unique; lines join via
+-- composite (company_id,entry_id); base_debit/base_credit are NOT
+-- NULL with one-side/nonnegative CHECKs. A legacy/restored database
+-- may lack those constraints, so this check does not rely on them:
+-- it groups by (e.company_id, e.id) -- never e.id alone, which would
+-- merge same-id entries of different companies if the PK were absent
+-- -- and counts NULL base amounts explicitly instead of letting
+-- SUM() silently skip them (an all-NULL side sums to NULL and the
+-- imbalance comparison would vanish). Missing tables/columns report
+-- BLOCKED via the dependency check below.
 DO $diag$
 DECLARE r record; v text; dep text; dtbl text; dcols text; dcol text; missing text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('posted_journals_unbalanced', 'ledger_journal_entries', 'SELECT count(*)::text FROM (SELECT e.id FROM public.ledger_journal_entries e JOIN public.ledger_journal_lines l ON l.company_id=e.company_id AND l.entry_id=e.id WHERE e.status=''posted'' GROUP BY e.id HAVING abs(sum(l.base_debit)-sum(l.base_credit)) > 0.005) u', '0', 'ledger_journal_entries:id,company_id,status;ledger_journal_lines:company_id,entry_id,base_debit,base_credit')
+    ('posted_journals_unbalanced', 'ledger_journal_entries', 'SELECT count(*)::text FROM (SELECT e.company_id, e.id FROM public.ledger_journal_entries e JOIN public.ledger_journal_lines l ON l.company_id=e.company_id AND l.entry_id=e.id WHERE e.status=''posted'' GROUP BY e.company_id, e.id HAVING abs(coalesce(sum(l.base_debit),0)-coalesce(sum(l.base_credit),0)) > 0.005 OR count(*) FILTER (WHERE l.base_debit IS NULL OR l.base_credit IS NULL) > 0) u', '0 (includes entries with NULL base amounts)', 'ledger_journal_entries:id,company_id,status;ledger_journal_lines:company_id,entry_id,base_debit,base_credit'),
+    ('posted_journal_lines_null_base_amounts', 'ledger_journal_lines', 'SELECT count(*)::text FROM public.ledger_journal_lines l JOIN public.ledger_journal_entries e ON e.company_id=l.company_id AND e.id=l.entry_id WHERE e.status=''posted'' AND (l.base_debit IS NULL OR l.base_credit IS NULL)', '0 (schema declares NOT NULL; any row is legacy corruption)', 'ledger_journal_lines:company_id,entry_id,base_debit,base_credit;ledger_journal_entries:company_id,id,status'),
+    ('posted_journals_without_lines', 'ledger_journal_entries', 'SELECT count(*)::text FROM public.ledger_journal_entries e WHERE e.status=''posted'' AND NOT EXISTS (SELECT 1 FROM public.ledger_journal_lines l WHERE l.company_id=e.company_id AND l.entry_id=e.id)', '0', 'ledger_journal_entries:company_id,id,status;ledger_journal_lines:company_id,entry_id')
   ) AS t(label, tbl, q, expected, deps) LOOP
     -- Verify EVERY referenced table and column before executing;
     -- a missing dependency reports BLOCKED, never aborts the pack.

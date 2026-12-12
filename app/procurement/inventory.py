@@ -811,7 +811,10 @@ def get_purchase_order_received_quantities(
             received_subquery,
             received_subquery.c.po_item_id == item_model.id,
         )
-        .where(item_model.purchase_order_id == purchase_order_id)
+        .where(
+            item_model.company_id == company_id,
+            item_model.purchase_order_id == purchase_order_id,
+        )
         .order_by(item_model.id)
     ).all()
 
@@ -949,13 +952,10 @@ def receive_purchase_order(
             if line.bin_id else get_default_bin(db, company_id, warehouse.id, lock=True)
         )
         po_item_query = select(item_model).where(
+            item_model.company_id == company_id,
             item_model.id == line.purchase_order_item_id,
             item_model.purchase_order_id == order.id,
         )
-        if data.purchase_order_type == "manual":
-            po_item_query = po_item_query.where(
-                ManualPurchaseOrderItem.company_id == company_id
-            )
         po_item = db.scalar(po_item_query.with_for_update())
         if po_item is None:
             raise HTTPException(404, "Purchase order line not found")

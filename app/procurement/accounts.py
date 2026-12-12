@@ -792,6 +792,30 @@ def _inventory_receipt_cost_for_po_line(
     }
 
 
+def _inventory_settlement_source_fields(invoice, invoice_line, settlement):
+    """Resolve settlement source from its own invoice line, never loop state."""
+    if invoice_line is None or invoice_line.invoice_id != invoice.id:
+        raise HTTPException(409, "Inventory settlement invoice line is missing or belongs to another invoice")
+    regular_id = invoice_line.purchase_order_item_id
+    manual_id = invoice_line.manual_purchase_order_item_id
+    if bool(regular_id) == bool(manual_id):
+        raise HTTPException(409, "Inventory settlement invoice line must reference exactly one purchase-order item")
+    expected_line_id = regular_id or manual_id
+    if (
+        expected_line_id != settlement.get("po_line_id")
+        or invoice_line.purchase_order_id != invoice.purchase_order_id
+        or invoice_line.manual_purchase_order_id != invoice.manual_purchase_order_id
+        or not settlement.get("item_id")
+    ):
+        raise HTTPException(409, "Inventory settlement source does not match its invoice line and purchase order")
+    return {
+        "purchase_order_id": invoice.purchase_order_id,
+        "purchase_order_item_id": regular_id,
+        "manual_purchase_order_id": invoice.manual_purchase_order_id,
+        "manual_purchase_order_item_id": manual_id,
+    }
+
+
 def _ensure_inventory_account(db: Session, company_id: str, system_key: str):
     specs = {
         "inventory": ("1200", "Inventory", "asset", "debit"),
@@ -3449,15 +3473,16 @@ def prepare_invoice_ledger_posting(
         base_debit=Decimal("0"), base_credit=payable_base_credit,
     ))
     for invoice_line_id, settlement in inventory_line_costs.items():
+        source_invoice_line = invoice_lines_by_id.get(invoice_line_id)
+        source_fields = _inventory_settlement_source_fields(
+            invoice, source_invoice_line, settlement,
+        )
         db.add(InventoryInvoiceCostSettlement(
             company_id=company_id,
             invoice_id=invoice.id,
             invoice_line_id=invoice_line_id,
             po_line_id=settlement["po_line_id"],
-            purchase_order_id=invoice.purchase_order_id,
-            purchase_order_item_id=invoice_line.purchase_order_item_id,
-            manual_purchase_order_id=invoice.manual_purchase_order_id,
-            manual_purchase_order_item_id=invoice_line.manual_purchase_order_item_id,
+            **source_fields,
             item_id=settlement["item_id"],
             quantity=settlement["quantity"],
             currency=currency,

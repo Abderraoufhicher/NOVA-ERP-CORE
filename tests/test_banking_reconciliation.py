@@ -1504,3 +1504,58 @@ def test_posted_reversal_idempotency_requires_company_owned_posted_original(bank
     assert error.value.status_code == 409
     assert "no posted original entry" in error.value.detail
 
+def test_auto_match_and_candidates_exclude_journals_with_posted_reversals(bank_context):
+    c = bank_context
+    today = date.today()
+    original = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.entry_number == "JE-BANK-1",
+    ))
+    reversal = general_ledger.reverse_entry(
+        c["company"].id, original.id,
+        general_ledger.ReverseEntryInput(
+            period_id=c["period"].id, entry_date=today,
+            description="Reverse before auto-match",
+        ),
+        c["user"], c["db"],
+    )
+    posted = general_ledger.post_entry(
+        c["company"].id, reversal["id"], c["user"], c["db"]
+    )
+    assert posted["status"] == "posted"
+
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-AUTO-REV", bank_name="Example Bank",
+            display_name="Auto-match reversed source", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"], c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"], statement_number="ST-AUTO-REV",
+            period_start=today, period_end=today,
+            opening_balance=Decimal("0"), closing_balance=Decimal("100"),
+            lines=[banking.StatementLineInput(
+                transaction_date=today, description="Reversed deposit",
+                external_reference="AUTO-REV-1", direction="inflow",
+                amount=Decimal("100"),
+            )],
+        ),
+        c["user"], c["db"],
+    )
+    candidates = banking.reconciliation_candidates(
+        c["company"].id, statement["id"], c["user"], c["db"]
+    )
+    assert all(item["entry_id"] != original.id for item in candidates)
+    result = banking.auto_match_statement(
+        c["company"].id, statement["id"], c["user"], c["db"]
+    )
+    assert result["matched_count"] == 0
+    persisted = c["db"].get(BankStatementLine, statement["lines"][0]["id"])
+    assert persisted.status == "unmatched"
+    assert persisted.matched_journal_line_id is None
+

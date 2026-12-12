@@ -275,6 +275,7 @@ def get_quotation_context(
         )
         .where(
             ProcurementQuotation.id == quotation_id,
+            ProcurementQuotation.rfq_id == rfq_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
             ProcurementRFQSupplier.company_id == company_id,
             ProcurementSupplier.company_id == company_id,

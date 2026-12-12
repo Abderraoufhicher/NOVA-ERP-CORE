@@ -126,6 +126,7 @@ class ProcurementSupplier(Base):
             "supplier_code",
             name="uq_supplier_company_code",
         ),
+        UniqueConstraint("company_id", "id", name="uq_supplier_company_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -245,6 +246,7 @@ class ProcurementRFQ(Base):
             "rfq_number",
             name="uq_procurement_rfq_company_number",
         ),
+        UniqueConstraint("company_id", "id", name="uq_procurement_rfq_company_id"),
     )
 
     id: Mapped[str] = mapped_column(

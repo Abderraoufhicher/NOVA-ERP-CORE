@@ -114,8 +114,18 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
     if (!company?.id || running) return;
     setRunning(true); setError(""); setNotice("");
     try {
-      await runAccountingAIAudit(company.id, language);
-      setNotice(t.runDone);
+      const result = await runAccountingAIAudit(company.id, language);
+      const assessment = result?.asi_one || result?.fetch_ai;
+      if (assessment?.status === "completed") {
+        setNotice(t.assessmentDone);
+      } else if (["partial", "no_new_findings", "no_findings"].includes(assessment?.status)) {
+        setNotice(assessment.status === "partial" ? t.assessmentPartial : t.runDone);
+      } else if (assessment) {
+        setNotice(t.runDone);
+        setError(t.assessmentUnavailable);
+      } else {
+        setNotice(t.runDone);
+      }
       await load();
     } catch (e) {
       setError(e.message || t.error);

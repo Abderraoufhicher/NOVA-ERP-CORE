@@ -21,6 +21,13 @@ def _has_unique(bind, table, columns):
     )
 
 
+def _has_index(bind, table, name):
+    return any(
+        item.get("name") == name
+        for item in sa.inspect(bind).get_indexes(table)
+    )
+
+
 def _has_fk(bind, table, name):
     return any(
         item.get("name") == name
@@ -146,6 +153,17 @@ def upgrade():
         nullable=False,
     )
 
+    if not _has_index(
+        bind,
+        "procurement_rfq_suppliers",
+        "ix_procurement_rfq_suppliers_company_id",
+    ):
+        op.create_index(
+            "ix_procurement_rfq_suppliers_company_id",
+            "procurement_rfq_suppliers",
+            ["company_id"],
+        )
+
     _ensure_fk(
         bind,
         "procurement_rfq_suppliers",
@@ -199,6 +217,15 @@ def downgrade():
     ):
         if table in _tables(bind) and _has_fk(bind, table, name):
             op.drop_constraint(name, table, type_="foreignkey")
+
+    if (
+        "procurement_rfq_suppliers" in _tables(bind)
+        and _has_index(bind, "procurement_rfq_suppliers", "ix_procurement_rfq_suppliers_company_id")
+    ):
+        op.drop_index(
+            "ix_procurement_rfq_suppliers_company_id",
+            table_name="procurement_rfq_suppliers",
+        )
 
     if (
         "procurement_rfq_suppliers" in _tables(bind)

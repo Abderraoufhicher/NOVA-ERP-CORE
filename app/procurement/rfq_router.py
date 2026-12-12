@@ -561,6 +561,7 @@ def get_rfq_communications(company_id: str, rfq_id: str, db: Session = Depends(g
         )
         .where(
             RFQCommunicationLog.rfq_id == rfq.id,
+            ProcurementRFQSupplier.company_id == company_id,
             ProcurementSupplier.company_id == company_id,
         )
         .order_by(RFQCommunicationLog.created_at.desc())

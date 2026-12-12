@@ -923,6 +923,16 @@ def test_tracking_history_never_joins_a_foreign_company_movement(costing_db, mon
     )
     db.add_all([foreign_warehouse, foreign_item])
     db.flush()
+    foreign_serial = InventorySerial(
+        company_id=foreign_company.id,
+        item_id=foreign_item.id,
+        serial_number="FOREIGN-SERIAL-001",
+        current_warehouse_id=foreign_warehouse.id,
+        status="in_stock",
+        created_by=ctx["user"].id,
+    )
+    db.add(foreign_serial)
+    db.flush()
     foreign_movement = InventoryMovement(
         company_id=foreign_company.id,
         warehouse_id=foreign_warehouse.id,
@@ -939,6 +949,7 @@ def test_tracking_history_never_joins_a_foreign_company_movement(costing_db, mon
         InventoryMovementTracking(
             company_id=ctx["company"].id,
             movement_id=foreign_movement.id,
+            serial_id=foreign_serial.id,
             quantity=Decimal("1"),
         )
     )

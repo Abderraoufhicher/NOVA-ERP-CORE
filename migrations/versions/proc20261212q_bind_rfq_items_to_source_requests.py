@@ -34,6 +34,10 @@ def _has_check(bind, table, name):
     return any(item.get("name") == name for item in sa.inspect(bind).get_check_constraints(table))
 
 
+def _has_index(bind, table, name):
+    return any(item.get("name") == name for item in sa.inspect(bind).get_indexes(table))
+
+
 def upgrade():
     bind = op.get_bind()
     tables = _tables(bind)
@@ -112,10 +116,23 @@ def upgrade():
         )
 
 
+    if not _has_index(bind, "procurement_rfq_items", "ix_procurement_rfq_items_source_purchase_request_id"):
+        op.create_index(
+            "ix_procurement_rfq_items_source_purchase_request_id",
+            "procurement_rfq_items",
+            ["source_purchase_request_id"],
+        )
+
+
 def downgrade():
     bind = op.get_bind()
     tables = _tables(bind)
     if "procurement_rfq_items" in tables:
+        if _has_index(bind, "procurement_rfq_items", "ix_procurement_rfq_items_source_purchase_request_id"):
+            op.drop_index(
+                "ix_procurement_rfq_items_source_purchase_request_id",
+                table_name="procurement_rfq_items",
+            )
         if _has_fk(bind, "procurement_rfq_items", SOURCE_FK):
             op.drop_constraint(SOURCE_FK, "procurement_rfq_items", type_="foreignkey")
         if _has_fk(bind, "procurement_rfq_items", RFQ_FK):

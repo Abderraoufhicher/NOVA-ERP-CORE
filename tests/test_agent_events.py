@@ -108,7 +108,7 @@ def test_agent_event_is_persisted_and_idempotent(agent_event_client):
 
 
 def test_agent_event_rejects_reused_key_with_different_content(agent_event_client):
-    client, company_id = agent_event_client
+    client, company_id, foreign_rfq_id = agent_event_client
     payload = event_payload(company_id)
     assert client.post("/agents/events", json=payload).status_code == 201
 
@@ -119,7 +119,7 @@ def test_agent_event_rejects_reused_key_with_different_content(agent_event_clien
 
 
 def test_agent_event_accepts_all_supported_procurement_event_types(agent_event_client):
-    client, company_id = agent_event_client
+    client, company_id, foreign_rfq_id = agent_event_client
     event_sources = {
         "request_status": "procurement_manager",
         "agent_status": "procurement_manager",
@@ -152,7 +152,7 @@ def test_agent_event_rejects_rfq_owned_by_another_company(agent_event_client):
 
 
 def test_agent_event_rejects_oversized_payload(agent_event_client):
-    client, company_id = agent_event_client
+    client, company_id, foreign_rfq_id = agent_event_client
     payload = event_payload(company_id)
     payload["payload"] = {"details": "x" * 25_000}
     response = client.post("/agents/events", json=payload)

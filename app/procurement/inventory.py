@@ -1120,6 +1120,7 @@ def receive_purchase_order(
         receipt_line = receipt_line_model(
             company_id=company_id,
             receipt_id=receipt.id,
+            purchase_order_id=order.id,
             purchase_order_item_id=po_item.id,
             item_id=item.id,
             quantity=requested_quantity,

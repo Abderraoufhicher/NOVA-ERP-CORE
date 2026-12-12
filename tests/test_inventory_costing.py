@@ -1459,14 +1459,16 @@ def test_inventory_movement_tracking_is_bound_to_the_exact_item():
     assert "item_id" in InventoryMovementTracking.__table__.columns
     assert InventoryMovement.__table__.constraints
     assert any(
-        constraint.name == "uq_inventory_movement_company_item_id"
-        and tuple(constraint.columns.keys()) == ("company_id", "id", "item_id")
-        for constraint in InventoryMovement.__table__.constraints
+        index.name == "uq_inventory_movement_company_item_id"
+        and tuple(column.name for column in index.columns) == ("company_id", "id", "item_id")
+        and index.unique
+        for index in InventoryMovement.__table__.indexes
     )
     assert any(
-        constraint.name == "uq_inventory_serial_company_item_id"
-        and tuple(constraint.columns.keys()) == ("company_id", "item_id", "id")
-        for constraint in InventorySerial.__table__.constraints
+        index.name == "uq_inventory_serial_company_item_id"
+        and tuple(column.name for column in index.columns) == ("company_id", "item_id", "id")
+        and index.unique
+        for index in InventorySerial.__table__.indexes
     )
 
     tracking_fks = foreign_keys(InventoryMovementTracking.__table__)

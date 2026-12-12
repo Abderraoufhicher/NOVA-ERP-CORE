@@ -238,7 +238,7 @@ def add_registered_employee(
         and payload.role != "procurement_user"
     ):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 "Award approval can only be delegated "
                 "to a procurement user"

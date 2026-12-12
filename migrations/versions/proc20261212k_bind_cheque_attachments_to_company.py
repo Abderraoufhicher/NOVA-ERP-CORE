@@ -56,7 +56,12 @@ def upgrade():
     if "company_id" not in _columns(bind, "accounts_cheque_request_attachments"):
         op.add_column(
             "accounts_cheque_request_attachments",
-            sa.Column("company_id", sa.String(length=36), nullable=True),
+            sa.Column(
+                "company_id",
+                sa.String(length=36),
+                sa.ForeignKey("companies.id", ondelete="CASCADE"),
+                nullable=True,
+            ),
         )
 
     bind.execute(sa.text("""

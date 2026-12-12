@@ -489,6 +489,29 @@ def test_bank_transfer_is_company_scoped_balanced_and_idempotent(bank_context):
     )) == 1
 
 
+
+def test_manual_general_ledger_cannot_forge_bank_transfer_reference(bank_context):
+    c = bank_context
+    payload = general_ledger.JournalEntryCreate(
+        period_id=c["period"].id, entry_date=date.today(),
+        description="Forged bank transfer reference", currency="AED",
+        exchange_rate=Decimal("1"), reference_type="bank_transfer",
+        reference_id="FORGED-TRANSFER",
+        lines=[
+            general_ledger.JournalLineInput(
+                account_id=c["bank_gl"].id, description="Debit", debit=Decimal("10"), credit=Decimal("0"),
+            ),
+            general_ledger.JournalLineInput(
+                account_id=c["revenue"].id, description="Credit", debit=Decimal("0"), credit=Decimal("10"),
+            ),
+        ],
+    )
+    with pytest.raises(HTTPException) as error:
+        general_ledger.create_entry(c["company"].id, payload, c["user"], c["db"])
+    assert error.value.status_code == 422
+    assert "controlled bank-transfer workflow" in error.value.detail
+
+
 def test_bank_transfer_rejects_foreign_company_destination_account(bank_context):
     c = bank_context
     today = date.today()

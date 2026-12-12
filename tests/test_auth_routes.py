@@ -97,6 +97,7 @@ def verify_registered_user(client, monkeypatch):
     )
 
     assert verification.status_code == 200
+    return response.json()
 
 
 
@@ -121,17 +122,10 @@ def test_logout_revokes_the_current_access_token(client, monkeypatch):
 
 
 def test_mfa_challenge_token_cannot_authenticate_regular_api_routes(client, monkeypatch):
-    monkeypatch.setattr(
-        auth_router,
-        "send_verification_email",
-        lambda user, token: None,
-    )
-    registration = register_user(client)
-    assert registration.status_code == 201
-    verify_registered_user(client, monkeypatch)
+    registration = verify_registered_user(client, monkeypatch)
 
     challenge_token = create_access_token(
-        str(registration.json()["id"]),
+        str(registration["id"]),
         expires_minutes=5,
         token_type="mfa_challenge",
     )

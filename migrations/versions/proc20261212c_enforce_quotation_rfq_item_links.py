@@ -153,6 +153,13 @@ def upgrade():
         "uq_procurement_quotation_id_rfq",
     )
 
+    _ensure_unique(
+        bind,
+        "procurement_quotations",
+        ("rfq_id", "id"),
+        "uq_procurement_quotation_rfq_id",
+    )
+
     op.alter_column(
         "procurement_quotations",
         "rfq_id",
@@ -246,6 +253,7 @@ def downgrade():
 
     for table, columns, name in (
         ("procurement_quotations", ("id", "rfq_id"), "uq_procurement_quotation_id_rfq"),
+        ("procurement_quotations", ("rfq_id", "id"), "uq_procurement_quotation_rfq_id"),
         ("procurement_rfq_items", ("id", "rfq_id"), "uq_procurement_rfq_item_id_rfq"),
     ):
         if table in tables and _has_unique(bind, table, columns):

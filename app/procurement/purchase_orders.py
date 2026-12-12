@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
-    DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
+    CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
     UniqueConstraint, select,
 )
 from sqlalchemy.exc import IntegrityError
@@ -131,6 +131,10 @@ class PurchaseOrder(Base):
 class PurchaseOrderItem(Base):
     __tablename__ = "procurement_purchase_order_items"
     __table_args__ = (
+        CheckConstraint(
+            "source_quotation_item_id IS NULL OR source_quotation_id IS NOT NULL",
+            name="ck_po_item_source_quotation_required",
+        ),
         UniqueConstraint("company_id", "id", name="uq_purchase_order_item_company_id"),
         UniqueConstraint("company_id", "purchase_order_id", "id", name="uq_purchase_order_item_company_order_id"),
         ForeignKeyConstraint(

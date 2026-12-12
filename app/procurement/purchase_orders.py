@@ -52,6 +52,7 @@ class PurchaseOrder(Base):
         UniqueConstraint("award_decision_id", name="uq_po_award_decision"),
         UniqueConstraint("company_id", "po_number", name="uq_po_company_number"),
         UniqueConstraint("company_id", "id", name="uq_po_company_id"),
+        UniqueConstraint("rfq_id", "id", name="uq_po_rfq_id"),
         ForeignKeyConstraint(
             ["company_id", "award_decision_id"],
             ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
@@ -123,11 +124,26 @@ class PurchaseOrderItem(Base):
             name="fk_purchase_order_item_company_order",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["rfq_id", "purchase_order_id"],
+            ["procurement_purchase_orders.rfq_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_item_matching_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "source_quotation_item_id"],
+            ["procurement_quotation_items.rfq_id", "procurement_quotation_items.id"],
+            name="fk_purchase_order_item_matching_quotation_rfq",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
     )
     purchase_order_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_purchase_orders.id"), nullable=False, index=True

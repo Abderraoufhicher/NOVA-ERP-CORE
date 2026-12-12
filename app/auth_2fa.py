@@ -142,6 +142,13 @@ PRIVILEGED_COMPANY_ROLES = frozenset({
     "company_admin_limited",
     "hr_manager",
     "accounts_manager",
+    # Enterprise roles with company-wide read/approve reach; the
+    # read-only auditor/board see everything, so they are privileged
+    # for MFA purposes even though they cannot write.
+    "general_manager",
+    "finance_manager",
+    "board_member",
+    "internal_auditor",
 })
 
 

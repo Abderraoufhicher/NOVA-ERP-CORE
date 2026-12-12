@@ -9,11 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # Canonical allowlist of company roles. Input schemas use the Literal
 # below so unknown/free-form roles are rejected with 422; members.py
-# re-checks against KNOWN_ROLES as defense in depth. The DB column is
-# still a free-form String(40) with a write-role default
-# ("procurement_user", is_active=True) -- tightening that needs a
-# migration (CHECK constraint + least-privilege defaults), out of
-# scope here.
+# re-checks against KNOWN_ROLES as defense in depth. The DB column
+# carries a matching CHECK constraint (ck_company_membership_role,
+# extended by ent20261213a) and least-privilege defaults
+# (role="viewer", is_active=False). Module access per role lives in
+# app/permissions.py; only a full company_admin may assign the
+# enterprise roles below (members.assert_can_assign).
 KNOWN_ROLES = (
     "company_admin",
     "company_admin_limited",
@@ -24,6 +25,17 @@ KNOWN_ROLES = (
     "accounts_manager",
     "accounts_clerk",
     "hr_manager",
+    # Enterprise expansion (batch 1): executive, finance, audit and
+    # the new operational modules. See app/permissions.py.
+    "general_manager",
+    "finance_manager",
+    "board_member",
+    "internal_auditor",
+    "sales_manager",
+    "sales_user",
+    "quality_manager",
+    "quality_user",
+    "project_manager",
 )
 
 MembershipRole = Literal[
@@ -36,6 +48,15 @@ MembershipRole = Literal[
     "accounts_manager",
     "accounts_clerk",
     "hr_manager",
+    "general_manager",
+    "finance_manager",
+    "board_member",
+    "internal_auditor",
+    "sales_manager",
+    "sales_user",
+    "quality_manager",
+    "quality_user",
+    "project_manager",
 ]
 
 
@@ -58,6 +79,15 @@ class MembershipInvite(BaseModel):
         "accounts_manager",
         "accounts_clerk",
         "hr_manager",
+        "general_manager",
+        "finance_manager",
+        "board_member",
+        "internal_auditor",
+        "sales_manager",
+        "sales_user",
+        "quality_manager",
+        "quality_user",
+        "project_manager",
     ] = "requester"
     can_approve_awards: bool = False
 

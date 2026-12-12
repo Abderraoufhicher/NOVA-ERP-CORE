@@ -31,7 +31,6 @@ from app.procurement.inventory_models import (
     InventorySerial,
     InventoryMovementTracking,
     InventoryLotBalance,
-    InventorySerial,
     InventoryReceipt,
     InventoryReceiptLine,
     ManualInventoryReceipt,

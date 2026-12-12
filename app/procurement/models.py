@@ -9,6 +9,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Numeric,
     String,
     Text,
@@ -154,6 +155,13 @@ class ProcurementSupplier(Base):
 
 class SupplierContact(Base):
     __tablename__ = "supplier_contacts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "supplier_id",
+            name="uq_supplier_contact_id_supplier",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
@@ -325,6 +333,16 @@ class ProcurementRFQSupplier(Base):
             "rfq_id", "supplier_id", "communication_channel",
             name="uq_procurement_rfq_supplier_channel",
         ),
+        UniqueConstraint(
+            "rfq_id", "id",
+            name="uq_procurement_rfq_supplier_rfq_id",
+        ),
+        ForeignKeyConstraint(
+            ["contact_id", "supplier_id"],
+            ["supplier_contacts.id", "supplier_contacts.supplier_id"],
+            name="fk_rfq_supplier_contact_same_supplier",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -466,7 +484,18 @@ class RFQAgentRun(Base):
 
 class RFQCommunicationLog(Base):
     __tablename__ = "rfq_communication_logs"
-    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_rfq_communication_idempotency"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "idempotency_key",
+            name="uq_rfq_communication_idempotency",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "rfq_supplier_id"],
+            ["procurement_rfq_suppliers.rfq_id", "procurement_rfq_suppliers.id"],
+            name="fk_rfq_communication_log_matching_invitation",
+            ondelete="RESTRICT",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
     rfq_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfqs.id"), nullable=False, index=True)
     rfq_supplier_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfq_suppliers.id"), nullable=False, index=True)

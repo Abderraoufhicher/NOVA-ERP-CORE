@@ -250,6 +250,11 @@ class InventoryReceiptLine(Base):
         String(36), primary_key=True, default=inventory_id
     )
     __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_inventory_receipt_line_quantity_positive"),
+        UniqueConstraint(
+            "company_id", "receipt_id", "purchase_order_item_id",
+            name="uq_inventory_receipt_line_receipt_po_item",
+        ),
         UniqueConstraint("company_id", "id", name="uq_inventory_receipt_line_company_id"),
         UniqueConstraint("company_id", "id", "item_id", name="uq_inventory_receipt_line_company_item"),
         ForeignKeyConstraint(
@@ -421,6 +426,11 @@ class ManualInventoryReceiptLine(Base):
         String(36), primary_key=True, default=inventory_id
     )
     __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_manual_inventory_receipt_line_quantity_positive"),
+        UniqueConstraint(
+            "company_id", "receipt_id", "purchase_order_item_id",
+            name="uq_manual_inventory_receipt_line_receipt_po_item",
+        ),
         UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_line_company_id"),
         UniqueConstraint("company_id", "id", "item_id", name="uq_manual_inventory_receipt_line_company_item"),
         ForeignKeyConstraint(

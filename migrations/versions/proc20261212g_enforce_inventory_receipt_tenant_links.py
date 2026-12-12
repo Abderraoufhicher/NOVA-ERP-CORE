@@ -74,7 +74,7 @@ def upgrade():
         "inventory_warehouses", "inventory_bins", "inventory_items",
         "inventory_receipts", "inventory_receipt_lines",
         "manual_inventory_receipts", "manual_inventory_receipt_lines",
-        "inventory_movements", "procurement_purchase_orders",
+        "inventory_movements", "inventory_movement_tracking", "procurement_purchase_orders",
         "procurement_purchase_order_items",
         "procurement_manual_purchase_orders",
         "procurement_manual_purchase_order_items",
@@ -142,6 +142,14 @@ def upgrade():
            OR r.purchase_order_id <> poi.purchase_order_id
         """)
 
+    _assert_no_violations(bind, "movement tracking",
+        """
+        SELECT COUNT(*)
+        FROM inventory_movement_tracking tracking
+        LEFT JOIN inventory_movements movement ON movement.id = tracking.movement_id
+        WHERE movement.id IS NULL OR movement.company_id <> tracking.company_id
+        """)
+
     _assert_no_violations(bind, "inventory movement",
         """
         SELECT COUNT(*)
@@ -171,6 +179,7 @@ def upgrade():
     _ensure_unique("inventory_warehouses", ("company_id", "id"), "uq_inventory_warehouse_company_id")
     _ensure_unique("inventory_bins", ("company_id", "id"), "uq_inventory_bin_company_id")
     _ensure_unique("inventory_receipts", ("company_id", "id"), "uq_inventory_receipt_company_id")
+    _ensure_unique("inventory_movements", ("company_id", "id"), "uq_inventory_movement_company_id")
     _ensure_unique("manual_inventory_receipts", ("company_id", "id"), "uq_manual_inventory_receipt_company_id")
     _ensure_unique("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id")
     _ensure_unique("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id")
@@ -237,6 +246,9 @@ def upgrade():
             ("bin_id", "inventory_bins"),
             ("receipt_line_id", "inventory_receipt_lines"),
         ],
+        "inventory_movement_tracking": [
+            ("movement_id", "inventory_movements"),
+        ],
     }.items():
         for column, parent in mappings:
             _drop_single_fk(table, column, parent)
@@ -280,6 +292,8 @@ def upgrade():
                "inventory_receipt_lines", ("company_id", "receipt_line_id"), ("company_id", "id"))
     _ensure_fk("inventory_movements", "fk_inventory_movement_company_manual_receipt_line",
                "manual_inventory_receipt_lines", ("company_id", "source_receipt_line_id"), ("company_id", "id"))
+    _ensure_fk("inventory_movement_tracking", "fk_inventory_movement_tracking_company_movement",
+               "inventory_movements", ("company_id", "movement_id"), ("company_id", "id"))
 
 
 def downgrade():
@@ -311,6 +325,9 @@ def downgrade():
             "fk_inventory_movement_company_bin",
             "fk_inventory_movement_company_receipt_line",
             "fk_inventory_movement_company_manual_receipt_line",
+        ],
+        "inventory_movement_tracking": [
+            "fk_inventory_movement_tracking_company_movement",
         ],
     }
     for table, names in composite_fks.items():

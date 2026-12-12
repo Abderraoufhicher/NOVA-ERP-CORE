@@ -119,6 +119,7 @@ class PurchaseOrderItem(Base):
     __tablename__ = "procurement_purchase_order_items"
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_purchase_order_item_company_id"),
+        UniqueConstraint("company_id", "purchase_order_id", "id", name="uq_purchase_order_item_company_order_id"),
         ForeignKeyConstraint(
             ["company_id", "purchase_order_id"],
             ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],

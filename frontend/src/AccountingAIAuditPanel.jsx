@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, RefreshCw, ShieldAlert, CheckCircle2, Clock3 } from "lucide-react";
 import {
   getAccountingAIAuditFindings,
@@ -79,9 +79,14 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const loadRequestRef = useRef(0);
 
   const load = useCallback(async () => {
-    if (!company?.id) return;
+    if (!company?.id) {
+      loadRequestRef.current += 1;
+      return;
+    }
+    const requestId = ++loadRequestRef.current;
     setLoading(true);
     setError("");
     try {
@@ -89,6 +94,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
         getAccountingAIAuditFindings(company.id, ""),
         getAccountingAIAgentReports(company.id),
       ]);
+      if (requestId !== loadRequestRef.current) return;
       if (rowsResult.status === "rejected") throw rowsResult.reason;
       setFindings(Array.isArray(rowsResult.value) ? rowsResult.value : []);
       if (reportsResult.status === "fulfilled") {
@@ -99,9 +105,9 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
         setError(reportsResult.reason?.message || t.error);
       }
     } catch (e) {
-      setError(e.message || t.error);
+      if (requestId === loadRequestRef.current) setError(e.message || t.error);
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestRef.current) setLoading(false);
     }
   }, [company?.id, t.error]);
 

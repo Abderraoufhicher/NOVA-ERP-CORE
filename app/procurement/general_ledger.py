@@ -797,6 +797,74 @@ def _validate_inventory_cost_journal_source(
         raise HTTPException(409, "Inventory cost journal lines do not match the immutable valuation amount and accounts")
 
 
+def _validate_bank_transfer_journal_source(db: Session, company_id: str, journal: JournalEntry):
+    """Fail closed if a bank-transfer draft no longer matches the controlled transfer shape."""
+    if not journal.reference_id or not str(journal.reference_id).strip():
+        raise HTTPException(409, "A bank transfer journal must retain its transfer reference")
+    if not str(journal.idempotency_key or "").startswith("bank-transfer:"):
+        raise HTTPException(409, "A bank transfer journal is missing its controlled idempotency identity")
+    lines = db.scalars(select(JournalLine).where(
+        JournalLine.company_id == company_id,
+        JournalLine.entry_id == journal.id,
+    ).with_for_update()).all()
+    if len(lines) not in (2, 4) or any(line.is_base_only_valuation for line in lines):
+        raise HTTPException(409, "A bank transfer journal must contain exactly two bank lines and an optional fee pair")
+    for line in lines:
+        debit, credit = Decimal(str(line.debit or 0)), Decimal(str(line.credit or 0))
+        if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+            raise HTTPException(409, "A bank transfer journal contains an invalid debit/credit line")
+
+    account_ids = {line.account_id for line in lines}
+    bank_accounts = db.scalars(select(BankAccount).where(
+        BankAccount.company_id == company_id,
+        BankAccount.ledger_account_id.in_(account_ids),
+    ).with_for_update()).all()
+    bank_by_ledger = {item.ledger_account_id: item for item in bank_accounts}
+    if len(bank_by_ledger) != 2 or len(bank_accounts) != 2:
+        raise HTTPException(409, "A bank transfer must reference exactly two distinct bank accounts owned by this company")
+    if any(item.currency != journal.currency for item in bank_accounts):
+        raise HTTPException(409, "A bank transfer journal currency must match both linked bank accounts")
+
+    bank_debits = []
+    bank_credits = []
+    non_bank_lines = []
+    for line in lines:
+        if line.account_id in bank_by_ledger:
+            if Decimal(str(line.debit or 0)) > 0:
+                bank_debits.append(line)
+            else:
+                bank_credits.append(line)
+        else:
+            non_bank_lines.append(line)
+    if len(bank_debits) != 1 or len(bank_credits) != (1 if len(lines) == 2 else 2):
+        raise HTTPException(409, "A bank transfer must debit one destination bank and credit one source bank")
+    destination_amount = Decimal(str(bank_debits[0].debit))
+    source_amount = sum((Decimal(str(line.credit)) for line in bank_credits), Decimal("0"))
+    fee = source_amount - destination_amount
+    if destination_amount <= 0 or fee < 0:
+        raise HTTPException(409, "A bank transfer must have a positive amount and a non-negative fee")
+    if len(lines) == 2:
+        if fee != 0 or non_bank_lines:
+            raise HTTPException(409, "A fee-free bank transfer must contain only its two bank lines")
+    else:
+        if fee <= 0 or len(non_bank_lines) != 2:
+            raise HTTPException(409, "A fee-bearing bank transfer must contain one expense debit and its matching source-bank credit")
+        fee_debits = [line for line in non_bank_lines
+                      if Decimal(str(line.debit)) == fee and Decimal(str(line.credit)) == 0]
+        if len(fee_debits) != 1 or any(
+            Decimal(str(line.debit)) != 0 or Decimal(str(line.credit)) != fee
+            for line in non_bank_lines if line is not fee_debits[0]
+        ):
+            raise HTTPException(409, "The bank transfer fee lines do not reconcile to the source-bank debit")
+        fee_account = db.scalar(select(LedgerAccount).where(
+            LedgerAccount.company_id == company_id,
+            LedgerAccount.id == fee_debits[0].account_id,
+            LedgerAccount.account_type == "expense",
+        ))
+        if fee_account is None:
+            raise HTTPException(409, "A bank transfer fee must use an expense account owned by this company")
+
+
 @router.post("/entries/{entry_id}/post")
 def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user, write=True)
@@ -809,6 +877,8 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
         _validate_inventory_cost_journal_source(
             db, company_id=company_id, journal=row,
         )
+    if row.reference_type == "bank_transfer":
+        _validate_bank_transfer_journal_source(db, company_id=company_id, journal=row)
     if row.status == "posted":
         if row.reference_type == "supplier_payment":
             payment = db.scalar(select(AccountsInstallmentPayment).where(

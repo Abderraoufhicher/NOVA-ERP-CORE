@@ -4,7 +4,7 @@ import sqlalchemy as sa
 
 
 revision = "auth20261212a"
-down_revision = "ivfx20261210a"
+down_revision = ("ivfx20261210a", "aib20261211b")
 branch_labels = None
 depends_on = None
 

@@ -1736,3 +1736,27 @@ def test_rfq_model_enforces_same_company_purchase_request_reference():
         "company_id", "id",
     )
 
+def test_purchase_order_model_binds_every_source_field_to_award_decision():
+    from app.procurement.award_models import ProcurementAwardDecision
+    from app.procurement.purchase_orders import PurchaseOrder
+
+    award = ProcurementAwardDecision.__table__
+    order = PurchaseOrder.__table__
+    assert (
+        "company_id", "id", "rfq_id", "quotation_id", "supplier_id",
+    ) in {
+        tuple(constraint.columns.keys())
+        for constraint in award.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    source_fk = next(
+        constraint for constraint in order.foreign_key_constraints
+        if constraint.name == "fk_po_company_award_source_chain"
+    )
+    assert tuple(element.parent.name for element in source_fk.elements) == (
+        "company_id", "award_decision_id", "rfq_id", "quotation_id", "supplier_id",
+    )
+    assert tuple(element.column.name for element in source_fk.elements) == (
+        "company_id", "id", "rfq_id", "quotation_id", "supplier_id",
+    )
+

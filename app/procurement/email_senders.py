@@ -209,8 +209,22 @@ def list_email_sender_audit(company_id: str, db: Session = Depends(get_db), user
     _membership(db, company_id, user)
     rows = db.execute(
         select(EmailSenderAudit, ProcurementRFQ.rfq_number)
-        .join(ProcurementRFQ, ProcurementRFQ.id == EmailSenderAudit.rfq_id)
-        .where(EmailSenderAudit.company_id == company_id)
+        .join(
+            ProcurementRFQ,
+            ProcurementRFQ.id == EmailSenderAudit.rfq_id,
+        )
+        .outerjoin(
+            EmailSenderProfile,
+            EmailSenderProfile.id == EmailSenderAudit.sender_profile_id,
+        )
+        .where(
+            EmailSenderAudit.company_id == company_id,
+            ProcurementRFQ.company_id == company_id,
+            (
+                EmailSenderAudit.sender_profile_id.is_(None)
+                | (EmailSenderProfile.company_id == company_id)
+            ),
+        )
         .order_by(EmailSenderAudit.created_at.desc())
         .limit(100)
     ).all()

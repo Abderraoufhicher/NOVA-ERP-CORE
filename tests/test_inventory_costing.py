@@ -61,16 +61,17 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
             "fk_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
         },
         InventoryReceiptLine: {
-            "fk_inventory_receipt_line_company_receipt": ("company_id", "receipt_id"),
+            "fk_inventory_receipt_line_company_receipt_order": ("company_id", "receipt_id", "purchase_order_id"),
             "fk_inventory_receipt_line_company_item": ("company_id", "item_id"),
-            "fk_inventory_receipt_line_company_po_item": ("company_id", "purchase_order_item_id"),
+            "fk_inventory_receipt_line_company_order_po_item": ("company_id", "purchase_order_id", "purchase_order_item_id"),
         },
         ManualInventoryReceipt: {
             "fk_manual_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
         },
         ManualInventoryReceiptLine: {
-            "fk_manual_inventory_receipt_line_company_receipt": ("company_id", "receipt_id"),
+            "fk_manual_inventory_receipt_line_company_receipt_order": ("company_id", "receipt_id", "purchase_order_id"),
             "fk_manual_inventory_receipt_line_company_item": ("company_id", "item_id"),
+            "fk_manual_inventory_receipt_line_company_order_po_item": ("company_id", "purchase_order_id", "purchase_order_item_id"),
         },
         InventoryMovement: {
             "fk_inventory_movement_company_warehouse": ("company_id", "warehouse_id"),

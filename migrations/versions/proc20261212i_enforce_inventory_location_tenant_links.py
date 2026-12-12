@@ -37,16 +37,6 @@ def _ensure_fk(bind, table, name, referred_table, local_columns, remote_columns)
         )
 
 
-def _drop_single_fk(bind, table, column, referred_table):
-    for fk in sa.inspect(bind).get_foreign_keys(table):
-        if (
-            fk.get("name")
-            and tuple(fk.get("constrained_columns") or ()) == (column,)
-            and fk.get("referred_table") == referred_table
-        ):
-            op.drop_constraint(fk["name"], table, type_="foreignkey")
-
-
 def _assert_clean(bind, label, sql):
     count = int(bind.execute(sa.text(sql)).scalar_one() or 0)
     if count:
@@ -165,18 +155,6 @@ def upgrade():
     _ensure_fk(bind, "inventory_serials", "fk_inventory_serial_company_item_lot",
                "inventory_lots", ("company_id", "item_id", "lot_id"),
                ("company_id", "item_id", "id"))
-
-    # Replace legacy single-column location FKs with the company-aware constraints above.
-    _drop_single_fk(bind, "inventory_balances", "warehouse_id", "inventory_warehouses")
-    _drop_single_fk(bind, "inventory_balances", "item_id", "inventory_items")
-    _drop_single_fk(bind, "inventory_balances", "bin_id", "inventory_bins")
-    _drop_single_fk(bind, "inventory_lot_balances", "warehouse_id", "inventory_warehouses")
-    _drop_single_fk(bind, "inventory_lot_balances", "item_id", "inventory_items")
-    _drop_single_fk(bind, "inventory_lot_balances", "bin_id", "inventory_bins")
-    _drop_single_fk(bind, "inventory_serials", "current_warehouse_id", "inventory_warehouses")
-    _drop_single_fk(bind, "inventory_serials", "current_bin_id", "inventory_bins")
-    _drop_single_fk(bind, "inventory_serials", "last_movement_id", "inventory_movements")
-
 
 def downgrade():
     bind = op.get_bind()

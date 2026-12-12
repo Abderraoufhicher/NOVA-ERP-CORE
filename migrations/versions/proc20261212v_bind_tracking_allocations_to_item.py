@@ -12,7 +12,7 @@ depends_on = None
 
 def upgrade():
     bind = op.get_bind()
-    required = {"inventory_movements", "inventory_lots", "inventory_serials", "inventory_movement_tracking"}
+    required = {"inventory_movements", "inventory_lots", "inventory_serials", "inventory_movement_tracking", "inventory_cost_transactions"}
     missing = required - set(inspector.get_table_names())
     if missing:
         raise RuntimeError(
@@ -46,6 +46,27 @@ def upgrade():
             "Resolve these records before retrying; no tracking data was changed."
         )
 
+    cost_mismatch = bind.execute(sa.text("""
+        SELECT COUNT(*)
+        FROM inventory_cost_transactions AS cost
+        JOIN inventory_movements AS movement
+          ON movement.company_id = cost.company_id
+         AND movement.id = cost.movement_id
+        LEFT JOIN inventory_movements AS reference_movement
+          ON reference_movement.company_id = cost.company_id
+         AND reference_movement.id = cost.reference_movement_id
+        WHERE cost.warehouse_id <> movement.warehouse_id
+           OR cost.item_id <> movement.item_id
+           OR (cost.reference_movement_id IS NOT NULL AND
+               (reference_movement.id IS NULL OR reference_movement.item_id <> cost.item_id))
+    """)).scalar_one()
+    if cost_mismatch:
+        raise RuntimeError(
+            f"Inventory tracking item-link migration blocked: {cost_mismatch} cost transaction row(s) "
+            "do not match their movement warehouse/item or reference movement item. "
+            "Resolve these records before retrying; no valuation data was changed."
+        )
+
     columns = {column["name"] for column in sa.inspect(bind).get_columns("inventory_movement_tracking")}
     if "item_id" not in columns:
         with op.batch_alter_table("inventory_movement_tracking") as batch:
@@ -75,6 +96,7 @@ def upgrade():
     # on SQLite). PostgreSQL and SQLite both accept these as FK parent keys.
     index_specs = (
         ("inventory_movements", "uq_inventory_movement_company_item_id", ["company_id", "id", "item_id"]),
+        ("inventory_movements", "uq_inventory_movement_company_warehouse_item_id", ["company_id", "id", "warehouse_id", "item_id"]),
         ("inventory_serials", "uq_inventory_serial_company_item_id", ["company_id", "item_id", "id"]),
     )
     for table, name, columns in index_specs:
@@ -118,6 +140,25 @@ def upgrade():
                     ondelete="RESTRICT",
                 )
 
+    cost_fks = {item.get("name") for item in sa.inspect(bind).get_foreign_keys("inventory_cost_transactions")}
+    with op.batch_alter_table("inventory_cost_transactions") as batch:
+        if "fk_inventory_cost_company_movement_location_item" not in cost_fks:
+            batch.create_foreign_key(
+                "fk_inventory_cost_company_movement_location_item",
+                "inventory_movements",
+                ["company_id", "movement_id", "warehouse_id", "item_id"],
+                ["company_id", "id", "warehouse_id", "item_id"],
+                ondelete="RESTRICT",
+            )
+        if "fk_inventory_cost_company_reference_movement_item" not in cost_fks:
+            batch.create_foreign_key(
+                "fk_inventory_cost_company_reference_movement_item",
+                "inventory_movements",
+                ["company_id", "reference_movement_id", "item_id"],
+                ["company_id", "id", "item_id"],
+                ondelete="RESTRICT",
+            )
+
 
 def downgrade():
     bind = op.get_bind()
@@ -133,8 +174,18 @@ def downgrade():
                 if name in fks:
                     batch.drop_constraint(name, type_="foreignkey")
             batch.drop_column("item_id")
+    cost_fks = {item.get("name") for item in sa.inspect(bind).get_foreign_keys("inventory_cost_transactions")}
+    with op.batch_alter_table("inventory_cost_transactions") as batch:
+        for name in (
+            "fk_inventory_cost_company_reference_movement_item",
+            "fk_inventory_cost_company_movement_location_item",
+        ):
+            if name in cost_fks:
+                batch.drop_constraint(name, type_="foreignkey")
+
     for table, name in (
         ("inventory_serials", "uq_inventory_serial_company_item_id"),
+        ("inventory_movements", "uq_inventory_movement_company_warehouse_item_id"),
         ("inventory_movements", "uq_inventory_movement_company_item_id"),
     ):
         if table in tables:

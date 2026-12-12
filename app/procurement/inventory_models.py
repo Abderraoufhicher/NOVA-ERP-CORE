@@ -791,6 +791,17 @@ class InventoryInvoiceCostSettlement(Base):
     __tablename__ = "inventory_invoice_cost_settlements"
     __table_args__ = (
         UniqueConstraint("company_id", "invoice_line_id", name="uq_inventory_invoice_settlement_line"),
+        CheckConstraint(
+            "((purchase_order_id IS NOT NULL AND purchase_order_item_id IS NOT NULL "
+            "AND manual_purchase_order_id IS NULL AND manual_purchase_order_item_id IS NULL) "
+            "OR (purchase_order_id IS NULL AND purchase_order_item_id IS NULL "
+            "AND manual_purchase_order_id IS NOT NULL AND manual_purchase_order_item_id IS NOT NULL))",
+            name="ck_inventory_invoice_settlement_exactly_one_po_source",
+        ),
+        CheckConstraint(
+            "po_line_id = COALESCE(purchase_order_item_id, manual_purchase_order_item_id)",
+            name="ck_inventory_invoice_settlement_legacy_line_matches_source",
+        ),
         CheckConstraint("quantity > 0", name="ck_inventory_invoice_settlement_quantity_positive"),
         CheckConstraint(
             "grni_amount_base >= 0 AND invoice_amount_base >= 0",
@@ -815,6 +826,30 @@ class InventoryInvoiceCostSettlement(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_inventory_invoice_settlement_company_po",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.purchase_order_id", "procurement_purchase_order_items.id"],
+            name="fk_inventory_invoice_settlement_company_po_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id"],
+            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
+            name="fk_inventory_invoice_settlement_company_manual_po",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"],
+            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.purchase_order_id", "procurement_manual_purchase_order_items.id"],
+            name="fk_inventory_invoice_settlement_company_manual_po_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["company_id", "journal_entry_id"],
             ["ledger_journal_entries.company_id", "ledger_journal_entries.id"],
             name="fk_inventory_invoice_settlement_company_journal",
@@ -827,6 +862,10 @@ class InventoryInvoiceCostSettlement(Base):
     invoice_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     invoice_line_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     po_line_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    purchase_order_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    manual_purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    manual_purchase_order_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)

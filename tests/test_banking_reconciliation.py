@@ -1217,3 +1217,90 @@ def test_fee_transfer_rejects_credit_split_across_two_bank_accounts(bank_context
     assert error.value.status_code == 409
     assert "one source bank" in error.value.detail
     assert c["db"].get(JournalEntry, journal.id).status == "draft"
+
+
+def test_bank_statement_unmatch_clears_match_metadata_and_reconciled_statement_is_immutable(bank_context):
+    c = bank_context
+    today = date.today()
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-UNMATCH",
+            bank_name="Example Bank",
+            display_name="Unmatch lifecycle account",
+            currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"],
+        c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"],
+            statement_number="ST-UNMATCH",
+            period_start=today,
+            period_end=today,
+            opening_balance=Decimal("0"),
+            closing_balance=Decimal("100"),
+            lines=[
+                banking.StatementLineInput(
+                    transaction_date=today,
+                    description="Lifecycle deposit",
+                    external_reference="UNMATCH-1",
+                    direction="inflow",
+                    amount=Decimal("100"),
+                )
+            ],
+        ),
+        c["user"],
+        c["db"],
+    )
+    line_id = statement["lines"][0]["id"]
+    journal_line = c["db"].scalar(
+        select(JournalLine).where(
+            JournalLine.company_id == c["company"].id,
+            JournalLine.account_id == c["bank_gl"].id,
+        )
+    )
+
+    matched = banking.match_statement_line(
+        c["company"].id,
+        statement["id"],
+        line_id,
+        banking.MatchInput(journal_line_id=journal_line.id),
+        c["user"],
+        c["db"],
+    )
+    assert matched["status"] == "matched"
+    assert matched["matched_journal_line_id"] == journal_line.id
+
+    unmatched = banking.unmatch_statement_line(
+        c["company"].id, statement["id"], line_id, c["user"], c["db"]
+    )
+    assert unmatched["status"] == "unmatched"
+    assert unmatched["matched_journal_line_id"] is None
+    persisted = c["db"].get(BankStatementLine, line_id)
+    assert persisted.matched_at is None
+    assert persisted.matched_by is None
+
+    rematched = banking.match_statement_line(
+        c["company"].id,
+        statement["id"],
+        line_id,
+        banking.MatchInput(journal_line_id=journal_line.id),
+        c["user"],
+        c["db"],
+    )
+    assert rematched["status"] == "matched"
+    reconciled = banking.reconcile_statement(
+        c["company"].id, statement["id"], c["user"], c["db"]
+    )
+    assert reconciled["status"] == "reconciled"
+
+    with pytest.raises(HTTPException) as error:
+        banking.unmatch_statement_line(
+            c["company"].id, statement["id"], line_id, c["user"], c["db"]
+        )
+    assert error.value.status_code == 409
+    assert c["db"].get(BankStatementLine, line_id).status == "matched"

@@ -425,6 +425,112 @@ def test_inventory_cost_journal_cannot_post_without_valuation_source(bank_contex
     assert "no matching immutable stock movement and valuation record" in error.value.detail
 
 
+
+def test_bank_transfer_is_company_scoped_balanced_and_idempotent(bank_context):
+    c = bank_context
+    today = date.today()
+    destination_gl = LedgerAccount(
+        company_id=c["company"].id, code="1012", name="Destination Bank",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(destination_gl)
+    c["db"].flush()
+    source = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-SRC", bank_name="Bank A",
+            display_name="Source account", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ), c["user"], c["db"],
+    )
+    destination = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-DST", bank_name="Bank B",
+            display_name="Destination account", currency="AED",
+            ledger_account_id=destination_gl.id,
+        ), c["user"], c["db"],
+    )
+    payload = banking.BankTransferInput(
+        source_bank_account_id=source["id"],
+        destination_bank_account_id=destination["id"],
+        period_id=c["period"].id, transfer_date=today,
+        reference="TRANSFER-UNIQUE-01", amount=Decimal("25.00"),
+        fee=Decimal("2.50"), fee_account_id=c["expense"].id,
+        exchange_rate=Decimal("1"),
+    )
+
+    result = banking.prepare_bank_transfer(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    journal = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.id == result["journal_entry_id"],
+    ))
+    lines = c["db"].scalars(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.entry_id == journal.id,
+    )).all()
+    assert journal.reference_type == "bank_transfer"
+    assert journal.status == "draft"
+    assert sum((Decimal(str(line.debit)) for line in lines), Decimal("0")) == Decimal("27.50")
+    assert sum((Decimal(str(line.credit)) for line in lines), Decimal("0")) == Decimal("27.50")
+    assert {line.account_id for line in lines} == {
+        c["bank_gl"].id, destination_gl.id, c["expense"].id,
+    }
+
+    repeated = banking.prepare_bank_transfer(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    assert repeated["journal_entry_id"] == result["journal_entry_id"]
+    assert c["db"].scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "bank_transfer",
+    )) == 1
+
+
+def test_bank_transfer_rejects_foreign_company_destination_account(bank_context):
+    c = bank_context
+    today = date.today()
+    foreign_gl = LedgerAccount(
+        company_id=c["other"].id, code="1011", name="Foreign Bank",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(foreign_gl)
+    c["db"].flush()
+    foreign_bank = BankAccount(
+        company_id=c["other"].id, account_code="FOREIGN-BANK",
+        bank_name="Foreign Bank", display_name="Other tenant account",
+        currency="AED", ledger_account_id=foreign_gl.id, status="active",
+    )
+    c["db"].add(foreign_bank)
+    source = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="OWN-TRANSFER-SRC", bank_name="Own Bank",
+            display_name="Own source", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ), c["user"], c["db"],
+    )
+    c["db"].commit()
+    payload = banking.BankTransferInput(
+        source_bank_account_id=source["id"],
+        destination_bank_account_id=foreign_bank.id,
+        period_id=c["period"].id, transfer_date=today,
+        reference="CROSS-TENANT-TRANSFER", amount=Decimal("10"),
+        exchange_rate=Decimal("1"),
+    )
+    with pytest.raises(HTTPException) as error:
+        banking.prepare_bank_transfer(
+            c["company"].id, payload, c["user"], c["db"],
+        )
+    assert error.value.status_code == 404
+    assert c["db"].scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "bank_transfer",
+    )) == 0
+
+
 def test_bank_statement_matches_posted_gl_and_reconciles(bank_context):
     c=bank_context; today=date.today()
     account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(

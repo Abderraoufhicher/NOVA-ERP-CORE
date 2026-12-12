@@ -2206,9 +2206,6 @@ def delete_draft_entry(company_id: str, entry_id: str, user: User = Depends(get_
     return None
 
 
-@router.post("/entries/{entry_id}/reverse", status_code=201)
-
-
 def _assert_reversal_not_locked_by_reconciled_bank_statement(
     db: Session, company_id: str, original_entry_id: str,
 ) -> None:
@@ -2240,6 +2237,7 @@ def _assert_reversal_not_locked_by_reconciled_bank_statement(
             "This journal is matched to a reconciled bank statement; use an authorized statement correction workflow before reversing it",
         )
 
+@router.post("/entries/{entry_id}/reverse", status_code=201)
 def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user, write=True)
     original = db.scalar(select(JournalEntry).where(

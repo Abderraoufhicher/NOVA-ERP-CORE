@@ -160,14 +160,7 @@ def quotation_response(db, quotation):
     # Fail closed if the quotation's invitation cannot be resolved. A
     # quotation item must belong to the exact RFQ that owns its invitation;
     # an otherwise valid item ID from another RFQ must never be serialized.
-    quotation_rfq_id = db.scalar(
-        select(ProcurementRFQSupplier.rfq_id)
-        .join(
-            ProcurementQuotation,
-            ProcurementQuotation.rfq_supplier_id == ProcurementRFQSupplier.id,
-        )
-        .where(ProcurementQuotation.id == quotation.id)
-    )
+    quotation_rfq_id = quotation.rfq_id
     items = []
     if quotation_rfq_id is not None:
         items = list(
@@ -179,6 +172,7 @@ def quotation_response(db, quotation):
                 )
                 .where(
                     ProcurementQuotationItem.quotation_id == quotation.id,
+                    ProcurementQuotationItem.rfq_id == quotation_rfq_id,
                     ProcurementRFQItem.rfq_id == quotation_rfq_id,
                 )
                 .order_by(ProcurementQuotationItem.id)
@@ -352,6 +346,7 @@ def create_quotation(
 
     quotation = ProcurementQuotation(
         rfq_supplier_id=rfq_supplier_id,
+        rfq_id=rfq_id,
         quotation_number=payload.quotation_number,
         status="submitted",
         currency=payload.currency,
@@ -376,6 +371,7 @@ def create_quotation(
                 ProcurementQuotationItem(
                     quotation_id=quotation.id,
                     rfq_item_id=item.rfq_item_id,
+                    rfq_id=rfq_id,
                     quoted_description=item.quoted_description,
                     quoted_specification=item.quoted_specification,
                     quantity=item.quantity,

@@ -77,7 +77,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
     if membership is None or membership.role not in READ_ROLES:
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
     if write and membership.role not in WRITE_ROLES:
-        raise HTTPException(status_code=403, detail="Only company admins and procurement managers can change agent instructions")
+        raise HTTPException(status_code=403, detail="Only company admins and procurement managers can perform agent write operations")
     return membership
 
 

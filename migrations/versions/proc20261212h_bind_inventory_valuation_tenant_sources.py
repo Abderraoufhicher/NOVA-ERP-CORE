@@ -53,6 +53,7 @@ def upgrade():
     required = {
         "inventory_valuation_balances", "inventory_cost_transactions",
         "inventory_warehouses", "inventory_items", "inventory_movements",
+        "inventory_cost_adjustments", "inventory_wac_replay_adjustments",
         "ledger_journal_entries", "accounts_invoices", "accounts_invoice_lines",
     }
     missing = required - tables

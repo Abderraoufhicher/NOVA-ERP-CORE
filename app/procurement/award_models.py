@@ -37,6 +37,10 @@ class ProcurementAwardDecision(Base):
             name="uq_procurement_award_decision_rfq",
         ),
         UniqueConstraint("company_id", "id", name="uq_award_decision_company_id"),
+        UniqueConstraint(
+            "company_id", "id", "rfq_id", "quotation_id", "supplier_id",
+            name="uq_award_decision_company_source_chain",
+        ),
         ForeignKeyConstraint(
             ["company_id", "rfq_id"],
             ["procurement_rfqs.company_id", "procurement_rfqs.id"],

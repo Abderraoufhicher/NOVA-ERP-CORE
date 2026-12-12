@@ -331,6 +331,20 @@ export async function updateMemberRole(
   );
 }
 
+export async function resendMemberInvite(companyId, membershipId) {
+  return postJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/invite/resend`,
+    {}
+  );
+}
+
+export async function revokeMemberInvite(companyId, membershipId) {
+  return postJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/invite/revoke`,
+    {}
+  );
+}
+
 export async function deactivateMember(companyId, membershipId) {
   return patchJson(
     `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/deactivate`

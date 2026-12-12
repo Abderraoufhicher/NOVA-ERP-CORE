@@ -32,3 +32,7 @@ ENV/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Frontend dependencies and build output (package-lock.json IS tracked)
+frontend/node_modules/
+frontend/dist/

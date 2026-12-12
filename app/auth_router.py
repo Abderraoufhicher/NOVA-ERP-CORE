@@ -249,21 +249,68 @@ def login(
 
     from app.procurement.models import Company, CompanyMembership
 
-    memberships = db.scalars(
-        select(CompanyMembership)
+    membership_rows = db.execute(
+        select(CompanyMembership, Company)
         .join(Company, Company.id == CompanyMembership.company_id)
         .where(CompanyMembership.user_id == user.id)
     ).all()
-    if memberships and not any(
-        membership.is_active
-        and (company := db.get(Company, membership.company_id)) is not None
-        and company.is_active
-        for membership in memberships
+    if membership_rows and not any(
+        membership.is_active and company.is_active
+        for membership, company in membership_rows
     ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Your company registration is awaiting NOVA platform approval.",
+        # Login-gate exemptions (pre-production closure). None of these
+        # bypass password, email verification, or MFA below, and none
+        # grants company-data access: inactive/pending memberships are
+        # still rejected by every company-scoped guard until accepted.
+        #
+        # 1. Platform owner (fail-closed when the env email is unset):
+        #    platform authority must not depend on company membership.
+        owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+        is_platform_owner = bool(
+            owner_email and (user.email or "").strip().lower() == owner_email
         )
+        # 2. Holder of a valid pending invite: must be able to sign in
+        #    to accept/decline it. Expired/revoked/declined invites and
+        #    invites into inactive companies do not exempt.
+        now = datetime.now(timezone.utc)
+
+        def _invite_still_valid(membership, company) -> bool:
+            if (
+                membership.invite_status != "pending"
+                or not membership.invite_token_hash
+                or not company.is_active
+                or membership.invite_expires_at is None
+            ):
+                return False
+            expires_at = membership.invite_expires_at
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            return expires_at > now
+
+        has_valid_pending_invite = any(
+            _invite_still_valid(membership, company)
+            for membership, company in membership_rows
+        )
+        # 3. Active delegated platform administrator with at least one
+        #    scope: same lockout class as the owner.
+        has_platform_grant = False
+        if not (is_platform_owner or has_valid_pending_invite):
+            from app.platform_admin_models import PlatformAdminGrant
+
+            grant = db.scalar(
+                select(PlatformAdminGrant).where(
+                    PlatformAdminGrant.user_id == user.id,
+                    PlatformAdminGrant.is_active.is_(True),
+                )
+            )
+            has_platform_grant = bool(grant and grant.scopes)
+        if not (
+            is_platform_owner or has_valid_pending_invite or has_platform_grant
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your company registration is awaiting NOVA platform approval.",
+            )
 
     clear_login_failures(email_key)
 

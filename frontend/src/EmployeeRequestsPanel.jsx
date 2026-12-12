@@ -24,7 +24,7 @@ export default function EmployeeRequestsPanel({ company, language = "ar" }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [form, setForm] = useState({ leave_type: "Annual", start_date: "", end_date: "", days: 1, reason: "" });
+  const [form, setForm] = useState({ leave_type: "Annual", start_date: "", end_date: "", reason: "" });
   const [profileDrafts, setProfileDrafts] = useState({});
 
   const t = ar ? {
@@ -33,14 +33,18 @@ export default function EmployeeRequestsPanel({ company, language = "ar" }) {
     refresh:"تحديث", pending_manager:"بانتظار موافقة المدير المباشر", pending_hr:"بانتظار اعتماد الموارد البشرية", approved:"معتمد نهائياً", rejected:"مرفوض",
     approve:"موافقة", reject:"رفض", note:"ملاحظة القرار (اختياري)", empty:"لا توجد طلبات حالياً", history:"الطلب يمر بمرحلتين إلزاميتين",
     directory:"الهيكل الإداري", department:"القسم", manager:"المدير المباشر", balance:"رصيد الإجازة السنوية", save:"حفظ", employee:"الموظف", noManager:"بدون مدير محدد",
-    annual:"سنوية", sick:"مرضية", unpaid:"بدون راتب", emergency:"طارئة"
+    annual:"سنوية", sick:"مرضية", unpaid:"بدون راتب", emergency:"طارئة",
+    computedDays:"عدد الأيام (محسوب تلقائياً)", halfDayNote:"تُحسب الإجازة بأيام كاملة شاملة يومي البداية والنهاية؛ إجازة نصف اليوم غير مدعومة.",
+    invalidRange:"تاريخ النهاية لا يمكن أن يسبق تاريخ البداية.", tooLong:"لا يمكن أن تتجاوز الإجازة 365 يوماً."
   } : {
     title:"Employee requests", subtitle:"Available across all departments — Employee → Direct manager → HR",
     leave:"Leave request", type:"Leave type", start:"Start date", end:"End date", days:"Days", reason:"Reason", submit:"Submit request",
     refresh:"Refresh", pending_manager:"Awaiting direct manager", pending_hr:"Awaiting HR final approval", approved:"Finally approved", rejected:"Rejected",
     approve:"Approve", reject:"Reject", note:"Decision note (optional)", empty:"No requests yet", history:"Two mandatory approval stages",
     directory:"Reporting lines", department:"Department", manager:"Direct manager", balance:"Annual leave balance", save:"Save", employee:"Employee", noManager:"No manager assigned",
-    annual:"Annual", sick:"Sick", unpaid:"Unpaid", emergency:"Emergency"
+    annual:"Annual", sick:"Sick", unpaid:"Unpaid", emergency:"Emergency",
+    computedDays:"Days (calculated automatically)", halfDayNote:"Leave is counted in whole days including both start and end dates; half-day leave is not supported.",
+    invalidRange:"End date cannot be earlier than start date.", tooLong:"Leave request cannot exceed 365 days."
   };
   Object.assign(t, NOVA_COMMON_TRANSLATIONS[language] || {});
 
@@ -64,12 +68,28 @@ export default function EmployeeRequestsPanel({ company, language = "ar" }) {
 
   async function markRead(id) { try { await call(company.id, `/notifications/${id}/read`, { method:"POST" }); setNotifications(items=>items.map(item=>item.id===id?{...item,read:true}:item)); } catch(e) { setError(e.message); } }
 
+  // Server computes inclusive whole days ((end - start) + 1) and ignores any
+  // client-supplied days; mirror that here for display only. Half-day leave
+  // is not supported.
+  const computedDays = (() => {
+    if (!form.start_date || !form.end_date) return null;
+    const start = Date.parse(`${form.start_date}T00:00:00Z`);
+    const end = Date.parse(`${form.end_date}T00:00:00Z`);
+    if (Number.isNaN(start) || Number.isNaN(end)) return null;
+    return Math.round((end - start) / 86400000) + 1;
+  })();
+  const rangeInvalid = computedDays !== null && computedDays < 1;
+  const rangeTooLong = computedDays !== null && computedDays > 365;
+
   async function submit(e) {
-    e.preventDefault(); setBusy("submit"); setError(""); setNotice("");
+    e.preventDefault(); setError(""); setNotice("");
+    if (rangeInvalid) { setError(t.invalidRange); return; }
+    if (rangeTooLong) { setError(t.tooLong); return; }
+    setBusy("submit");
     try {
-      await call(company.id, "/leave-requests", { method:"POST", body:JSON.stringify({ ...form, days:Number(form.days) }) });
+      await call(company.id, "/leave-requests", { method:"POST", body:JSON.stringify({ leave_type:form.leave_type, start_date:form.start_date, end_date:form.end_date, reason:form.reason }) });
       setNotice(ar ? "تم إرسال الطلب إلى المدير المباشر." : "Request sent to the direct manager.");
-      setForm({ leave_type:"Annual", start_date:"", end_date:"", days:1, reason:"" });
+      setForm({ leave_type:"Annual", start_date:"", end_date:"", reason:"" });
       await load();
     } catch(e) { setError(e.message); }
     finally { setBusy(""); }
@@ -111,10 +131,10 @@ export default function EmployeeRequestsPanel({ company, language = "ar" }) {
     <form onSubmit={submit} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"end"}}>
       <label style={{display:"grid",gap:5,fontSize:12}}>{t.type}<select style={inputStyle} value={form.leave_type} onChange={e=>setForm({...form,leave_type:e.target.value})}><option value="Annual">{t.annual}</option><option value="Sick">{t.sick}</option><option value="Unpaid">{t.unpaid}</option><option value="Emergency">{t.emergency}</option></select></label>
       <label style={{display:"grid",gap:5,fontSize:12}}>{t.start}<input required type="date" style={inputStyle} value={form.start_date} onChange={e=>setForm({...form,start_date:e.target.value})}/></label>
-      <label style={{display:"grid",gap:5,fontSize:12}}>{t.end}<input required type="date" style={inputStyle} value={form.end_date} onChange={e=>setForm({...form,end_date:e.target.value})}/></label>
-      <label style={{display:"grid",gap:5,fontSize:12}}>{t.days}<input required type="number" min="0.5" step="0.5" style={inputStyle} value={form.days} onChange={e=>setForm({...form,days:e.target.value})}/></label>
+      <label style={{display:"grid",gap:5,fontSize:12}}>{t.end}<input required type="date" min={form.start_date || undefined} style={inputStyle} value={form.end_date} onChange={e=>setForm({...form,end_date:e.target.value})}/></label>
+      <div style={{display:"grid",gap:5,fontSize:12}}><span>{t.computedDays}</span><output aria-live="polite" style={{...inputStyle,display:"flex",alignItems:"center",fontWeight:700,color:rangeInvalid||rangeTooLong?"var(--danger,#c44)":"inherit"}}>{computedDays === null ? "—" : rangeInvalid ? t.invalidRange : `${computedDays} ${t.days}`}</output><span style={{color:"var(--muted,#888)"}}>{t.halfDayNote}</span></div>
       <label style={{display:"grid",gap:5,fontSize:12,gridColumn:"span 2"}}>{t.reason}<input style={inputStyle} maxLength={2000} value={form.reason} onChange={e=>setForm({...form,reason:e.target.value})}/></label>
-      <button disabled={busy==="submit"} style={{...btn,background:"var(--accent,#7865dc)",color:"#fff",minHeight:40}}>{t.submit}</button>
+      <button disabled={busy==="submit" || rangeInvalid || rangeTooLong} style={{...btn,background:"var(--accent,#7865dc)",color:"#fff",minHeight:40}}>{t.submit}</button>
     </form>
     <div style={{display:"grid",gap:9}}>
       {rows.length === 0 ? <p style={{margin:0,fontSize:12,color:"var(--muted,#888)"}}>{loading ? "…" : t.empty}</p> : rows.map(row => <article key={row.id} style={{border:"1px solid var(--border,rgba(130,130,150,.2))",borderRadius:10,padding:12,display:"grid",gap:8}}>

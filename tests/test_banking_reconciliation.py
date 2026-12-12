@@ -55,6 +55,24 @@ def bank_context(monkeypatch):
     db.close();Base.metadata.drop_all(engine);engine.dispose()
 
 
+
+def _tamper_journal_line(db, line, debit, credit):
+    """Forge an invalid journal line, bypassing DB CHECK constraints.
+
+    The schema constraints rightly reject such rows; these tests verify the
+    application layer also defends against legacy/pre-constraint data, so
+    setup must simulate a row the DB would no longer accept.
+    """
+    from sqlalchemy import text as _text
+    db.execute(_text("PRAGMA ignore_check_constraints=ON"))
+    try:
+        line.debit = debit
+        line.credit = credit
+        db.flush()
+    finally:
+        db.execute(_text("PRAGMA ignore_check_constraints=OFF"))
+
+
 def test_deleting_draft_bank_fx_reversal_clears_audit_link(bank_context):
     from app.procurement.bank_models import BankAccount, BankFXRevaluation
 
@@ -676,9 +694,7 @@ def test_manual_bank_match_rejects_journal_line_with_both_sides_positive(bank_co
             direction="inflow",amount=Decimal("100"))]),c["user"],c["db"])
     journal_line=c["db"].scalar(select(JournalLine).where(
         JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
-    journal_line.debit=Decimal("100")
-    journal_line.credit=Decimal("1")
-    c["db"].flush()
+    _tamper_journal_line(c["db"], journal_line, Decimal("100"), Decimal("1"))
     with pytest.raises(HTTPException) as exc:
         banking.match_statement_line(c["company"].id,statement["id"],statement["lines"][0]["id"],
             banking.MatchInput(journal_line_id=journal_line.id),c["user"],c["db"])
@@ -734,9 +750,7 @@ def test_reconciliation_candidates_exclude_negative_sided_journal_lines(bank_con
             direction="outflow",amount=Decimal("100"))]),c["user"],c["db"])
     journal_line=c["db"].scalar(select(JournalLine).where(
         JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
-    journal_line.debit=Decimal("-1")
-    journal_line.credit=Decimal("100")
-    c["db"].flush()
+    _tamper_journal_line(c["db"], journal_line, Decimal("-1"), Decimal("100"))
 
     candidates=banking.reconciliation_candidates(
         c["company"].id,statement["id"],c["user"],c["db"],
@@ -757,9 +771,7 @@ def test_bank_auto_match_ignores_journal_lines_with_negative_side(bank_context):
             direction="outflow",amount=Decimal("100"))]),c["user"],c["db"])
     journal_line=c["db"].scalar(select(JournalLine).where(
         JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
-    journal_line.debit=Decimal("-1")
-    journal_line.credit=Decimal("100")
-    c["db"].flush()
+    _tamper_journal_line(c["db"], journal_line, Decimal("-1"), Decimal("100"))
 
     result=banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
 

@@ -3,10 +3,11 @@
 This module creates company-owned data modules (fields + records) without executing
 arbitrary Python/JavaScript or touching shared NOVA Core.
 """
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from math import isfinite
 from uuid import uuid4
 import hashlib
+import os
 import re
 import secrets
 import hmac
@@ -63,6 +64,36 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def _env_days(name: str, default: int) -> int:
+    try:
+        value = int(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+    return value if value >= 1 else default
+
+
+def _biometric_token_ttl() -> timedelta:
+    return timedelta(days=_env_days("BIOMETRIC_TOKEN_TTL_DAYS", 180))
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def _biometric_token_expires_at(device: "CompanyBiometricDeviceToken") -> datetime:
+    """Stored expiry, or created_at + TTL for tokens issued before expiry existed."""
+    stored = _aware(device.expires_at)
+    if stored is not None:
+        return stored
+    return _aware(device.created_at) + _biometric_token_ttl()
+
+
+def _biometric_token_expired(device: "CompanyBiometricDeviceToken") -> bool:
+    return _biometric_token_expires_at(device) <= now()
+
+
 class CompanyCustomModule(Base):
     __tablename__ = "company_custom_modules"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -98,6 +129,10 @@ class CompanyBiometricDeviceToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
+    # Nullable for pre-expiry rows: effective expiry falls back to
+    # created_at + TTL (see _biometric_token_expires_at), so legacy tokens
+    # age out instead of living forever. Migration: add this column.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -557,12 +592,14 @@ def create_biometric_device_token(
         company_id=company_id, module_id=module_id, created_by=user.id,
         device_name=payload.device_name.strip(),
         token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        expires_at=now() + _biometric_token_ttl(),
     )
     db.add(device)
     db.commit()
     db.refresh(device)
     return {"id": device.id, "device_name": device.device_name, "token": raw_token,
-            "warning": "Copy this token now. It is stored only as a hash and cannot be shown again."}
+            "expires_at": device.expires_at,
+            "warning": "Copy this token now. It is stored only as a hash and cannot be shown again. Rotate it before it expires."}
 
 
 @router.get("/companies/{company_id}/developer/modules/{module_id}/attendance/devices")
@@ -582,6 +619,8 @@ def list_biometric_devices(
     return [{
         "id": row.id, "device_name": row.device_name, "is_active": row.is_active,
         "created_at": row.created_at, "last_used_at": row.last_used_at,
+        "expires_at": _biometric_token_expires_at(row),
+        "is_expired": _biometric_token_expired(row),
     } for row in rows]
 
 
@@ -628,6 +667,8 @@ def ingest_biometric_punch(
     device = next((row for row in devices if hmac.compare_digest(row.token_hash, supplied_hash)), None)
     if device is None:
         raise HTTPException(401, "Invalid or revoked biometric device token")
+    if _biometric_token_expired(device):
+        raise HTTPException(401, "Biometric device token has expired; register a new device token")
     if not hmac.compare_digest(device.device_name, payload.device_id):
         raise HTTPException(403, "Device ID does not match the registered device")
     company = db.get(Company, company_id)
@@ -650,7 +691,17 @@ def ingest_biometric_punch(
     )).all()
     duplicate = next((row for row in rows if f"|{payload.event_id}|" in (row.data.get("biometric_event_ids") or "")), None)
     if duplicate is not None:
+        # Idempotent replay of an already-recorded event: no state change,
+        # so freshness does not apply (offline devices may re-sync late).
         return {"record": record_out(duplicate), "duplicate": True}
+    # Freshness window for NEW events: blocks backdating/replay of forged
+    # punches while allowing legitimate offline-device sync delays.
+    max_age = timedelta(days=_env_days("BIOMETRIC_PUNCH_MAX_AGE_DAYS", 7))
+    current = now()
+    if event_time < current - max_age:
+        raise HTTPException(422, "Biometric event timestamp is too old to accept")
+    if event_time > current + timedelta(days=1):
+        raise HTTPException(422, "Biometric event timestamp is too far in the future")
     attendance_date = event_time.date().isoformat()
     employee_row = next((
         row for row in db.scalars(select(CompanyCustomRecord).where(

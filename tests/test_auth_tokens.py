@@ -148,7 +148,7 @@ def test_wrong_purpose_is_rejected(db, test_user):
     assert result is None
 
 
-def test_new_verification_token_keeps_previous_token_valid(
+def test_new_verification_token_invalidates_previous_token(
     db,
     test_user,
 ):
@@ -182,7 +182,8 @@ def test_new_verification_token_keeps_previous_token_valid(
         purpose="email_verification",
     )
 
-    assert first_result is not None
+    # Batch-5: only the newest token stays valid.
+    assert first_result is None
     assert second_result is not None
 
     db.commit()

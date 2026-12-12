@@ -145,4 +145,5 @@ def test_non_admin_cannot_request_approve_or_run_execution(execution_client):
         json={"plan_digest": plan["plan_digest"], "acknowledge_zero_spend": True},
     )
     assert denied.status_code == 403
-    assert client.get(f"{base}/executions", headers=employee_headers).status_code == 200
+    # Batch-5: infrastructure reads restricted to privileged roles.
+    assert client.get(f"{base}/executions", headers=employee_headers).status_code == 403

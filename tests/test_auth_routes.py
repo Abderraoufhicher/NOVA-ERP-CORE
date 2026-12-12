@@ -304,7 +304,7 @@ def test_duplicate_email_is_rejected(client, monkeypatch):
     assert register_user(client).status_code == 409
 
 
-def test_resend_verification_keeps_old_token_valid(client, monkeypatch):
+def test_resend_verification_invalidates_old_token(client, monkeypatch):
     sent_emails = []
 
     monkeypatch.setattr(
@@ -337,7 +337,8 @@ def test_resend_verification_keeps_old_token_valid(client, monkeypatch):
         json={"token": new_token},
     )
 
-    assert old_response.status_code == 200
+    # Batch-5: only the newest verification link works.
+    assert old_response.status_code == 400
     assert new_response.status_code == 200
 
     assert client.post(

@@ -202,9 +202,25 @@ app.include_router(purchase_order_audit_router)
 # Opt-in PostgreSQL RLS company context (no-op unless RLS_ENABLED).
 app.add_middleware(RLSCompanyContextMiddleware)
 
+def _cors_allowed_origins() -> list[str]:
+    """CORS origins: CORS_ALLOWED_ORIGINS env (comma-separated) wins outright
+    when set, so a deployment can drop the built-in preview origins; when
+    unset/empty the previous defaults (settings.allowed_origins, which
+    merges CORS_ORIGINS with the required preview origins) are preserved.
+    """
+    configured = [
+        origin.strip().rstrip("/")
+        for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    return list(dict.fromkeys(configured)) if configured else settings.allowed_origins
+
+
+_CORS_ORIGINS = _cors_allowed_origins()
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins,
+    allow_origins=_CORS_ORIGINS,
     allow_methods=[
         "GET",
         "POST",
@@ -220,7 +236,7 @@ app.add_middleware(
         "X-API-Key",
         "X-Requested-With",
     ],
-    allow_credentials="*" not in settings.allowed_origins,
+    allow_credentials="*" not in _CORS_ORIGINS,
 )
 
 

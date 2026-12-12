@@ -3,8 +3,9 @@
 The connector stores only a hash of its one-time-issued bearer token and accepts a
 strict read-only heartbeat schema. It cannot receive or execute remote commands.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
+import os
 import secrets
 from typing import Literal
 from uuid import uuid4
@@ -20,12 +21,12 @@ from app.procurement.models import Company, CompanyMembership
 from app.security import get_current_user
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Infrastructure Manager"])
+# Infrastructure posture (hosting mode, data region/classes, connector
+# health) is sensitive operational metadata; batch-3 read-role policy
+# applies. Previously almost every role incl. viewer/employee could read it.
 READ_ROLES = {
-    "company_admin", "procurement_manager", "procurement_user",
-    "finance_manager", "finance_user", "accountant", "accounts_clerk",
-    "hr_manager", "hr_user", "project_manager", "project_user",
-    "warehouse_manager", "warehouse_user", "operations_manager",
-    "department_manager", "viewer", "employee",
+    "company_admin", "company_admin_limited",
+    "procurement_manager", "accounts_manager",
 }
 ADMIN_ROLES = {"company_admin"}
 DATA_CLASSES = {
@@ -36,6 +37,33 @@ DATA_CLASSES = {
 
 def _now():
     return datetime.now(timezone.utc)
+
+
+def _connector_token_ttl() -> timedelta:
+    try:
+        days = int(os.getenv("INFRASTRUCTURE_CONNECTOR_TOKEN_TTL_DAYS", "") or 365)
+    except ValueError:
+        days = 365
+    return timedelta(days=days if days >= 1 else 365)
+
+
+def _connector_expires_at(connector: "CompanyInfrastructureConnector") -> datetime:
+    """Stored expiry, or created_at + TTL for connectors enrolled before expiry existed.
+
+    Rotation re-issues the token and stamps a fresh expires_at, so the
+    created_at fallback only governs never-rotated legacy connectors.
+    """
+    stored = connector.expires_at
+    if stored is not None:
+        return stored if stored.tzinfo is not None else stored.replace(tzinfo=timezone.utc)
+    created = connector.created_at
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return created + _connector_token_ttl()
+
+
+def _connector_expired(connector: "CompanyInfrastructureConnector") -> bool:
+    return _connector_expires_at(connector) <= _now()
 
 
 class CompanyInfrastructureProfile(Base):
@@ -190,6 +218,9 @@ class CompanyInfrastructureConnector(Base):
     backup_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
     capabilities: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Nullable for pre-expiry rows; effective expiry falls back to
+    # created_at + TTL. Migration: add this column.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -223,6 +254,8 @@ def _connector_out(connector: CompanyInfrastructureConnector):
         "backup_status": connector.backup_status,
         "capabilities": list(connector.capabilities or []),
         "last_heartbeat_at": connector.last_heartbeat_at,
+        "expires_at": _connector_expires_at(connector),
+        "is_expired": _connector_expired(connector),
         "created_at": connector.created_at,
         "updated_at": connector.updated_at,
         "revoked_at": connector.revoked_at,
@@ -256,6 +289,7 @@ def enroll_infrastructure_connector(
             company_id=company_id,
             token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
             status="active",
+            expires_at=_now() + _connector_token_ttl(),
         )
         db.add(connector)
         db.flush()
@@ -268,6 +302,7 @@ def enroll_infrastructure_connector(
         connector.capabilities = []
         connector.last_heartbeat_at = None
         connector.revoked_at = None
+        connector.expires_at = _now() + _connector_token_ttl()
         connector.updated_at = _now()
 
     db.add(CompanyInfrastructureConnectorAudit(
@@ -349,6 +384,11 @@ def infrastructure_connector_heartbeat(
     ))
     if connector is None:
         raise HTTPException(status_code=401, detail="Invalid or revoked connector credential")
+    if _connector_expired(connector):
+        raise HTTPException(status_code=401, detail="Connector credential has expired; re-enroll the connector")
+    company = db.get(Company, connector.company_id)
+    if company is None or not company.is_active:
+        raise HTTPException(status_code=404, detail="Company not found")
 
     connector.connector_version = payload.connector_version
     connector.health_status = payload.health_status

@@ -1,10 +1,13 @@
 import base64
 import hashlib
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
 import pyotp
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, Depends, Header, HTTPException
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
@@ -20,22 +23,106 @@ from app.security import (JWT_ALGORITHM, check_login_attempts, clear_login_failu
 router = APIRouter(prefix="/auth/2fa", tags=["Two-factor authentication"])
 
 
-def _fernet():
+# ---------------------------------------------------------------------------
+# TOTP secret encryption key separation.
+#
+# JWTs (access tokens in app/security.py, MFA challenge tokens below) are
+# signed directly with settings.secret_key; that is intentionally unchanged
+# so existing sessions/challenges stay valid. TOTP secrets at rest are
+# encrypted with a *separate* Fernet key derived via HKDF-SHA256 with a
+# distinct info label, so the encryption key is never the JWT signing key
+# and neither can be substituted for the other.
+#
+# True independence is available by setting TOTP_ENCRYPTION_SECRET (a
+# dedicated random secret, >=32 chars) in the environment: the HKDF input
+# then comes from it instead of SECRET_KEY, so leaking one secret does not
+# compromise the other. (Parent: consider promoting this to app/config.py.)
+#
+# Compatibility: ciphertexts written before this change used
+# Fernet(base64(sha256(SECRET_KEY))). _decrypt_with_flag tries, in order,
+# the current key, the HKDF-from-SECRET_KEY key (covers ciphertexts written
+# before TOTP_ENCRYPTION_SECRET was set), and the legacy key. Callers that
+# successfully verify a code re-encrypt under the current key, so stored
+# secrets migrate opportunistically with no enrollment breakage.
+# ---------------------------------------------------------------------------
+
+_TOTP_HKDF_INFO = b"nova-erp:totp-secret-encryption:v2"
+_TOTP_HKDF_SALT = b"nova-erp"
+
+
+def _hkdf_fernet(master_secret: str) -> Fernet:
+    derived = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=_TOTP_HKDF_SALT,
+        info=_TOTP_HKDF_INFO,
+    ).derive(master_secret.encode())
+    return Fernet(base64.urlsafe_b64encode(derived))
+
+
+def _legacy_fernet() -> Fernet:
+    """Pre-separation key: Fernet(base64(sha256(SECRET_KEY))). Decrypt-only."""
     key = base64.urlsafe_b64encode(hashlib.sha256(settings.secret_key.encode()).digest())
     return Fernet(key)
+
+
+def _fernet() -> Fernet:
+    """Current TOTP encryption key (never the raw JWT signing key)."""
+    dedicated = os.getenv("TOTP_ENCRYPTION_SECRET", "").strip()
+    return _hkdf_fernet(dedicated or settings.secret_key)
 
 
 def _encrypt(value: str) -> str:
     return _fernet().encrypt(value.encode()).decode()
 
 
-def _decrypt(value: str | None) -> str | None:
+def _decrypt_with_flag(value: str | None) -> tuple[str | None, bool]:
+    """Decrypt; second element True when a non-current (legacy) key matched,
+    meaning the caller should re-encrypt under the current key."""
     if not value:
-        return None
-    try:
-        return _fernet().decrypt(value.encode()).decode()
-    except (InvalidToken, ValueError):
-        raise HTTPException(500, "Stored authenticator secret cannot be decrypted")
+        return None, False
+    candidates = [_fernet()]
+    if os.getenv("TOTP_ENCRYPTION_SECRET", "").strip():
+        # Ciphertexts written before the dedicated secret was configured.
+        candidates.append(_hkdf_fernet(settings.secret_key))
+    candidates.append(_legacy_fernet())
+    for index, fernet in enumerate(candidates):
+        try:
+            return fernet.decrypt(value.encode()).decode(), index > 0
+        except (InvalidToken, ValueError):
+            continue
+    raise HTTPException(500, "Stored authenticator secret cannot be decrypted")
+
+
+def _decrypt(value: str | None) -> str | None:
+    return _decrypt_with_flag(value)[0]
+
+
+def _reencrypt_if_legacy(row: UserSecurity, secret: str | None, was_legacy: bool) -> None:
+    if was_legacy and secret and row.totp_secret_enc:
+        row.totp_secret_enc = _encrypt(secret)
+
+
+# Backup/recovery codes: 16 chars from a 32-symbol unambiguous alphabet
+# (no 0/O/1/I/L/U) = ~79 bits of entropy, grouped XXXX-XXXX-XXXX-XXXX for
+# transcription. Only SHA-256 hashes of the normalized code are stored.
+# Legacy 10-hex-char (40-bit) codes keep working until regenerated because
+# normalization (strip spaces/hyphens, uppercase) leaves them unchanged.
+_BACKUP_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"  # 31 symbols, unambiguous
+_BACKUP_CODE_LENGTH = 16
+
+
+def _new_backup_codes(count: int = 10) -> list[str]:
+    codes = []
+    for _ in range(count):
+        raw = "".join(secrets.choice(_BACKUP_CODE_ALPHABET) for _ in range(_BACKUP_CODE_LENGTH))
+        codes.append("-".join(raw[i:i + 4] for i in range(0, _BACKUP_CODE_LENGTH, 4)))
+    return codes
+
+
+def _backup_code_hash(code: str) -> str:
+    normalized = code.strip().replace(" ", "").replace("-", "").upper()
+    return hashlib.sha256(normalized.encode()).hexdigest()
 
 
 def _security_row(db: Session, user_id: int) -> UserSecurity:
@@ -137,7 +224,7 @@ def _challenge_user(authorization: str | None, db: Session, expected: set[str]):
 
 
 class CodeInput(BaseModel):
-    code: str = Field(min_length=6, max_length=20)
+    code: str = Field(min_length=6, max_length=32)
 
 
 @router.get("/status")
@@ -149,7 +236,7 @@ def status(user: User = Depends(get_current_user), db: Session = Depends(get_db)
 
 class MfaDisableInput(BaseModel):
     password: str = Field(min_length=1, max_length=128)
-    code: str = Field(min_length=6, max_length=20)
+    code: str = Field(min_length=6, max_length=32)
 
 
 @router.post("/disable")
@@ -178,7 +265,7 @@ def disable_mfa(
     rate_key = f"mfa-disable:{user.id}"
     check_login_attempts([rate_key])
     code = data.code.strip().replace(" ", "")
-    backup_hash = hashlib.sha256(code.upper().encode()).hexdigest()
+    backup_hash = _backup_code_hash(code)
     if backup_hash in (row.backup_code_hashes or []):
         row.backup_code_hashes = [x for x in row.backup_code_hashes if x != backup_hash]
     else:
@@ -236,7 +323,7 @@ def regenerate_backup_codes(
 
     rate_key = f"mfa-backup-regenerate:{user.id}"
     check_login_attempts([rate_key])
-    secret = _decrypt(row.totp_secret_enc)
+    secret, was_legacy = _decrypt_with_flag(row.totp_secret_enc)
     code = data.code.strip().replace(" ", "")
     now_step = int(datetime.now(timezone.utc).timestamp() // 30)
     matched = next(
@@ -249,8 +336,9 @@ def regenerate_backup_codes(
         raise HTTPException(401, "Invalid or already-used authenticator code")
 
     clear_login_failures(rate_key)
-    codes = [secrets.token_hex(5).upper() for _ in range(10)]
-    row.backup_code_hashes = [hashlib.sha256(item.encode()).hexdigest() for item in codes]
+    _reencrypt_if_legacy(row, secret, was_legacy)
+    codes = _new_backup_codes()
+    row.backup_code_hashes = [_backup_code_hash(item) for item in codes]
     row.last_totp_counter = matched
     db.commit()
     return {"backup_codes": codes, "backup_codes_remaining": len(codes)}
@@ -283,11 +371,11 @@ def verify_self_setup(data: CodeInput, user: User = Depends(get_current_user), d
         record_login_failure([rate_key])
         raise HTTPException(400, "Invalid authenticator code")
     clear_login_failures(rate_key)
-    codes = [secrets.token_hex(5).upper() for _ in range(10)]
+    codes = _new_backup_codes()
     row.totp_secret_enc = _encrypt(secret)
     row.pending_secret_enc = None
     row.totp_enabled = True
-    row.backup_code_hashes = [hashlib.sha256(code.encode()).hexdigest() for code in codes]
+    row.backup_code_hashes = [_backup_code_hash(code) for code in codes]
     row.last_totp_counter = int(datetime.now(timezone.utc).timestamp() // 30)
     db.commit()
     return {"access_token": create_access_token(str(user.id), mfa_verified=True, auth_version=user.auth_version),
@@ -314,11 +402,11 @@ def verify_setup(data: CodeInput, authorization: str | None = Header(default=Non
         record_login_failure([rate_key])
         raise HTTPException(400, "Invalid authenticator code")
     clear_login_failures(rate_key)
-    codes = [secrets.token_hex(5).upper() for _ in range(10)]
+    codes = _new_backup_codes()
     row.totp_secret_enc = _encrypt(secret)
     row.pending_secret_enc = None
     row.totp_enabled = True
-    row.backup_code_hashes = [hashlib.sha256(c.encode()).hexdigest() for c in codes]
+    row.backup_code_hashes = [_backup_code_hash(c) for c in codes]
     row.last_challenge_jti = None
     row.last_totp_counter = int(datetime.now(timezone.utc).timestamp() // 30)
     db.commit()
@@ -331,9 +419,9 @@ def verify_login(data: CodeInput, authorization: str | None = Header(default=Non
     user, row = _challenge_user(authorization, db, {"mfa_challenge"})
     rate_key = f"mfa-login:{user.id}"
     check_login_attempts([rate_key])
-    secret = _decrypt(row.totp_secret_enc)
+    secret, was_legacy = _decrypt_with_flag(row.totp_secret_enc)
     code = data.code.strip().replace(" ", "")
-    backup_hash = hashlib.sha256(code.upper().encode()).hexdigest()
+    backup_hash = _backup_code_hash(code)
     if backup_hash in (row.backup_code_hashes or []):
         row.backup_code_hashes = [x for x in row.backup_code_hashes if x != backup_hash]
     else:
@@ -348,6 +436,9 @@ def verify_login(data: CodeInput, authorization: str | None = Header(default=Non
             record_login_failure([rate_key])
             raise HTTPException(401, "Invalid or already-used authenticator code")
         row.last_totp_counter = matched
+    # Successful verification (TOTP or backup code): migrate a legacy-key
+    # ciphertext to the current separated key.
+    _reencrypt_if_legacy(row, secret, was_legacy)
     clear_login_failures(rate_key)
     row.last_challenge_jti = None
     db.commit()

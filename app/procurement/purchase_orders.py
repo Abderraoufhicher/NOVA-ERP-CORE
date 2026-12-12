@@ -485,6 +485,10 @@ def create_purchase_order(
     quotation_items = db.scalars(
         select(ProcurementQuotationItem)
         .join(
+            ProcurementQuotation,
+            ProcurementQuotation.id == ProcurementQuotationItem.quotation_id,
+        )
+        .join(
             ProcurementRFQItem,
             ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
         )

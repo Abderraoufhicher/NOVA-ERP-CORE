@@ -246,6 +246,7 @@ def test_grni_cannot_be_cleared_until_receipt_valuation_journal_is_posted(ap_tax
         status="posted",received_by=maker.id)
     db.add(receipt);db.flush()
     receipt_line=ManualInventoryReceiptLine(company_id=company.id,receipt_id=receipt.id,
+        purchase_order_id=c["po"].id,
         purchase_order_item_id=c["po_line"].id,item_id=item.id,
         quantity=Decimal("2"),unit="hour")
     db.add(receipt_line);db.flush()

@@ -1,7 +1,27 @@
 import importlib.util
 import os
 import pathlib
+import stat
+import sys
 import pytest
+
+
+def _interpreter_reachable_by_nobody():
+    # The child drops to uid 65534; if any ancestor of the interpreter
+    # lacks other-execute (e.g. a private home directory), exec fails
+    # for environmental reasons unrelated to the runner.
+    path = pathlib.Path(sys.executable)  # unresolved: child execs this exact path
+    for parent in [path, *path.parents]:
+        try:
+            mode = parent.stat().st_mode
+        except OSError:
+            return False
+        if parent == path:
+            if not mode & stat.S_IXOTH:
+                return False
+        elif not mode & stat.S_IXOTH:
+            return False
+    return True
 
 ROOT = pathlib.Path(__file__).parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -33,6 +53,7 @@ def test_rejects_oversized_source_bundle():
 
 
 @pytest.mark.skipif(os.geteuid() != 0, reason="The runner deliberately requires root to drop child jobs to uid 65534")
+@pytest.mark.skipif(not _interpreter_reachable_by_nobody(), reason="Interpreter path is not traversable by uid 65534 in this environment")
 def test_executes_valid_python_as_unprivileged_child():
     result = worker.execute_job({"job_id": "test-3", "files": {"src/main.py": "answer = 42\n"}})
     assert result["status"] == "passed"

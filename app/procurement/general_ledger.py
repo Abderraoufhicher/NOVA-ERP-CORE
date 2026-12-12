@@ -882,7 +882,7 @@ def _validate_bank_transfer_journal_source(db: Session, company_id: str, journal
     destination_line = bank_debits[0]
     destination_amount = Decimal(str(destination_line.debit))
     if destination_amount <= 0 or any(line.account_id == destination_line.account_id for line in bank_credits):
-        raise HTTPException(409, "A bank transfer must debit the destination bank and credit a distinct source bank")
+        raise HTTPException(409, "A bank transfer must debit one destination bank and credit one source bank distinct from the destination")
     if len(lines) == 2:
         source_amount = Decimal(str(bank_credits[0].credit))
         if source_amount != destination_amount or non_bank_lines:
@@ -894,7 +894,7 @@ def _validate_bank_transfer_journal_source(db: Session, company_id: str, journal
         fee = Decimal(str(fee_debit.debit))
         source_credit_amounts = sorted(Decimal(str(line.credit)) for line in bank_credits)
         if (fee <= 0 or Decimal(str(fee_debit.credit)) != 0
-                or fee_debit.account_id in account_ids
+                or fee_debit.account_id in bank_by_ledger
                 or source_credit_amounts != sorted((destination_amount, fee))):
             raise HTTPException(409, "A fee-bearing transfer must separately credit the source bank for the transfer amount and fee, with one matching expense debit")
         fee_account = db.scalar(select(LedgerAccount).where(

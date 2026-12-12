@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -597,9 +598,10 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     assert device.status_code == 201, device.text
     device_token = device.json()["token"]
     punch_url = attendance_base + "/biometric-events"
+    punch_day = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
     check_in_payload = {
         "employee_code": "E-001", "device_id": "GATE-01",
-        "event_id": "evt-checkin-001", "timestamp": "2026-12-10T08:01:00+04:00",
+        "event_id": "evt-checkin-001", "timestamp": f"{punch_day}T08:01:00+04:00",
         "event_type": "check_in",
     }
     check_in = client.post(punch_url, json=check_in_payload, headers={"X-Company-Device-Token": device_token})
@@ -610,7 +612,7 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     assert duplicate_punch.json()["duplicate"] is True
     check_out = client.post(punch_url, headers={"X-Company-Device-Token": device_token}, json={
         **check_in_payload, "event_id": "evt-checkout-001",
-        "timestamp": "2026-12-10T17:05:00+04:00", "event_type": "check_out",
+        "timestamp": f"{punch_day}T17:05:00+04:00", "event_type": "check_out",
     })
     assert check_out.status_code == 201, check_out.text
     assert check_out.json()["record"]["data"]["check_out"] == "17:05:00"

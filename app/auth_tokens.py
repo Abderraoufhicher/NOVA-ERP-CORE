@@ -31,9 +31,11 @@ def create_action_token(
     """
     Create a secure, single-use action token.
 
-    Previous password-reset tokens are invalidated.
-    Previous email-verification tokens remain valid until
-    their own expiration, so delayed emails still work.
+    Issuing a token invalidates every still-unused predecessor for the
+    same user and purpose (password reset, email verification, and
+    company approval alike), so only the most recently issued link works.
+    Trade-off: a delayed older email's link stops working once a newer
+    one is requested; the newest email is the one to use.
 
     Only the token hash is stored in the database.
     The caller must commit the transaction.
@@ -47,19 +49,18 @@ def create_action_token(
 
     now = datetime.now(timezone.utc)
 
-    if purpose == "password_reset":
-        previous_tokens = db.scalars(
-            select(AuthActionToken)
-            .where(
-                AuthActionToken.user_id == user_id,
-                AuthActionToken.purpose == purpose,
-                AuthActionToken.used_at.is_(None),
-            )
-            .with_for_update()
-        ).all()
+    previous_tokens = db.scalars(
+        select(AuthActionToken)
+        .where(
+            AuthActionToken.user_id == user_id,
+            AuthActionToken.purpose == purpose,
+            AuthActionToken.used_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
 
-        for previous_token in previous_tokens:
-            previous_token.used_at = now
+    for previous_token in previous_tokens:
+        previous_token.used_at = now
 
     raw_token = secrets.token_urlsafe(32)
 

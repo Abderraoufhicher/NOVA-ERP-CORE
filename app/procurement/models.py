@@ -224,6 +224,10 @@ class PurchaseRequest(Base):
 class PurchaseRequestItem(Base):
     __tablename__ = "purchase_request_items"
 
+    __table_args__ = (
+        UniqueConstraint("id", "purchase_request_id", name="uq_purchase_request_item_id_request"),
+    )
+
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
     )
@@ -256,6 +260,7 @@ class ProcurementRFQ(Base):
             name="uq_procurement_rfq_company_number",
         ),
         UniqueConstraint("company_id", "id", name="uq_procurement_rfq_company_id"),
+        UniqueConstraint("id", "purchase_request_id", name="uq_procurement_rfq_id_purchase_request"),
         ForeignKeyConstraint(
             ["company_id", "purchase_request_id"],
             ["purchase_requests.company_id", "purchase_requests.id"],
@@ -314,6 +319,22 @@ class ProcurementRFQItem(Base):
             "id", "rfq_id",
             name="uq_procurement_rfq_item_id_rfq",
         ),
+        CheckConstraint(
+            "source_purchase_request_item_id IS NULL OR source_purchase_request_id IS NOT NULL",
+            name="ck_rfq_item_source_request_required",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "source_purchase_request_id"],
+            ["procurement_rfqs.id", "procurement_rfqs.purchase_request_id"],
+            name="fk_rfq_item_source_request_matches_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["source_purchase_request_item_id", "source_purchase_request_id"],
+            ["purchase_request_items.id", "purchase_request_items.purchase_request_id"],
+            name="fk_rfq_item_source_item_matches_request",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -325,6 +346,7 @@ class ProcurementRFQItem(Base):
     source_purchase_request_item_id: Mapped[str | None] = mapped_column(
         ForeignKey("purchase_request_items.id"), nullable=True
     )
+    source_purchase_request_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     item_description: Mapped[str] = mapped_column(Text, nullable=False)
     specification: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(120))

@@ -79,8 +79,10 @@ def upgrade():
         ("inventory_serials", "uq_inventory_serial_company_item_id", ["company_id", "item_id", "id"]),
     )
     for table, name, columns in index_specs:
-        existing = {item.get("name") for item in sa.inspect(bind).get_indexes(table)}
-        if name not in existing:
+        inspector = sa.inspect(bind)
+        existing_indexes = {item.get("name") for item in inspector.get_indexes(table)}
+        existing_uniques = {item.get("name") for item in inspector.get_unique_constraints(table)}
+        if name not in existing_indexes and name not in existing_uniques:
             op.create_index(name, table, columns, unique=True)
 
     existing_columns = {column["name"] for column in sa.inspect(bind).get_columns("inventory_movement_tracking")}
@@ -137,6 +139,11 @@ def downgrade():
         ("inventory_movements", "uq_inventory_movement_company_item_id"),
     ):
         if table in tables:
-            indexes = {item.get("name") for item in sa.inspect(bind).get_indexes(table)}
+            inspector = sa.inspect(bind)
+            indexes = {item.get("name") for item in inspector.get_indexes(table)}
+            uniques = {item.get("name") for item in inspector.get_unique_constraints(table)}
             if name in indexes:
                 op.drop_index(name, table_name=table)
+            elif name in uniques:
+                with op.batch_alter_table(table) as batch:
+                    batch.drop_constraint(name, type_="unique")

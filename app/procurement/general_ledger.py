@@ -1380,6 +1380,28 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
         ).with_for_update())
         if original_entry is None:
             raise HTTPException(409, "The original journal must remain posted before its reversal can be posted")
+        original_lines = db.scalars(select(JournalLine).where(
+            JournalLine.company_id == company_id,
+            JournalLine.entry_id == original_entry.id,
+        ).with_for_update()).all()
+        reversal_lines = db.scalars(select(JournalLine).where(
+            JournalLine.company_id == company_id,
+            JournalLine.entry_id == row.id,
+        ).with_for_update()).all()
+        expected_reversal = sorted((
+            line.account_id,
+            Decimal(str(line.credit)), Decimal(str(line.debit)),
+            Decimal(str(line.base_credit)), Decimal(str(line.base_debit)),
+            bool(line.is_base_only_valuation),
+        ) for line in original_lines)
+        actual_reversal = sorted((
+            line.account_id,
+            Decimal(str(line.debit)), Decimal(str(line.credit)),
+            Decimal(str(line.base_debit)), Decimal(str(line.base_credit)),
+            bool(line.is_base_only_valuation),
+        ) for line in reversal_lines)
+        if not original_lines or actual_reversal != expected_reversal:
+            raise HTTPException(409, "Reversal lines must exactly and completely invert the original posted journal")
         another_reversal = db.scalar(select(JournalEntry.id).where(
             JournalEntry.company_id == company_id,
             JournalEntry.reference_type == "reversal",

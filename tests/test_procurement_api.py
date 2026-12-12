@@ -16,6 +16,8 @@ from app.procurement.models import (
     ProcurementRFQItem,
     ProcurementRFQSupplier,
     PurchaseRequestItem,
+    EmailSenderProfile,
+    EmailSenderAudit,
 )
 from app.security import get_current_user
 
@@ -1314,4 +1316,73 @@ def test_rfq_response_hides_cross_company_source_items_and_supplier_links(procur
     assert response.status_code == 200, response.text
     assert response.json()["items"] == []
     assert response.json()["suppliers"] == []
+
+def test_email_sender_audit_never_exposes_cross_company_rfq_or_profile(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+
+    rfq_ids = {}
+    for company_id, code in ((company_a_id, "AUDIT-A"), (company_b_id, "AUDIT-B")):
+        supplier = create_supplier(client, company_id, f"{code}-SUP").json()
+        request = client.post(
+            f"/procurement/companies/{company_id}/purchase-requests",
+            json=purchase_request_payload(f"{code} request"),
+        )
+        assert request.status_code == 201, request.text
+        approved = client.post(
+            f"/procurement/companies/{company_id}/purchase-requests/{request.json()['id']}/approve",
+            json={},
+        )
+        assert approved.status_code == 200, approved.text
+        rfq = client.post(
+            f"/procurement/companies/{company_id}/rfqs",
+            json={
+                "purchase_request_id": request.json()["id"],
+                "title": f"{code} RFQ",
+                "supplier_ids": [supplier["id"]],
+                "currency": "AED",
+            },
+        )
+        assert rfq.status_code == 201, rfq.text
+        rfq_ids[company_id] = rfq.json()["id"]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        foreign_profile = EmailSenderProfile(
+            company_id=company_b_id,
+            email="private-b@example.com",
+            sender_name="Private B",
+            verification_status="verified",
+            is_active=True,
+            is_default=False,
+        )
+        db.add(foreign_profile)
+        db.flush()
+        db.add_all([
+            EmailSenderAudit(
+                company_id=company_a_id,
+                rfq_id=rfq_ids[company_b_id],
+                sender_profile_id=None,
+                sender_email="audit-a@example.com",
+                recipient_email="recipient1@example.com",
+                status="sent",
+            ),
+            EmailSenderAudit(
+                company_id=company_a_id,
+                rfq_id=rfq_ids[company_a_id],
+                sender_profile_id=foreign_profile.id,
+                sender_email="audit-a@example.com",
+                recipient_email="recipient2@example.com",
+                status="sent",
+            ),
+        ])
+        db.commit()
+
+    response = client.get(
+        f"/procurement/companies/{company_a_id}/email-sender-audit"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == []
 

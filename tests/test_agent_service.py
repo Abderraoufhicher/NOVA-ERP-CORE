@@ -12,7 +12,7 @@ from app.procurement.agent_service import (
     ingest_agent_event,
     require_agent_service,
 )
-from app.procurement.models import Company
+from app.procurement.models import Company, ProcurementRFQ, PurchaseRequest
 from app.schemas import AgentEventCreate, AgentEventOut
 
 
@@ -98,6 +98,42 @@ def test_central_service_persists_idempotent_company_scoped_events():
             rows = db.query(AgentEvent).all()
             assert len(rows) == 1
             assert rows[0].company_id == company_a
+    finally:
+        client.close()
+        engine.dispose()
+
+
+def test_agent_event_cannot_reference_another_company_rfq():
+    client, engine, company_a, company_b, _ = build_client()
+    try:
+        with Session(engine) as db:
+            service = db.query(User).filter_by(email="agents-service@nova.local").one()
+            request = PurchaseRequest(
+                company_id=company_b,
+                request_number="B-PR-001",
+                requested_by=service.id,
+                description="Tenant B request",
+            )
+            db.add(request)
+            db.flush()
+            rfq = ProcurementRFQ(
+                company_id=company_b,
+                purchase_request_id=request.id,
+                rfq_number="B-RFQ-001",
+                title="Tenant B RFQ",
+                created_by=service.id,
+            )
+            db.add(rfq)
+            db.commit()
+            foreign_rfq_id = rfq.id
+
+        payload = event_payload(company_a)
+        payload["rfq_id"] = foreign_rfq_id
+        response = client.post("/agent-service/events", json=payload)
+
+        assert response.status_code == 404, response.text
+        with Session(engine) as db:
+            assert db.query(AgentEvent).count() == 0
     finally:
         client.close()
         engine.dispose()

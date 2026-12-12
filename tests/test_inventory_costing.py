@@ -1409,3 +1409,31 @@ def test_inventory_receipt_movements_must_reference_the_same_company_item():
             for constraint in table.constraints
         )
 
+def test_receipt_lines_enforce_positive_quantities_and_one_line_per_po_item():
+    for table, check_name, unique_name in (
+        (
+            InventoryReceiptLine.__table__,
+            "ck_inventory_receipt_line_quantity_positive",
+            "uq_inventory_receipt_line_receipt_po_item",
+        ),
+        (
+            ManualInventoryReceiptLine.__table__,
+            "ck_manual_inventory_receipt_line_quantity_positive",
+            "uq_manual_inventory_receipt_line_receipt_po_item",
+        ),
+    ):
+        checks = {
+            constraint.name: str(constraint.sqltext)
+            for constraint in table.constraints
+            if constraint.__class__.__name__ == "CheckConstraint"
+        }
+        assert checks[check_name] == "quantity > 0"
+        uniques = {
+            constraint.name: tuple(constraint.columns.keys())
+            for constraint in table.constraints
+            if constraint.__class__.__name__ == "UniqueConstraint"
+        }
+        assert uniques[unique_name] == (
+            "company_id", "receipt_id", "purchase_order_item_id"
+        )
+

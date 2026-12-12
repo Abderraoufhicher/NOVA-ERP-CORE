@@ -454,7 +454,9 @@ def _request_agent_assessments(
         }
         validated_rows = []
         seen_finding_ids: set[str] = set()
-        malformed_rows = not assessment_rows
+        # An empty result is valid for a specialist with no assigned findings.
+        # The expected-ID coverage check below flags empty results when work existed.
+        malformed_rows = False
         for assessment in assessment_rows:
             if not isinstance(assessment, dict):
                 malformed_rows = True
@@ -508,10 +510,30 @@ def _request_agent_assessments(
         db.add(row)
         saved.append(row)
 
+    # Every specialist role must be represented, including explicit empty
+    # reports when there were no findings for that role. A missing group is
+    # not evidence of a successful assessment.
+    missing_agents = allowed_agents - saved_agent_keys
+    for agent_key in sorted(missing_agents):
+        expected_ids = [row.id for row in findings if row.agent_key == agent_key]
+        row = AccountingAuditAgentReport(
+            company_id=company_id, request_id=request_id, agent_key=agent_key,
+            status="partial" if expected_ids else "unavailable",
+            summary=(
+                "The bridge omitted this specialist group while findings required assessment."
+                if expected_ids else
+                "The bridge did not return this specialist group."
+            ),
+            assessments=[], caveats=["Specialist group was absent from the bridge response."],
+            created_at=now,
+        )
+        db.add(row)
+        saved.append(row)
+
     # The shared ASI:One bridge returns a separate management_summary alongside
     # the four specialist groups. Persist it as the fifth logical role.
     management_summary = str(result.get("management_summary") or "").strip()[:4000]
-    manager_status = str(result.get("status") or "partial")
+    manager_status = str(result.get("status") or "partial").lower()
     if manager_status not in ("completed", "partial", "unavailable"):
         manager_status = "partial"
     manager_report = AccountingAuditAgentReport(

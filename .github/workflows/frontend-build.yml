@@ -61,3 +61,11 @@ jobs:
             echo "::error::Production build unexpectedly contains source maps."
             exit 1
           fi
+
+      - name: Verify enforced Content Security Policy
+        run: |
+          grep -q '^  Content-Security-Policy:' public/_headers
+          if grep -q 'Content-Security-Policy-Report-Only' public/_headers; then
+            echo "::error::CSP must be enforced, not report-only."
+            exit 1
+          fi

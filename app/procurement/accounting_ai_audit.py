@@ -11,6 +11,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 import json
+import math
 import os
 
 import httpx
@@ -41,6 +42,17 @@ router = APIRouter(
 READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
 WRITE_ROLES = ("company_admin", "accounts_manager")
 MONEY_TOLERANCE = Decimal("0.0001")
+
+
+def _valid_confidence(value: Any) -> bool:
+    """Validate numeric confidence without allowing malformed huge values to crash parsing."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+    return math.isfinite(number) and 0.0 <= number <= 1.0
 
 
 class AccountingAuditFinding(Base):
@@ -353,10 +365,7 @@ def _request_agent_assessments(
                 and bool(str(item.get("summary") or "").strip())
                 and bool(str(item.get("next_action") or "").strip())
                 and item.get("human_review_required") is True
-                and not isinstance(item.get("confidence"), bool)
-                and isinstance(item.get("confidence"), (int, float))
-                and __import__("math").isfinite(float(item["confidence"]))
-                and 0.0 <= float(item["confidence"]) <= 1.0
+                and _valid_confidence(item.get("confidence"))
             )
         }
     candidate_query = select(AccountingAuditFinding).where(
@@ -480,15 +489,7 @@ def _request_agent_assessments(
             summary_text = str(assessment.get("summary") or "").strip()
             next_action = str(assessment.get("next_action") or "").strip()
             confidence = assessment.get("confidence")
-            try:
-                confidence_value = float(confidence)
-                confidence_valid = (
-                    not isinstance(confidence, bool)
-                    and 0.0 <= confidence_value <= 1.0
-                    and __import__("math").isfinite(confidence_value)
-                )
-            except (TypeError, ValueError):
-                confidence_valid = False
+            confidence_valid = _valid_confidence(confidence)
             valid = (
                 finding_id in expected_ids
                 and assessment.get("agent_key") == agent_key
@@ -583,7 +584,7 @@ def _request_agent_assessments(
     # Never report an overall success when the manager summary is absent or
     # any returned specialist group is incomplete.
     overall_status = bridge_status
-    if (
+    if bridge_status != "unavailable" and (
         malformed_groups
         or not management_summary
         or any(row.status != "completed" for row in saved if row.agent_key != "accounting_audit_manager")

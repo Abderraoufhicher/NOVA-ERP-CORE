@@ -615,6 +615,7 @@ def create_stock_adjustment(
                 )
             db.add(InventoryMovementTracking(
                 company_id=company_id,
+                item_id=item.id,
                 movement_id=movement.id,
                 lot_id=lot.id,
                 quantity=abs(lot_difference),

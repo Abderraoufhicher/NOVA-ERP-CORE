@@ -295,6 +295,7 @@ class InventoryMovement(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_inventory_movement_company_id"),
         Index("uq_inventory_movement_company_item_id", "company_id", "id", "item_id", unique=True),
+        Index("uq_inventory_movement_company_warehouse_item_id", "company_id", "id", "warehouse_id", "item_id", unique=True),
         CheckConstraint(
             "quantity > 0",
             name="ck_inventory_movement_quantity_positive",
@@ -739,9 +740,21 @@ class InventoryCostTransaction(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
+            ["company_id", "movement_id", "warehouse_id", "item_id"],
+            ["inventory_movements.company_id", "inventory_movements.id", "inventory_movements.warehouse_id", "inventory_movements.item_id"],
+            name="fk_inventory_cost_company_movement_location_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["company_id", "reference_movement_id"],
             ["inventory_movements.company_id", "inventory_movements.id"],
             name="fk_inventory_cost_company_reference_movement",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "reference_movement_id", "item_id"],
+            ["inventory_movements.company_id", "inventory_movements.id", "inventory_movements.item_id"],
+            name="fk_inventory_cost_company_reference_movement_item",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(

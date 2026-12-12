@@ -584,6 +584,17 @@ def reset_password(
         )
 
     user.hashed_password = hash_password(data.new_password)
+    # Invalidate all JWT sessions and service API keys after credential recovery.
+    user.auth_version += 1
+    now = datetime.now(timezone.utc)
+    active_api_keys = db.scalars(
+        select(APIKey).where(
+            APIKey.user_id == user.id,
+            APIKey.revoked_at.is_(None),
+        ).with_for_update()
+    ).all()
+    for api_key in active_api_keys:
+        api_key.revoked_at = now
 
     outstanding_tokens = db.scalars(
         select(AuthActionToken).where(

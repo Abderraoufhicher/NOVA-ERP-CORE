@@ -24,6 +24,8 @@ from app.procurement.inventory_models import (
     InventoryBalance,
     InventoryValuationBalance,
     InventoryCostTransaction,
+    InventoryCostAdjustment,
+    InventoryWACReplayAdjustment,
     InventoryWarehouse,
     InventorySerial,
     InventoryMovementTracking,
@@ -76,6 +78,19 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
             "fk_inventory_cost_company_movement": ("company_id", "movement_id"),
             "fk_inventory_cost_company_reference_movement": ("company_id", "reference_movement_id"),
             "fk_inventory_cost_company_journal_entry": ("company_id", "journal_entry_id"),
+        },
+        InventoryCostAdjustment: {
+            "fk_inventory_cost_adjustment_company_item": ("company_id", "item_id"),
+            "fk_inventory_cost_adjustment_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_cost_adjustment_company_invoice": ("company_id", "invoice_id"),
+            "fk_inventory_cost_adjustment_company_invoice_line": ("company_id", "invoice_id", "invoice_line_id"),
+            "fk_inventory_cost_adjustment_company_journal": ("company_id", "journal_entry_id"),
+        },
+        InventoryWACReplayAdjustment: {
+            "fk_inventory_wac_replay_company_item": ("company_id", "item_id"),
+            "fk_inventory_wac_replay_company_invoice": ("company_id", "invoice_id"),
+            "fk_inventory_wac_replay_company_invoice_line": ("company_id", "invoice_id", "invoice_line_id"),
+            "fk_inventory_wac_replay_company_journal": ("company_id", "journal_entry_id"),
         },
     }
 

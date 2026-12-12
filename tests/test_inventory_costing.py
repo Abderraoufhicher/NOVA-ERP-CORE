@@ -13,6 +13,7 @@ import app.main  # noqa: F401 - register all ORM models
 from app.db import Base
 from app.models import User
 from app.procurement.models import Company
+from app.procurement.accounts_models import AccountsInvoiceLine
 from app.procurement import inventory
 from app.procurement import inventory_costing
 from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments, inventory_bins
@@ -21,7 +22,6 @@ from app.procurement.inventory_models import (
     InventoryBalance,
     InventoryItem,
     InventoryMovement,
-    InventoryBalance,
     InventoryValuationBalance,
     InventoryCostTransaction,
     InventoryCostAdjustment,
@@ -46,12 +46,19 @@ from app.procurement.inventory_costing import (
 
 def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
     expected = {
+        AccountsInvoiceLine: {
+            "fk_accounts_invoice_line_company_invoice_po": ("company_id", "invoice_id", "purchase_order_id"),
+            "fk_accounts_invoice_line_company_invoice_manual_po": ("company_id", "invoice_id", "manual_purchase_order_id"),
+            "fk_accounts_invoice_line_company_po_line": ("company_id", "purchase_order_id", "purchase_order_item_id"),
+            "fk_accounts_invoice_line_company_manual_po_line": ("company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"),
+        },
         InventoryReceipt: {
             "fk_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
         },
         InventoryReceiptLine: {
             "fk_inventory_receipt_line_company_receipt": ("company_id", "receipt_id"),
             "fk_inventory_receipt_line_company_item": ("company_id", "item_id"),
+            "fk_inventory_receipt_line_company_po_item": ("company_id", "purchase_order_item_id"),
         },
         ManualInventoryReceipt: {
             "fk_manual_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
@@ -98,6 +105,10 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
             "fk_inventory_invoice_settlement_company_invoice_line": ("company_id", "invoice_id", "invoice_line_id"),
             "fk_inventory_invoice_settlement_company_item": ("company_id", "item_id"),
             "fk_inventory_invoice_settlement_company_journal": ("company_id", "journal_entry_id"),
+            "fk_inventory_invoice_settlement_company_po": ("company_id", "purchase_order_id"),
+            "fk_inventory_invoice_settlement_company_po_line": ("company_id", "purchase_order_id", "purchase_order_item_id"),
+            "fk_inventory_invoice_settlement_company_manual_po": ("company_id", "manual_purchase_order_id"),
+            "fk_inventory_invoice_settlement_company_manual_po_line": ("company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"),
         },
         InventoryLotBalance: {
             "fk_inventory_lot_balance_company_warehouse": ("company_id", "warehouse_id"),

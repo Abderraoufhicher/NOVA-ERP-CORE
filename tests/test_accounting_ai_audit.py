@@ -538,6 +538,82 @@ def test_duplicate_finding_assessment_rows_mark_specialist_report_partial(audit_
     assert result["status"] == "partial"
 
 
+def test_empty_specialist_group_is_completed_when_it_has_no_findings(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    _add_open_finding(db, company, agent_key="ledger_auditor")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+
+    def fake_post(url, **kwargs):
+        return _BridgeResponse({
+            "status": "completed", "management_summary": "All findings reviewed.",
+            "assessments": [
+                {
+                    "agent_key": agent_key, "status": "completed",
+                    "summary": "Specialist review complete.",
+                    "assessment_json": json.dumps([{
+                        "finding_id": kwargs["json"]["findings"][0]["finding_id"],
+                        "agent_key": agent_key, "status": "review_ready",
+                        "summary": "Verified explanation",
+                        "next_action": "Human reviewer checks the source.",
+                        "confidence": 0.9, "human_review_required": True,
+                    }] if agent_key == "ledger_auditor" else []),
+                    "caveats_json": "[]",
+                }
+                for agent_key in (
+                    "ledger_auditor", "invoice_match_auditor",
+                    "bank_reconciliation_auditor", "tax_auditor",
+                )
+            ],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+    reports = db.scalars(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+    )).all()
+    assert result["status"] == "completed"
+    assert len(reports) == 5
+    assert next(row for row in reports if row.agent_key == "tax_auditor").status == "completed"
+
+
+def test_missing_specialist_group_is_persisted_and_marks_overall_partial(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    _add_open_finding(db, company, agent_key="ledger_auditor")
+    _add_open_finding(db, company, agent_key="tax_auditor")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN", "x" * 40)
+
+    def fake_post(url, **kwargs):
+        finding = kwargs["json"]["findings"][0]
+        return _BridgeResponse({
+            "status": "completed", "management_summary": "Partial response.",
+            "assessments": [{
+                "agent_key": "ledger_auditor", "status": "completed",
+                "summary": "Ledger review complete.",
+                "assessment_json": json.dumps([{
+                    "finding_id": finding["finding_id"], "agent_key": "ledger_auditor",
+                    "status": "review_ready", "summary": "Verified explanation",
+                    "next_action": "Human reviewer checks the source.",
+                    "confidence": 0.9, "human_review_required": True,
+                }]),
+                "caveats_json": "[]",
+            }],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+    missing = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "tax_auditor",
+    ))
+    assert missing is not None
+    assert missing.status == "partial"
+    assert result["status"] == "partial"
+
+
 def test_completed_bridge_group_missing_expected_finding_is_saved_as_partial(audit_db, monkeypatch):
     db, company, user, period = audit_db
     finding_one = _add_open_finding(db, company, suffix="missing-row-1")

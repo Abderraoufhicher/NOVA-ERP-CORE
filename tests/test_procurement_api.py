@@ -1464,10 +1464,6 @@ def test_hr_directory_and_leave_responses_hide_foreign_company_memberships(procu
 
     SessionFactory = active_user["session_factory"]
     with SessionFactory() as db:
-        hr_membership = CompanyMembership(
-            company_id=company_a_id, user_id=user_one.id,
-            role="hr_manager", is_active=True,
-        )
         employee_membership = CompanyMembership(
             company_id=company_a_id, user_id=user_two.id,
             role="procurement_user", is_active=True,
@@ -1476,7 +1472,7 @@ def test_hr_directory_and_leave_responses_hide_foreign_company_memberships(procu
             company_id=company_b_id, user_id=user_two.id,
             role="company_admin", is_active=True,
         )
-        db.add_all([hr_membership, employee_membership, foreign_membership])
+        db.add_all([employee_membership, foreign_membership])
         db.flush()
         db.add(EmployeeProfile(
             company_id=company_a_id,

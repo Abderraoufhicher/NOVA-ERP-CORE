@@ -7,6 +7,12 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
+from pathlib import Path
+
+# Documented invocation is `python scripts/run_accounting_ai_audit.py`
+# (render.yaml), which puts scripts/ — not the repo root — on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.db import SessionLocal
 from app.procurement.accounting_ai_audit import (

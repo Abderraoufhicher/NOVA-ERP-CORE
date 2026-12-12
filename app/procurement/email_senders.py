@@ -99,8 +99,17 @@ def _claimed_by_other_company(db: Session, company_id: str, email: str) -> bool:
                     ),
                     {"email": email.strip().lower(), "company_id": company_id},
                 ))
-        except ProgrammingError:
-            # App deployed before the migration: function absent.
+        except ProgrammingError as exc:
+            # Only undefined_function (42883) means app deployed before
+            # the migration. Permission denied (42501, e.g. EXECUTE not
+            # granted to the app role after fnpriv20261213a) must fail
+            # closed and surface, not silently fall back to a direct
+            # platform-access query that bypasses the grant restriction.
+            pgcode = getattr(getattr(exc, "orig", None), "pgcode", None) or getattr(
+                getattr(exc, "orig", None), "sqlstate", None
+            )
+            if pgcode != "42883":
+                raise
             # Fall back to the direct query with company context cleared
             # (old predicate bypasses on empty) + platform access (new
             # predicate), so the claim check is correct in both orders.

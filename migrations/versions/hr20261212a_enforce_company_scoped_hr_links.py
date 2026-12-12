@@ -81,6 +81,17 @@ def _preflight_company_links(bind, tables):
                LEFT JOIN company_memberships m ON m.id = a.membership_id
                WHERE m.id IS NULL OR m.company_id <> a.company_id""",
         ),
+        "procurement_award_decisions.rfq_and_supplier": (
+            "procurement_award_decisions" in tables
+            and "procurement_rfqs" in tables
+            and "procurement_suppliers" in tables,
+            """SELECT COUNT(*) FROM procurement_award_decisions d
+               LEFT JOIN procurement_rfqs r ON r.id = d.rfq_id
+               LEFT JOIN procurement_suppliers s ON s.id = d.supplier_id
+               WHERE r.id IS NULL OR s.id IS NULL
+                  OR r.company_id <> d.company_id
+                  OR s.company_id <> d.company_id""",
+        ),
     }
     violations = {}
     for label, (available, statement) in checks.items():
@@ -134,6 +145,18 @@ def upgrade():
         ("company_id", "id"),
         "uq_award_decision_company_id",
     )
+    _ensure_unique(
+        bind,
+        "procurement_rfqs",
+        ("company_id", "id"),
+        "uq_procurement_rfq_company_id",
+    )
+    _ensure_unique(
+        bind,
+        "procurement_suppliers",
+        ("company_id", "id"),
+        "uq_supplier_company_id",
+    )
 
     _ensure_fk(
         bind, "company_employee_profiles", "fk_employee_profile_company_membership",
@@ -172,6 +195,16 @@ def upgrade():
     )
 
     _ensure_fk(
+        bind, "procurement_award_decisions", "fk_award_decision_company_rfq",
+        ("company_id", "rfq_id"), "procurement_rfqs",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "procurement_award_decisions", "fk_award_decision_company_supplier",
+        ("company_id", "supplier_id"), "procurement_suppliers",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
         bind, "procurement_award_audits", "fk_award_audit_company_decision",
         ("company_id", "decision_id"), "procurement_award_decisions",
         ("company_id", "id"),
@@ -195,6 +228,8 @@ def downgrade():
         ("company_employee_profiles", "fk_employee_profile_company_membership"),
         ("membership_permission_audits", "fk_membership_permission_audit_company_membership"),
         ("procurement_award_audits", "fk_award_audit_company_decision"),
+        ("procurement_award_decisions", "fk_award_decision_company_supplier"),
+        ("procurement_award_decisions", "fk_award_decision_company_rfq"),
     ):
         if table in _tables(bind) and _has_fk(bind, table, name):
             op.drop_constraint(name, table, type_="foreignkey")
@@ -214,5 +249,23 @@ def downgrade():
         op.drop_constraint(
             "uq_award_decision_company_id",
             "procurement_award_decisions",
+            type_="unique",
+        )
+    if (
+        "procurement_rfqs" in _tables(bind)
+        and _has_unique(bind, "procurement_rfqs", ("company_id", "id"))
+    ):
+        op.drop_constraint(
+            "uq_procurement_rfq_company_id",
+            "procurement_rfqs",
+            type_="unique",
+        )
+    if (
+        "procurement_suppliers" in _tables(bind)
+        and _has_unique(bind, "procurement_suppliers", ("company_id", "id"))
+    ):
+        op.drop_constraint(
+            "uq_supplier_company_id",
+            "procurement_suppliers",
             type_="unique",
         )

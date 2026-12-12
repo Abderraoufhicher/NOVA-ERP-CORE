@@ -620,6 +620,11 @@ def run_accounting_audit(
 
 
 def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -> dict[str, Any]:
+    # Serialize scans for the same tenant on PostgreSQL. Without this lock,
+    # two simultaneous scans can both observe a missing fingerprint and race
+    # to insert it, violating uq_accounting_ai_finding_fingerprint.
+    # SQLite test databases ignore FOR UPDATE; production PostgreSQL enforces it.
+    db.scalar(select(Company.id).where(Company.id == company_id).with_for_update())
     now = datetime.now(timezone.utc)
     detected = _scan_company(db, company_id, now)
     current = {item["fingerprint"] for item in detected}

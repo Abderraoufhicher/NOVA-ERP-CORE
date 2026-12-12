@@ -21,11 +21,6 @@ def upgrade():
             + ", ".join(sorted(missing))
         )
 
-    columns = {column["name"] for column in inspector.get_columns("inventory_movement_tracking")}
-    if "item_id" not in columns:
-        with op.batch_alter_table("inventory_movement_tracking") as batch:
-            batch.add_column(sa.Column("item_id", sa.String(length=36), nullable=True))
-
     # Refuse corrupted legacy links before backfilling. The backfill derives the
     # allocation item exclusively from its owning movement.
     mismatch = bind.execute(sa.text("""
@@ -52,6 +47,11 @@ def upgrade():
             "Resolve these records before retrying; no tracking data was changed."
         )
 
+    columns = {column["name"] for column in sa.inspect(bind).get_columns("inventory_movement_tracking")}
+    if "item_id" not in columns:
+        with op.batch_alter_table("inventory_movement_tracking") as batch:
+            batch.add_column(sa.Column("item_id", sa.String(length=36), nullable=True))
+
     bind.execute(sa.text("""
         UPDATE inventory_movement_tracking
            SET item_id = (
@@ -71,15 +71,17 @@ def upgrade():
             "could not be associated with a movement item."
         )
 
-    unique_specs = (
+    # Unique indexes provide the composite parent keys without rebuilding
+    # parent tables that already have dependent foreign-key references (notably
+    # on SQLite). PostgreSQL and SQLite both accept these as FK parent keys.
+    index_specs = (
         ("inventory_movements", "uq_inventory_movement_company_item_id", ["company_id", "id", "item_id"]),
         ("inventory_serials", "uq_inventory_serial_company_item_id", ["company_id", "item_id", "id"]),
     )
-    for table, name, columns in unique_specs:
-        existing = {item.get("name") for item in sa.inspect(bind).get_unique_constraints(table)}
+    for table, name, columns in index_specs:
+        existing = {item.get("name") for item in sa.inspect(bind).get_indexes(table)}
         if name not in existing:
-            with op.batch_alter_table(table) as batch:
-                batch.create_unique_constraint(name, columns)
+            op.create_index(name, table, columns, unique=True)
 
     existing_columns = {column["name"] for column in sa.inspect(bind).get_columns("inventory_movement_tracking")}
     if "item_id" in existing_columns:
@@ -135,7 +137,6 @@ def downgrade():
         ("inventory_movements", "uq_inventory_movement_company_item_id"),
     ):
         if table in tables:
-            uniques = {item.get("name") for item in sa.inspect(bind).get_unique_constraints(table)}
-            if name in uniques:
-                with op.batch_alter_table(table) as batch:
-                    batch.drop_constraint(name, type_="unique")
+            indexes = {item.get("name") for item in sa.inspect(bind).get_indexes(table)}
+            if name in indexes:
+                op.drop_index(name, table_name=table)

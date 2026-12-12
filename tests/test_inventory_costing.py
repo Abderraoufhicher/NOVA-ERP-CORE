@@ -1437,3 +1437,53 @@ def test_receipt_lines_enforce_positive_quantities_and_one_line_per_po_item():
             "company_id", "receipt_id", "purchase_order_item_id"
         )
 
+
+
+def test_inventory_movement_tracking_is_bound_to_the_exact_item():
+    from app.procurement.inventory_models import (
+        InventoryMovement,
+        InventoryMovementTracking,
+        InventoryLot,
+        InventorySerial,
+    )
+
+    def foreign_keys(table):
+        return {
+            constraint.name: (
+                tuple(element.parent.name for element in constraint.elements),
+                tuple(element.column.name for element in constraint.elements),
+            )
+            for constraint in table.foreign_key_constraints
+        }
+
+    assert "item_id" in InventoryMovementTracking.__table__.columns
+    assert InventoryMovement.__table__.constraints
+    assert any(
+        constraint.name == "uq_inventory_movement_company_item_id"
+        and tuple(constraint.columns.keys()) == ("company_id", "id", "item_id")
+        for constraint in InventoryMovement.__table__.constraints
+    )
+    assert any(
+        constraint.name == "uq_inventory_serial_company_item_id"
+        and tuple(constraint.columns.keys()) == ("company_id", "item_id", "id")
+        for constraint in InventorySerial.__table__.constraints
+    )
+
+    tracking_fks = foreign_keys(InventoryMovementTracking.__table__)
+    assert tracking_fks["fk_inventory_movement_tracking_company_movement_item"] == (
+        ("company_id", "movement_id", "item_id"),
+        ("company_id", "id", "item_id"),
+    )
+    assert tracking_fks["fk_inventory_movement_tracking_company_item_lot"] == (
+        ("company_id", "item_id", "lot_id"),
+        ("company_id", "item_id", "id"),
+    )
+    assert tracking_fks["fk_inventory_movement_tracking_company_item_serial"] == (
+        ("company_id", "item_id", "serial_id"),
+        ("company_id", "item_id", "id"),
+    )
+    assert any(
+        constraint.name == "uq_inventory_lot_company_item_id"
+        and tuple(constraint.columns.keys()) == ("company_id", "item_id", "id")
+        for constraint in InventoryLot.__table__.constraints
+    )

@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.main import ingest_agent_event
 from app.models import AgentEvent, User
-from app.procurement.models import Company, CompanyMembership
+from app.procurement.models import Company, CompanyMembership, ProcurementRFQ, PurchaseRequest
 from app.schemas import AgentEventOut
 from app.security import create_access_token
 
@@ -46,7 +46,8 @@ def agent_event_client():
             role="client",
         )
         company = Company(name="NOVA Test Company")
-        db.add_all([user, company])
+        foreign_company = Company(name="Other Tenant")
+        db.add_all([user, company, foreign_company])
         db.flush()
         db.add(CompanyMembership(
             company_id=company.id,
@@ -54,13 +55,19 @@ def agent_event_client():
             role="procurement_manager",
             is_active=True,
         ))
+        foreign_request = PurchaseRequest(company_id=foreign_company.id, request_number="FOREIGN-PR-001", requested_by=user.id, description="Foreign request")
+        db.add(foreign_request)
+        db.flush()
+        foreign_rfq = ProcurementRFQ(company_id=foreign_company.id, purchase_request_id=foreign_request.id, rfq_number="FOREIGN-RFQ-001", title="Foreign RFQ", created_by=user.id)
+        db.add(foreign_rfq)
         db.commit()
         token = create_access_token(str(user.id))
         company_id = company.id
+        foreign_rfq_id = foreign_rfq.id
 
     with TestClient(application) as client:
         client.headers.update({"Authorization": "Bearer " + token})
-        yield client, company_id
+        yield client, company_id, foreign_rfq_id
 
     application.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
@@ -73,14 +80,14 @@ def event_payload(company_id: str) -> dict:
         "event_key": "rfq-001:manager:status:001",
         "event_type": "request_status",
         "request_id": "PR-001",
-        "rfq_id": "rfq-001",
+        "rfq_id": None,
         "source_agent": "procurement_manager",
         "payload": {"status": "in_progress", "agents": [{"agent_key": "quotation_analysis", "status": "waiting"}]},
     }
 
 
 def test_agent_event_requires_jwt(agent_event_client):
-    client, company_id = agent_event_client
+    client, company_id, foreign_rfq_id = agent_event_client
     client.headers.pop("Authorization")
     response = client.post("/agents/events", json=event_payload(company_id))
     assert response.status_code == 401
@@ -133,6 +140,15 @@ def test_agent_event_accepts_all_supported_procurement_event_types(agent_event_c
         response = client.post("/agents/events", json=payload)
         assert response.status_code == 201, (event_type, response.text)
         assert response.json()["event_type"] == event_type
+
+
+def test_agent_event_rejects_rfq_owned_by_another_company(agent_event_client):
+    client, company_id, foreign_rfq_id = agent_event_client
+    payload = event_payload(company_id)
+    payload["rfq_id"] = foreign_rfq_id
+    response = client.post("/agents/events", json=payload)
+    assert response.status_code == 404
+    assert "RFQ not found" in response.json()["detail"]
 
 
 def test_agent_event_rejects_oversized_payload(agent_event_client):

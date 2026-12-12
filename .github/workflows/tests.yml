@@ -9,10 +9,12 @@ on:
       - ci/validate-postgres-migrations
       - fix/central-platform-hardening-20261211
       - fix/accounts-asi-one-audit
+      - security/critical-audit-remediation-20261212-pr43
   pull_request:
     branches:
       - nova-repair
       - feat/bank-fx-revaluation-implementation
+      - security/critical-audit-remediation-20261212-pr43
   workflow_dispatch:
 
 permissions:

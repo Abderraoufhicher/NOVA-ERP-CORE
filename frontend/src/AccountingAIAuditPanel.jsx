@@ -23,7 +23,7 @@ const COPY = {
     tax_auditor: "مدقق الضرائب",
     source: "المصدر", recommendation: "الإجراء المقترح",
     acknowledge: "استلام للمراجعة", resolve: "تأكيد المعالجة", reopen: "إعادة فتح",
-    error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص", assessmentDone: "اكتمل تحليل ASI:One", assessmentPartial: "اكتمل التحليل جزئياً؛ راجع التقارير الناقصة.", assessmentUnavailable: "تعذر إكمال تحليل ASI:One؛ تحقق من الاتصال والإعدادات.",
+    error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص", assessmentDone: "اكتمل تحليل ASI:One", assessmentPartial: "اكتمل التحليل جزئياً؛ راجع التقارير الناقصة.", assessmentNoNewFindings: "لا توجد نتائج جديدة تحتاج إلى مراجعة ASI:One.", assessmentUnavailable: "تعذر إكمال تحليل ASI:One؛ تحقق من الاتصال والإعدادات.",
     assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء ASI:One", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء ASI:One", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات", noAssessmentDetail: "لم يتوفر شرح إضافي لهذا الفحص. راجع سجل الخطأ والمستند المصدر.",
   },
   en: {
@@ -40,7 +40,7 @@ const COPY = {
     tax_auditor: "Tax auditor",
     source: "Source", recommendation: "Recommended action",
     acknowledge: "Acknowledge", resolve: "Mark resolved", reopen: "Reopen",
-    error: "Could not load audit reports.", runDone: "Audit completed", assessmentDone: "ASI:One assessment completed", assessmentPartial: "Assessment partially completed; review incomplete reports.", assessmentUnavailable: "ASI:One assessment could not be completed; check connectivity and configuration.",
+    error: "Could not load audit reports.", runDone: "Audit completed", assessmentDone: "ASI:One assessment completed", assessmentPartial: "Assessment partially completed; review incomplete reports.", assessmentNoNewFindings: "No new findings need an ASI:One review.", assessmentUnavailable: "ASI:One assessment could not be completed; check connectivity and configuration.",
     assign: "Assigned to staff", details: "Details", agentReport: "ASI:One agent report", agentNextAction: "Next review step", askAgents: "Ask ASI:One", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments", noAssessmentDetail: "No additional explanation is available. Review the finding and its source record.",
   },
   fr: {
@@ -57,7 +57,7 @@ const COPY = {
     tax_auditor: "Auditeur fiscal",
     source: "Source", recommendation: "Action recommandée",
     acknowledge: "Prendre en charge", resolve: "Marquer comme résolue", reopen: "Rouvrir",
-    error: "Impossible de charger les rapports.", runDone: "Audit terminé", assessmentDone: "Analyse ASI:One terminée", assessmentPartial: "Analyse partielle ; vérifiez les rapports incomplets.", assessmentUnavailable: "L’analyse ASI:One n’a pas abouti ; vérifiez la connexion et la configuration.",
+    error: "Impossible de charger les rapports.", runDone: "Audit terminé", assessmentDone: "Analyse ASI:One terminée", assessmentPartial: "Analyse partielle ; vérifiez les rapports incomplets.", assessmentNoNewFindings: "Aucune nouvelle anomalie ne nécessite une analyse ASI:One.", assessmentUnavailable: "L’analyse ASI:One n’a pas abouti ; vérifiez la connexion et la configuration.",
     assign: "Assigné", details: "Détails", agentReport: "Rapport ASI:One", agentNextAction: "Étape suivante", askAgents: "Interroger ASI:One", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables", noAssessmentDetail: "Aucune explication supplémentaire. Vérifiez l’anomalie et son document source.",
   },
 };
@@ -126,7 +126,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
       if (assessment?.status === "completed") {
         setNotice(t.assessmentDone);
       } else if (["partial", "no_new_findings", "no_findings"].includes(assessment?.status)) {
-        setNotice(assessment.status === "partial" ? t.assessmentPartial : t.runDone);
+        setNotice(assessment.status === "partial" ? t.assessmentPartial : t.assessmentNoNewFindings);
       } else if (assessment) {
         setNotice(t.runDone);
         setError(t.assessmentUnavailable);
@@ -148,7 +148,8 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
       const result = await requestAccountingAIAgentAssessment(company.id, language);
       await load();
       if (result?.status === "completed") setNotice(t.assessmentDone);
-      else if (["partial", "no_new_findings", "no_findings"].includes(result?.status)) setNotice(t.assessmentPartial);
+      else if (result?.status === "partial") setNotice(t.assessmentPartial);
+      else if (["no_new_findings", "no_findings"].includes(result?.status)) setNotice(t.assessmentNoNewFindings);
       else setError(t.assessmentUnavailable);
     } catch (e) {
       setError(e.message || t.error);

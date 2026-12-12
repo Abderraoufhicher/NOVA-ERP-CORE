@@ -1380,3 +1380,32 @@ def test_receipt_supplier_delivery_note_is_trimmed_and_blank_becomes_null():
     assert inventory.ReceiptCreate(
         **base, supplier_delivery_note="   "
     ).supplier_delivery_note is None
+
+def test_inventory_receipt_movements_must_reference_the_same_company_item():
+    from app.procurement.inventory_models import InventoryMovement, InventoryReceiptLine, ManualInventoryReceiptLine
+
+    movement_fks = {
+        constraint.name: (
+            tuple(element.parent.name for element in constraint.elements),
+            tuple(element.column.name for element in constraint.elements),
+        )
+        for constraint in InventoryMovement.__table__.foreign_key_constraints
+    }
+    assert movement_fks["fk_inventory_movement_receipt_line_item"] == (
+        ("company_id", "receipt_line_id", "item_id"),
+        ("company_id", "id", "item_id"),
+    )
+    assert movement_fks["fk_inventory_movement_manual_receipt_line_item"] == (
+        ("company_id", "source_receipt_line_id", "item_id"),
+        ("company_id", "id", "item_id"),
+    )
+    for table, expected_name in (
+        (InventoryReceiptLine.__table__, "uq_inventory_receipt_line_company_item"),
+        (ManualInventoryReceiptLine.__table__, "uq_manual_inventory_receipt_line_company_item"),
+    ):
+        assert any(
+            constraint.name == expected_name
+            and tuple(constraint.columns.keys()) == ("company_id", "id", "item_id")
+            for constraint in table.constraints
+        )
+

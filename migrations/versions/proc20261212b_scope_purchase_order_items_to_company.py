@@ -31,6 +31,7 @@ def upgrade():
     required = {
         "procurement_purchase_order_items",
         "procurement_purchase_orders",
+        "procurement_purchase_order_audits",
         "companies",
     }
     missing = required - tables
@@ -38,6 +39,21 @@ def upgrade():
         raise RuntimeError(
             "Purchase-order item tenant migration stopped; missing tables: "
             + ", ".join(sorted(missing))
+        )
+
+    invalid_audits = int(
+        bind.execute(sa.text("""
+            SELECT COUNT(*)
+            FROM procurement_purchase_order_audits a
+            LEFT JOIN procurement_purchase_orders p
+              ON p.id = a.purchase_order_id
+            WHERE p.id IS NULL OR a.company_id <> p.company_id
+        """)).scalar_one() or 0
+    )
+    if invalid_audits:
+        raise RuntimeError(
+            "Purchase-order audit tenant migration blocked: "
+            f"{invalid_audits} audit record(s) reference a missing or foreign order."
         )
 
     if "company_id" not in _columns(bind, "procurement_purchase_order_items"):
@@ -109,6 +125,20 @@ def upgrade():
 
     if not _has_fk(
         bind,
+        "procurement_purchase_order_audits",
+        "fk_purchase_order_audit_company_order",
+    ):
+        op.create_foreign_key(
+            "fk_purchase_order_audit_company_order",
+            "procurement_purchase_order_audits",
+            "procurement_purchase_orders",
+            ["company_id", "purchase_order_id"],
+            ["company_id", "id"],
+            ondelete="RESTRICT",
+        )
+
+    if not _has_fk(
+        bind,
         "procurement_purchase_order_items",
         "fk_purchase_order_item_company_order",
     ):
@@ -133,6 +163,19 @@ def downgrade():
             "procurement_purchase_order_items"
         )
     }
+    audit_names = {
+        item.get("name")
+        for item in sa.inspect(bind).get_foreign_keys(
+            "procurement_purchase_order_audits"
+        )
+    }
+    if "fk_purchase_order_audit_company_order" in audit_names:
+        op.drop_constraint(
+            "fk_purchase_order_audit_company_order",
+            "procurement_purchase_order_audits",
+            type_="foreignkey",
+        )
+
     for name in (
         "fk_purchase_order_item_company_order",
         "fk_procurement_po_item_company",

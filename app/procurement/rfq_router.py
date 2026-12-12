@@ -174,6 +174,7 @@ def build_rfq_response(
             )
             .where(
                 ProcurementRFQSupplier.rfq_id == rfq.id,
+                ProcurementRFQSupplier.company_id == rfq.company_id,
                 ProcurementSupplier.company_id == rfq.company_id,
             )
             .order_by(ProcurementRFQSupplier.created_at)
@@ -468,6 +469,7 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
         .join(ProcurementSupplier, ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id)
         .where(
             ProcurementRFQSupplier.rfq_id == rfq.id,
+            ProcurementRFQSupplier.company_id == company_id,
             ProcurementSupplier.company_id == company_id,
         )
     ).all())

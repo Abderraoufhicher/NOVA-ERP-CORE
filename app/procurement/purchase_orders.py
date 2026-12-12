@@ -149,6 +149,14 @@ class PurchaseOrderItem(Base):
 
 class PurchaseOrderAudit(Base):
     __tablename__ = "procurement_purchase_order_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_audit_company_order",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
     purchase_order_id: Mapped[str] = mapped_column(

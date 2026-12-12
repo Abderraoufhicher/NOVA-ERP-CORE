@@ -1129,6 +1129,6 @@ def test_bank_statement_line_rejects_inconsistent_match_state(bank_context):
     db.add(BankStatementLine(company_id=c["company"].id,statement_id=statement.id,
         transaction_date=today,description="Invalid matched state",direction="inflow",
         amount=Decimal("1"),status="matched",matched_journal_line_id=None))
-    with pytest.raises(IntegrityError):
+    with pytest.raises(banking.IntegrityError):
         db.flush()
     db.rollback()

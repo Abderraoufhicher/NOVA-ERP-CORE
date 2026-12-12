@@ -294,7 +294,7 @@ class InventoryMovement(Base):
 
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_inventory_movement_company_id"),
-        UniqueConstraint("company_id", "id", "item_id", name="uq_inventory_movement_company_item_id"),
+        Index("uq_inventory_movement_company_item_id", "company_id", "id", "item_id", unique=True),
         CheckConstraint(
             "quantity > 0",
             name="ck_inventory_movement_quantity_positive",
@@ -598,7 +598,7 @@ class InventorySerial(Base):
         UniqueConstraint("company_id", "item_id", "serial_number", name="uq_inventory_serial_company_item_number"),
         Index("uq_inventory_serial_company_item_number_ci", "company_id", "item_id", text("lower(serial_number)"), unique=True),
         UniqueConstraint("company_id", "id", name="uq_inventory_serial_company_id"),
-        UniqueConstraint("company_id", "item_id", "id", name="uq_inventory_serial_company_item_id"),
+        Index("uq_inventory_serial_company_item_id", "company_id", "item_id", "id", unique=True),
         CheckConstraint("status IN ('in_stock', 'reserved', 'issued', 'returned', 'missing')", name="ck_inventory_serial_status"),
         ForeignKeyConstraint(["company_id", "item_id"], ["inventory_items.company_id", "inventory_items.id"],
                              name="fk_inventory_serial_company_item", ondelete="RESTRICT"),

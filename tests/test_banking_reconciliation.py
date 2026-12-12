@@ -715,6 +715,29 @@ def test_bank_auto_match_only_matches_unique_exact_pairs(bank_context):
 
 
 
+def test_reconciliation_candidates_exclude_negative_sided_journal_lines(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-CAND-NEG",bank_name="Example Bank",display_name="Candidate negative-side account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-CAND-NEG",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("-100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Malformed debit",
+            direction="outflow",amount=Decimal("100"))]),c["user"],c["db"])
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    journal_line.debit=Decimal("-1")
+    journal_line.credit=Decimal("100")
+    c["db"].flush()
+
+    candidates=banking.reconciliation_candidates(
+        c["company"].id,statement["id"],c["user"],c["db"],
+    )
+
+    assert all(candidate["journal_line_id"] != journal_line.id for candidate in candidates)
+
+
 def test_bank_auto_match_ignores_journal_lines_with_negative_side(bank_context):
     c=bank_context; today=date.today()
     account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(

@@ -654,6 +654,40 @@ def test_bank_csv_import_parser_accepts_debit_credit_columns_and_rejects_ambiguo
     assert error.value.status_code == 422
 
 
+def test_bank_csv_import_rejects_duplicate_and_ragged_headers():
+    duplicate = """date,description,amount,amount,direction
+2026-12-01,Deposit,100,200,credit
+""".encode("utf-8")
+    with pytest.raises(HTTPException) as duplicate_error:
+        banking._parse_statement_csv(duplicate)
+    assert duplicate_error.value.status_code == 422
+    assert "duplicate column headers" in duplicate_error.value.detail
+
+    extra = """date,description,direction,amount
+2026-12-01,Deposit,credit,100,unexpected
+""".encode("utf-8")
+    with pytest.raises(HTTPException) as extra_error:
+        banking._parse_statement_csv(extra)
+    assert extra_error.value.status_code == 422
+    assert "more values than its header" in extra_error.value.detail
+
+    missing = """date,description,direction,amount
+2026-12-01,Deposit,credit
+""".encode("utf-8")
+    with pytest.raises(HTTPException) as missing_error:
+        banking._parse_statement_csv(missing)
+    assert missing_error.value.status_code == 422
+    assert "fewer values than its header" in missing_error.value.detail
+
+
+def test_mt940_parser_rejects_invalid_utf8_instead_of_silently_replacing():
+    raw = b":61:261201C100,00NTRFNONREF\xff\n"
+    with pytest.raises(HTTPException) as error:
+        banking._parse_statement_mt940(raw)
+    assert error.value.status_code == 422
+    assert "UTF-8 encoding" in error.value.detail
+
+
 def test_ofx_statement_parser_reads_signed_transactions_and_references():
     raw = b"""<OFX>
 <BANKTRANLIST>

@@ -440,18 +440,23 @@ def _request_agent_assessments(
             malformed_groups = True
             continue
         saved_agent_keys.add(agent_key)
+        malformed_payload = False
         try:
             assessment_rows = json.loads(item.get("assessment_json") or "[]")
         except (TypeError, ValueError):
             assessment_rows = []
+            malformed_payload = True
         try:
             caveats = json.loads(item.get("caveats_json") or "[]")
         except (TypeError, ValueError):
             caveats = []
+            malformed_payload = True
         if not isinstance(assessment_rows, list):
             assessment_rows = []
+            malformed_payload = True
         if not isinstance(caveats, list):
             caveats = []
+            malformed_payload = True
         report_status = str(item.get("status") or "unavailable").lower()
         if report_status not in ("completed", "partial", "unavailable"):
             report_status = "partial"
@@ -499,7 +504,9 @@ def _request_agent_assessments(
                 malformed_rows = True
         validated_finding_ids = {str(row.get("finding_id")) for row in validated_rows}
         if (
-            malformed_rows
+            malformed_payload
+            or not str(item.get("summary") or "").strip()
+            or malformed_rows
             or len(validated_rows) != len(assessment_rows)
             or validated_finding_ids != expected_ids
         ):

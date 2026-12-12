@@ -172,6 +172,8 @@ def upgrade():
     _ensure_unique("inventory_bins", ("company_id", "id"), "uq_inventory_bin_company_id")
     _ensure_unique("inventory_receipts", ("company_id", "id"), "uq_inventory_receipt_company_id")
     _ensure_unique("manual_inventory_receipts", ("company_id", "id"), "uq_manual_inventory_receipt_company_id")
+    _ensure_unique("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id")
+    _ensure_unique("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id")
     _ensure_unique("procurement_purchase_order_items", ("company_id", "id"), "uq_purchase_order_item_company_id")
     _ensure_unique("procurement_manual_purchase_order_items", ("company_id", "id"), "uq_manual_po_item_company_id")
 

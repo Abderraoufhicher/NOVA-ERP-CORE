@@ -41,6 +41,7 @@ from app.procurement.schemas import (
     PurchaseRequestDecision,
 )
 from app.security import get_current_user
+from app.procurement.quotations import READ_ROLES
 
 router = APIRouter(prefix="/procurement", tags=["Procurement"])
 
@@ -313,7 +314,7 @@ def list_suppliers(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user)
+    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
 
     statement = select(ProcurementSupplier).where(
         ProcurementSupplier.company_id == company_id,
@@ -434,7 +435,7 @@ def list_supplier_contacts(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user)
+    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
     get_supplier_or_404(db, company_id, supplier_id)
 
     statement = (
@@ -663,7 +664,9 @@ def list_purchase_requests(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(company_id, db, user)
+    membership = require_membership(
+        company_id, db, user, allowed_roles=READ_ROLES + ("requester",)
+    )
 
     statement = select(PurchaseRequest).where(
         PurchaseRequest.company_id == company_id
@@ -721,7 +724,7 @@ def list_purchase_requests(
 # Supplier categories are company-scoped and can be assigned to many suppliers.
 @router.get("/companies/{company_id}/supplier-categories", response_model=list[SupplierCategoryOut])
 def list_supplier_categories(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user)
+    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
     return list(db.scalars(select(SupplierCategory).where(
         SupplierCategory.company_id == company_id,
         SupplierCategory.is_active.is_(True),
@@ -744,7 +747,7 @@ def create_supplier_category(company_id: str, payload: SupplierCategoryCreate, d
 
 @router.get("/companies/{company_id}/suppliers/{supplier_id}/categories")
 def get_supplier_category_assignments(company_id: str, supplier_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user)
+    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
     get_supplier_or_404(db, company_id, supplier_id)
     return list(db.scalars(
         select(SupplierCategoryLink.category_id)
@@ -793,7 +796,7 @@ def assign_supplier_categories(company_id: str, supplier_id: str, payload: Suppl
 
 @router.get("/companies/{company_id}/supplier-categories/{category_id}/suppliers", response_model=list[SupplierOut])
 def suppliers_in_category(company_id: str, category_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user)
+    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
     category = db.scalar(select(SupplierCategory).where(SupplierCategory.id == category_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True)))
     if category is None:
         raise HTTPException(status_code=404, detail="Supplier category not found")

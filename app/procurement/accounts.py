@@ -32,7 +32,7 @@ from app.procurement.bank_models import BankAccount
 from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
-from app.procurement.models import Company
+from app.procurement.models import Company, CompanyMembership
 from app.procurement.manual_purchase_orders import ManualPurchaseOrder, ManualPurchaseOrderItem
 from app.procurement.models import ProcurementSupplier
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
@@ -230,6 +230,33 @@ def _supplier_payment_out(row: AccountsInstallmentPayment, journal: JournalEntry
     }
 
 
+
+
+def _other_eligible_member_exists(db: Session, company_id: str, actor_id: int, roles) -> bool:
+    """True when another active member could perform the checked action.
+
+    Maker-checker (segregation of duties) is enforced only then: a sole
+    eligible operator in a single-user company is waived through, because
+    otherwise they could never approve/post/execute anything at all.
+    """
+    return db.scalar(select(CompanyMembership.id).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id != actor_id,
+        CompanyMembership.is_active.is_(True),
+        CompanyMembership.role.in_(tuple(roles)),
+    ).limit(1)) is not None
+
+
+def _enforce_maker_checker(db, company_id, actor: User, maker_ids, roles, action: str):
+    """403 when the actor made the item and another eligible checker exists."""
+    if actor.id in {m for m in maker_ids if m is not None} and _other_eligible_member_exists(
+        db, company_id, actor.id, roles
+    ):
+        raise HTTPException(
+            403,
+            f"Segregation of duties: the maker cannot {action} their own item "
+            "while another eligible member can do it",
+        )
 
 def _member(db: Session, company_id: str, user: User, roles=CLERK_ROLES):
     member = require_company_access(db, company_id, user, write=False)
@@ -2995,6 +3022,8 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
         raise HTTPException(404, "Invoice not found")
     if row.status != "pending_review":
         raise HTTPException(409, "Only pending invoices can be reviewed")
+    _enforce_maker_checker(db, company_id, user, (row.uploaded_by,), MANAGER_ROLES,
+                           "approve or reject")
     if decision == "approved":
         _refresh_match(db, row)
     if decision == "approved" and row.match_status not in ("matched", "po_only", "price_variance"):
@@ -3903,6 +3932,9 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
         raise HTTPException(404, "Cheque request not found")
     if row.status not in ("approved", "executed"):
         raise HTTPException(409, "Only procurement-approved cheque requests can be executed by accounts")
+    if row.status == "approved":
+        _enforce_maker_checker(db, company_id, user, (row.created_by, row.reviewed_by),
+                               CHEQUE_EXECUTE_ROLES, "execute")
     cheque_number = payload.cheque_number.strip()
     # Deterministic settlement reference: one cheque request can only ever
     # produce one payment record, so retries cannot double-settle.

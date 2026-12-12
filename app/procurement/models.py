@@ -89,7 +89,11 @@ class CompanyMembership(Base):
 class EmailSenderProfile(Base):
     """Company-scoped verified sender identities; provider credentials stay server-side."""
     __tablename__ = "email_sender_profiles"
-    __table_args__ = (UniqueConstraint("company_id", "email", name="uq_email_sender_company_email"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "email", name="uq_email_sender_company_email"),
+        # Target for composite FKs that bind child rows to this company.
+        UniqueConstraint("company_id", "id", name="uq_email_sender_profile_company_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
@@ -108,10 +112,32 @@ class EmailSenderProfile(Base):
 class EmailSenderAudit(Base):
     """Immutable record of sender identity used for each RFQ email attempt."""
     __tablename__ = "email_sender_audits"
+    __table_args__ = (
+        # Composite FKs: an audit row can never reference another
+        # company's RFQ or sender profile, even if application code
+        # forgets a company_id filter. sender_profile_id is nullable;
+        # MATCH SIMPLE skips the check when it is NULL.
+        ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_email_sender_audit_company_rfq",
+            ondelete="RESTRICT",
+        ),
+        # RESTRICT (not SET NULL): audit rows are immutable, and a
+        # composite SET NULL would also null company_id. Deleting a
+        # sender profile that has audit history is therefore blocked;
+        # deactivate it instead.
+        ForeignKeyConstraint(
+            ["company_id", "sender_profile_id"],
+            ["email_sender_profiles.company_id", "email_sender_profiles.id"],
+            name="fk_email_sender_audit_company_sender",
+            ondelete="RESTRICT",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     rfq_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfqs.id"), nullable=False, index=True)
-    sender_profile_id: Mapped[str | None] = mapped_column(ForeignKey("email_sender_profiles.id", ondelete="SET NULL"), nullable=True)
+    sender_profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     sender_email: Mapped[str] = mapped_column(String(254), nullable=False)
     recipient_email: Mapped[str] = mapped_column(String(254), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)

@@ -317,7 +317,7 @@ def test_non_member_cannot_submit_quotation(quotation_client):
     assert response.status_code == 403
 
 
-def test_viewer_can_read_quotations_but_cannot_submit(
+def test_viewer_cannot_read_quotations_or_submit(
     quotation_client,
 ):
     client, active_user, user_one, user_two = quotation_client
@@ -339,14 +339,12 @@ def test_viewer_can_read_quotations_but_cannot_submit(
     active_user["user"] = user_two
 
     listing = client.get(quotations_list_url(data))
-    assert listing.status_code == 200
-    assert len(listing.json()) == 1
+    assert listing.status_code == 403
 
     detail = client.get(
         f"{quotations_list_url(data)}/{quotation_id}"
     )
-    assert detail.status_code == 200
-    assert detail.json()["id"] == quotation_id
+    assert detail.status_code == 403
 
     denied = client.post(
         quotation_url(data),

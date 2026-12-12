@@ -29,6 +29,9 @@ class OpeningBalanceBatch(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     journal_entry_id: Mapped[str | None] = mapped_column(String(36), unique=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    # Last user to rewrite the draft; maker-checker excludes creator AND editor.
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)

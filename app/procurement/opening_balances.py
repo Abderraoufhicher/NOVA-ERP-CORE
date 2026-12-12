@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import User
-from app.procurement.models import Company
+from app.procurement.models import Company, CompanyMembership
 from app.procurement.quotations import require_company_access
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.opening_balance_models import OpeningBalanceBatch, OpeningBalanceLine
@@ -34,6 +34,31 @@ def _member(db,company_id,user,write=False):
     if member.role not in (WRITE_ROLES if write else READ_ROLES):
         raise HTTPException(403,"You do not have permission to manage opening balances")
     return member
+
+
+def _assert_opening_maker_checker(db, company_id, user, row):
+    """Approver must differ from creator and last editor.
+
+    Sole/small-operator waiver: if the active write-role roster contains
+    nobody outside the maker set, a maker may approve (documented waiver so
+    one-person finance teams are not deadlocked). An empty roster fails
+    closed, preserving the pre-existing hard separation of duties.
+    """
+    makers = {row.created_by, getattr(row, "updated_by", None)} - {None}
+    if user.id not in makers:
+        return
+    eligible = set(db.scalars(
+        select(CompanyMembership.user_id)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.is_active.is_(True),
+            CompanyMembership.role.in_(WRITE_ROLES),
+            User.is_active.is_(True),
+        )
+    ).all())
+    if not eligible or (eligible - makers):
+        raise HTTPException(409, "A different authorized user must approve the opening balance batch")
 
 
 def _currency(db,company_id):
@@ -75,7 +100,7 @@ def _out(db,row):
     return {"id":row.id,"batch_number":row.batch_number,"opening_date":row.opening_date,
         "currency":row.currency,"exchange_rate":str(row.exchange_rate),"total_debit":str(row.total_debit),
         "total_credit":str(row.total_credit),"status":row.status,
-        "journal_entry_id":row.journal_entry_id,"voided_by":row.voided_by,"voided_at":row.voided_at,"void_reason":row.void_reason,"lines":[{"account_id":x.account_id,
+        "journal_entry_id":row.journal_entry_id,"created_by":row.created_by,"updated_by":getattr(row,"updated_by",None),"voided_by":row.voided_by,"voided_at":row.voided_at,"void_reason":row.void_reason,"lines":[{"account_id":x.account_id,
         "account_code":(db.get(LedgerAccount,x.account_id).code if db.get(LedgerAccount,x.account_id) else None),
         "account_name":(db.get(LedgerAccount,x.account_id).name if db.get(LedgerAccount,x.account_id) else None),
         "description":x.description,"debit":str(x.debit),"credit":str(x.credit)} for x in lines]}
@@ -148,7 +173,7 @@ def create_opening_batch(company_id:str,payload:OpeningBatchInput,user:User=Depe
         raise HTTPException(422,"Opening balances must balance exactly. Add the correct equity or retained-earnings opening line; the system will not create an automatic balancing plug.")
     row=OpeningBalanceBatch(company_id=company_id,batch_number=payload.batch_number.strip(),
         opening_date=payload.opening_date,currency=currency,exchange_rate=rate,
-        total_debit=debit_total,total_credit=credit_total,status="draft",created_by=user.id)
+        total_debit=debit_total,total_credit=credit_total,status="draft",created_by=user.id,updated_by=user.id,updated_at=datetime.now(timezone.utc))
     try:
         db.add(row);db.flush()
         for account,description,debit,credit in normalized:
@@ -219,6 +244,7 @@ def update_opening_batch(company_id:str,batch_id:str,payload:OpeningBatchInput,u
     ).with_for_update()).all()
     row.batch_number=payload.batch_number.strip();row.opening_date=payload.opening_date
     row.currency=currency;row.exchange_rate=rate;row.total_debit=debit_total;row.total_credit=credit_total
+    row.updated_by=user.id;row.updated_at=datetime.now(timezone.utc)
     for old in old_lines: db.delete(old)
     db.flush()
     for account,description,debit,credit in normalized:
@@ -254,7 +280,7 @@ def approve_opening_batch(company_id:str,batch_id:str,user:User=Depends(get_curr
     if row is None: raise HTTPException(404,"Opening balance batch not found")
     if row.status=="approved": return _out(db,row)
     if row.status!="draft": raise HTTPException(409,"Only draft opening balance batches can be approved")
-    if row.created_by==user.id: raise HTTPException(409,"A different authorized user must approve the opening balance batch")
+    _assert_opening_maker_checker(db,company_id,user,row)
     row.status="approved";row.approved_by=user.id;row.approved_at=datetime.now(timezone.utc)
     db.commit();db.refresh(row);return _out(db,row)
 

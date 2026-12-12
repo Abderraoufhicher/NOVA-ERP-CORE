@@ -16,7 +16,7 @@ from app.db import get_db
 from app.models import User
 from app.procurement.accounts_models import AccountsInvoice, AccountsInstallment, AccountsInstallmentPayment
 from app.procurement.bank_models import BankAccount, BankStatement, BankStatementLine
-from app.procurement.models import Company
+from app.procurement.models import Company, CompanyMembership
 from app.procurement.quotations import require_company_access
 from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
@@ -55,6 +55,45 @@ DEFAULT_ACCOUNTS = (
     ("7100", "Foreign exchange loss", "expense", "debit", "fx_loss"),
 )
 
+
+
+# Reference types produced by controlled subledger/system workflows. Their
+# journals are prepared by those workflows (often by the same user who then
+# posts them), so maker-checker on posting applies only to human-initiated
+# entries: manual journals (no/custom reference type) and reversals.
+# year_end_close is deliberately exempt: it has its own prepare/finalize
+# controlled workflow with period locking.
+_SYSTEM_REFERENCE_TYPES = frozenset({
+    "supplier_invoice", "supplier_payment", "ar_invoice", "ar_payment",
+    "ar_credit_note", "payroll_run", "expense_claim", "opening_balance",
+    "opening_balance_batch", "inventory_cost", "bank_transfer",
+    "bank_statement_line", "bank_fx_revaluation", "year_end_close",
+})
+
+# Idempotency namespaces owned by controlled workflows; a manual journal
+# must never squat them (e.g. "reversal:<id>" would block reversing that
+# entry forever through the (company_id, idempotency_key) unique constraint).
+_RESERVED_IDEMPOTENCY_PREFIXES = (
+    "reversal:", "year-end-close:", "bank-transfer:", "bank-statement-line:",
+    "inventory_cost:", "inventory-cost:", "bank-fx-entry:", "bank-fx:",
+    "ap-invoice:", "ap-payment:", "ar-invoice:", "ar-payment:",
+    "ar-credit-note:", "opening-balance:", "opening_balance_batch:",
+    "nova-inventory-opening:", "nova-stock-", "nova-tax-return-reversal:",
+)
+
+
+def _other_eligible_member_exists(db: Session, company_id: str, actor_id: int, roles) -> bool:
+    """True when another active member could perform the checked action.
+
+    Maker-checker is enforced only then; a sole eligible operator is waived
+    through so single-user companies keep working.
+    """
+    return db.scalar(select(CompanyMembership.id).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id != actor_id,
+        CompanyMembership.is_active.is_(True),
+        CompanyMembership.role.in_(tuple(roles)),
+    ).limit(1)) is not None
 
 def _member(db: Session, company_id: str, user: User, write: bool = False):
     member = require_company_access(db, company_id, user, write=False)
@@ -582,7 +621,7 @@ def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depe
     return _create_entry(company_id, payload, user, db, allow_bank_transfer=False)
 
 
-def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: Session, *, allow_bank_transfer: bool = False):
+def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: Session, *, allow_bank_transfer: bool = False, internal: bool = False):
     _member(db, company_id, user, write=True)
     _, base_currency = _company(db, company_id)
     currency = payload.currency.strip().upper()
@@ -598,8 +637,10 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
         raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
     if reference_type == "bank_transfer" and not allow_bank_transfer:
         raise HTTPException(422, "Bank transfer journals must be created through the controlled bank-transfer workflow")
-    if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):
-        raise HTTPException(422, "This idempotency namespace is reserved for a controlled inventory or bank FX workflow; the inventory_cost idempotency namespace is restricted to the inventory costing workflow")
+    # Internal controlled workflows (allow_bank_transfer) legitimately use
+    # their reserved namespaces; manual journals may not squat them.
+    if not (allow_bank_transfer or internal) and (payload.idempotency_key or "").strip().casefold().startswith(_RESERVED_IDEMPOTENCY_PREFIXES):
+        raise HTTPException(422, "The inventory_cost idempotency namespace and other system namespaces are reserved for a controlled inventory or bank FX workflow; choose a different idempotency key for a manual journal")
     rate = Decimal(payload.exchange_rate).quantize(Q8, rounding=ROUND_HALF_UP)
     if currency == base_currency and rate != Decimal("1"):
         raise HTTPException(422, "Exchange rate must equal 1 for the company base currency")
@@ -1738,6 +1779,17 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
     )) or 0
     if active_count != len(set(x.account_id for x in lines)):
         raise HTTPException(409, "A journal account is no longer active")
+    if (
+        row.status == "draft"
+        and (row.reference_type or "") not in _SYSTEM_REFERENCE_TYPES
+        and row.created_by == user.id
+        and _other_eligible_member_exists(db, company_id, user.id, WRITE_ROLES)
+    ):
+        raise HTTPException(
+            403,
+            "Segregation of duties: the maker cannot post their own journal "
+            "while another eligible member can post it",
+        )
     row.status = "posted"
     row.posted_by = user.id
     row.posted_at = datetime.now(timezone.utc)
@@ -2005,7 +2057,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
 
 @router.delete("/entries/{entry_id}", status_code=204)
 def delete_draft_entry(company_id: str, entry_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _member(db, company_id, user, write=True)
+    member = _member(db, company_id, user, write=True)
     row = db.scalar(select(JournalEntry).where(
         JournalEntry.company_id == company_id, JournalEntry.id == entry_id
     ).with_for_update())
@@ -2013,6 +2065,8 @@ def delete_draft_entry(company_id: str, entry_id: str, user: User = Depends(get_
         raise HTTPException(404, "Journal entry not found")
     if row.status != "draft":
         raise HTTPException(409, "Posted journal entries are immutable; create a reversal instead")
+    if row.created_by != user.id and member.role != "company_admin":
+        raise HTTPException(403, "Only the journal creator or a company admin can delete a draft journal")
     if row.reference_type == "inventory_cost":
         raise HTTPException(
             409,

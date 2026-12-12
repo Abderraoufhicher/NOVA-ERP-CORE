@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import User
-from app.procurement.quotations import require_company_access
+from app.procurement.quotations import READ_ROLES, require_company_access
 from app.procurement.purchase_orders import (
     PurchaseOrder,
     PurchaseOrderAudit,
@@ -117,7 +117,7 @@ def get_purchase_order_audit(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
 
     order = db.scalar(
         select(PurchaseOrder).where(
@@ -153,7 +153,7 @@ def get_manual_purchase_order_audit(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
 
     order = db.scalar(
         select(ManualPurchaseOrder).where(

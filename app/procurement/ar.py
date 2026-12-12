@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.db import get_db
 from app.models import User
-from app.procurement.models import Company
+from app.procurement.models import Company, CompanyMembership
 from app.procurement.quotations import require_company_access
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.ar_models import ARCustomer, ARInvoice, ARInvoiceLine, ARPayment, ARPaymentAllocation, ARCreditNote, ARCreditNoteLine
@@ -39,6 +39,30 @@ def _member(db, company_id, user, write=False):
     if member.role not in allowed:
         raise HTTPException(403, "You do not have permission to access accounts receivable")
     return member
+
+
+def _assert_invoice_issue_sod(db, company_id, user, row):
+    """Issuer must differ from invoice creator when another eligible
+    write-role member exists. Sole-operator waiver: with no other eligible
+    member the creator may issue (the GL journal still needs posting, which
+    is the downstream checker step). Receipt recording has no approval step
+    in AR (it creates a draft journal pending GL posting), so no SoD is
+    applied there; credit-note issue already enforces hard SoD.
+    """
+    if row.created_by != user.id:
+        return
+    eligible = set(db.scalars(
+        select(CompanyMembership.user_id)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.is_active.is_(True),
+            CompanyMembership.role.in_(WRITE_ROLES),
+            User.is_active.is_(True),
+        )
+    ).all())
+    if eligible - {row.created_by}:
+        raise HTTPException(403, "A different authorized finance user must issue this invoice")
 
 
 def _base_currency(db, company_id):
@@ -496,6 +520,7 @@ def issue_invoice(company_id: str, invoice_id: str,
         return _invoice_out(db, row)
     if row.status != "draft":
         raise HTTPException(409, "Only draft invoices can be issued")
+    _assert_invoice_issue_sod(db, company_id, user, row)
     base = _base_currency(db, company_id)
     rate = Decimal(str(row.exchange_rate))
     ar_account = _system_account(db, company_id, "accounts_receivable")

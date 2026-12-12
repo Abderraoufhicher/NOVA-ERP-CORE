@@ -31,6 +31,17 @@ from app.security import get_current_user
 router = APIRouter(prefix="/procurement", tags=["Procurement Quotations"])
 
 WRITE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
+# Read access to procurement commercial data (suppliers, prices, RFQs,
+# inventory valuation). Finance roles are included for AP/PO context;
+# hr_manager/viewer/requester and unknown roles are denied by default.
+READ_ROLES = (
+    "company_admin",
+    "company_admin_limited",
+    "procurement_manager",
+    "procurement_user",
+    "accounts_manager",
+    "accounts_clerk",
+)
 CENT = Decimal("0.0001")
 SCORE_QUANTUM = Decimal("0.01")
 
@@ -114,7 +125,7 @@ def score_value(value):
     )
 
 
-def require_company_access(db, company_id, user, write=False):
+def require_company_access(db, company_id, user, write=False, allowed_roles=None):
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(404, "Company not found")
@@ -137,6 +148,12 @@ def require_company_access(db, company_id, user, write=False):
         raise HTTPException(
             403,
             "You do not have permission to manage quotations",
+        )
+
+    if allowed_roles is not None and membership.role not in allowed_roles:
+        raise HTTPException(
+            403,
+            "You do not have permission to view this data",
         )
 
     return membership
@@ -416,7 +433,7 @@ def list_quotations(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     statement = (
@@ -457,7 +474,7 @@ def get_quotation(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     quotation = db.scalar(

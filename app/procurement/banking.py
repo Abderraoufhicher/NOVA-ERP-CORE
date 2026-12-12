@@ -681,7 +681,7 @@ def prepare_statement_line_journal(
         "credit": amount if line.direction == "inflow" else Decimal("0"),
     }
     from app.procurement import general_ledger
-    journal = general_ledger.create_entry(
+    journal = general_ledger._create_entry(
         company_id,
         general_ledger.JournalEntryCreate(
             period_id=period.id,
@@ -697,6 +697,7 @@ def prepare_statement_line_journal(
         ),
         user,
         db,
+        internal=True,
     )
     return {
         "journal_entry_id": journal["id"],
@@ -939,6 +940,8 @@ async def import_statement_csv(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Authorize BEFORE reading/parsing the upload (parse-DoS / oracle guard).
+    _member(db, company_id, user, write=True)
     filename = (file.filename or "").lower()
     if not filename.endswith(".csv"):
         raise HTTPException(415, "Upload a CSV bank statement file")
@@ -1075,6 +1078,8 @@ async def import_statement_ofx(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Authorize BEFORE reading/parsing the upload (parse-DoS / oracle guard).
+    _member(db, company_id, user, write=True)
     if not (file.filename or "").lower().endswith(".ofx"):
         raise HTTPException(415, "Upload an OFX bank statement file")
     raw = await file.read(5 * 1024 * 1024 + 1)
@@ -1098,6 +1103,8 @@ async def import_statement_mt940(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Authorize BEFORE reading/parsing the upload (parse-DoS / oracle guard).
+    _member(db, company_id, user, write=True)
     filename = (file.filename or "").lower()
     if not (filename.endswith(".sta") or filename.endswith(".mt940") or filename.endswith(".940")):
         raise HTTPException(415, "Upload an MT940 bank statement file (.sta, .mt940 or .940)")

@@ -270,7 +270,7 @@ def test_procurement_rejects_blank_text_fields(procurement_client):
     assert request_response.status_code == 422
 
 
-def test_viewer_can_read_but_cannot_create(procurement_client):
+def test_viewer_cannot_read_commercial_data_or_create(procurement_client):
     client, active_user, user_one, user_two = procurement_client
 
     company = create_company(client)
@@ -290,17 +290,16 @@ def test_viewer_can_read_but_cannot_create(procurement_client):
     )
     active_user["user"] = user_two
 
+    # Batch-3 read roles: viewer no longer reads commercial data.
     suppliers = client.get(
         f"/procurement/companies/{company_id}/suppliers"
     )
-    assert suppliers.status_code == 200
-    assert len(suppliers.json()) == 1
+    assert suppliers.status_code == 403
 
     requests = client.get(
         f"/procurement/companies/{company_id}/purchase-requests"
     )
-    assert requests.status_code == 200
-    assert len(requests.json()) == 1
+    assert requests.status_code == 403
 
     supplier_create = create_supplier(
         client,
@@ -564,7 +563,7 @@ def test_supplier_contact_can_be_updated(
     assert response.json()["is_primary"] is True
 
 
-def test_viewer_can_read_contacts_but_cannot_create_or_update(
+def test_viewer_cannot_read_contacts_or_create_or_update(
     procurement_client,
 ):
     client, active_user, user_one, user_two = procurement_client
@@ -591,8 +590,7 @@ def test_viewer_can_read_contacts_but_cannot_create_or_update(
     active_user["user"] = user_two
 
     listed = client.get(contacts_url(company_id, supplier_id))
-    assert listed.status_code == 200
-    assert len(listed.json()) == 1
+    assert listed.status_code == 403
 
     denied_create = create_contact(
         client,
@@ -715,7 +713,7 @@ def test_supplier_contact_rejects_blank_name(
     assert response.status_code == 422
 
 
-def test_requester_can_read_supplier_contacts_but_cannot_create(
+def test_requester_cannot_read_supplier_contacts_or_create(
     procurement_client,
 ):
     client, active_user, user_one, user_two = procurement_client
@@ -742,8 +740,7 @@ def test_requester_can_read_supplier_contacts_but_cannot_create(
     active_user["user"] = user_two
 
     listed = client.get(contacts_url(company_id, supplier_id))
-    assert listed.status_code == 200
-    assert len(listed.json()) == 1
+    assert listed.status_code == 403
 
     denied = create_contact(
         client,

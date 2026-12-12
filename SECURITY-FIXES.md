@@ -52,3 +52,11 @@ New regression suites: `tests/test_fix_api_keys.py`, `test_fix_custom_module_acl
 ### Copilot restrictions (`app/procurement/copilot.py`)
 - Knowledge catalog + refresh are `company_admin` only.
 - Company evidence/catalog go to the external AI provider only for companies listed in `COPILOT_EXTERNAL_AI_COMPANY_IDS` (default: none), and evidence is attached only for data questions with authorized live results. Tenant-derived text is wrapped as untrusted data in provider prompts.
+
+## Batch 3 (2026-12-12)
+- Maker-checker with sole-operator waiver (enforced only when another eligible approver exists): AP invoice review != uploader; manual/reversal GL posting != creator; cheque execute != creator/reviewer; opening-balance approve excludes creator AND last editor (new updated_by/updated_at, migration ob20261212a); tax review/approve exclude creator and adjuster; AR invoice issue != creator. System/subledger postings keep their own workflow approvals.
+- Manual journal idempotency keys may not use reserved system prefixes (reversal:, year-end-close:, bank-*, ap-*/ar-*, opening-balance:, nova-*).
+- Banking statement import (CSV/OFX/MT940) authorizes before reading/parsing the file.
+- Granular read roles: suppliers/contacts, RFQs/communications, quotations, purchase orders/awards/audit, manual POs, inventory valuation/costs/receipts, materials catalog now require company_admin(_limited)/procurement_*/accounts_*; hr_manager/viewer/requester/unknown roles get 403 (requester still sees own purchase requests). Frontend should hide those sections for those roles.
+- Schema backstops (migration iso20261212a, refuses on duplicate manual PO numbers or cross-tenant email-audit rows, changes no data): UNIQUE(company_id, po_number) manual POs; composite FKs on email_sender_audits. Sender profiles with audit history can no longer be deleted (409; deactivate instead).
+- Cross-tenant isolation regression tests (tests/test_fix_tenant_isolation.py): finance/GL/HR/payroll/Copilot/API-key access from company A into company B all denied; no leak found.

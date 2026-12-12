@@ -28,7 +28,7 @@ from app.procurement.models import (
 )
 from app.procurement.po_numbering import generate_purchase_order_number
 from app.procurement.inventory_models import InventoryReceipt
-from app.procurement.quotations import require_company_access
+from app.procurement.quotations import READ_ROLES, require_company_access
 from app.security import get_current_user
 
 
@@ -591,7 +591,7 @@ def list_purchase_orders(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
 
     stmt = select(PurchaseOrder).where(
         PurchaseOrder.company_id == company_id
@@ -622,7 +622,7 @@ def get_purchase_order(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
     return _response(db, _order_or_404(db, company_id, order_id))
 
 

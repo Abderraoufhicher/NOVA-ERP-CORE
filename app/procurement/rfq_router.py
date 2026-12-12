@@ -35,6 +35,7 @@ from app.procurement.schemas import (
     ProcurementRFQSupplierOut,
 )
 from app.security import get_current_user
+from app.procurement.quotations import READ_ROLES
 from app.config import settings
 from app.procurement.communications import DeliveryNotConfigured, DeliveryFailed, integration_readiness, send_whatsapp_rfq, start_agent_team
 # Compatibility export retained for existing delivery tests and integrations.
@@ -76,6 +77,7 @@ def require_company_access(
     company_id: str,
     user: User,
     write: bool = False,
+    allowed_roles: tuple[str, ...] | None = None,
 ) -> CompanyMembership:
     company = db.get(Company, company_id)
 
@@ -103,6 +105,12 @@ def require_company_access(
         raise HTTPException(
             status_code=403,
             detail="You do not have permission to manage RFQs",
+        )
+
+    if allowed_roles is not None and membership.role not in allowed_roles:
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to view this data",
         )
 
     return membership
@@ -404,7 +412,7 @@ def list_rfqs(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
 
     statement = select(ProcurementRFQ).where(
         ProcurementRFQ.company_id == company_id
@@ -437,7 +445,7 @@ def get_rfq(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     rfq = get_rfq_or_404(db, company_id, rfq_id)
 
     return build_rfq_response(db, rfq)
@@ -545,13 +553,13 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
 
 @router.get("/companies/{company_id}/rfqs/{rfq_id}/agent-status")
 def get_rfq_agent_status(company_id: str, rfq_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_company_access(db, company_id, user); rfq = get_rfq_or_404(db, company_id, rfq_id)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES); rfq = get_rfq_or_404(db, company_id, rfq_id)
     runs = list(db.scalars(select(RFQAgentRun).where(RFQAgentRun.rfq_id == rfq.id).order_by(RFQAgentRun.agent_key)).all())
     return {"workflow_mode": rfq.workflow_mode, "runtime_configured": integration_readiness()["agents"], "agents": [{"agent_key": x.agent_key, "status": x.status, "result_summary": x.result_summary, "updated_at": x.updated_at} for x in runs]}
 
 @router.get("/companies/{company_id}/rfqs/{rfq_id}/communications")
 def get_rfq_communications(company_id: str, rfq_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_company_access(db, company_id, user); rfq = get_rfq_or_404(db, company_id, rfq_id)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES); rfq = get_rfq_or_404(db, company_id, rfq_id)
     logs = list(db.scalars(
         select(RFQCommunicationLog)
         .join(
@@ -599,7 +607,7 @@ def get_rfq_communications(company_id: str, rfq_id: str, db: Session = Depends(g
 
 @router.get("/companies/{company_id}/integration-readiness")
 def get_integration_readiness(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_company_access(db, company_id, user); ready = integration_readiness()
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES); ready = integration_readiness()
     return {"outlook": {"configured": ready["outlook"], "provider": "Microsoft Graph"}, "brevo": {"configured": ready["brevo"], "provider": "Brevo Transactional Email"}, "whatsapp": {"configured": ready["whatsapp"], "provider": "WhatsApp Business Cloud API", "template_required": True}, "agents": {"configured": ready["agents"], "provider": "Private NOVA agent gateway"}}
 
 @router.post(

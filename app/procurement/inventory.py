@@ -16,7 +16,7 @@ from app.models import User
 from app.security import get_current_user
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import LedgerAccount, JournalEntry, JournalLine
-from app.procurement.quotations import require_company_access
+from app.procurement.quotations import READ_ROLES, require_company_access
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.purchase_orders import (
     PurchaseOrder,
@@ -397,7 +397,7 @@ def list_warehouses(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
 
     return list(
         db.scalars(
@@ -467,7 +467,7 @@ def list_inventory_items(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
 
     return list(
         db.scalars(
@@ -572,7 +572,7 @@ def list_inventory_balances(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     reservations = (
         select(
             InventoryMovement.company_id.label("company_id"),
@@ -712,7 +712,7 @@ def list_inventory_movements(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
 
     stmt = select(InventoryMovement).where(
         InventoryMovement.company_id == company_id
@@ -756,7 +756,7 @@ def get_purchase_order_received_quantities(
     db: Session = Depends(get_db),
 ):
     """Return received and remaining quantities for either PO source."""
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
 
     if purchase_order_type == "manual":
         order_model = ManualPurchaseOrder
@@ -1294,7 +1294,7 @@ def list_inventory_receipts(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     records = []
     for receipt_model, line_model, order_model, order_type in (
         (InventoryReceipt, InventoryReceiptLine, PurchaseOrder, "rfq"),
@@ -1380,7 +1380,7 @@ def get_inventory_valuation(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     return {
         "costing_method": "moving_weighted_average",
         "cost_pool": "company_item_warehouse",
@@ -1518,7 +1518,7 @@ def list_inventory_cost_transactions(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     filters = [
         InventoryCostTransaction.company_id == company_id,
         InventoryCostTransaction.item_id == item_id,
@@ -1564,7 +1564,7 @@ def get_inventory_reconciliation(
     db: Session = Depends(get_db),
 ):
     """Read-only control report: physical stock, WAC pools, and posted inventory GL."""
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     base_currency = _company_currency(db, company_id)
 
     physical_rows = db.execute(select(

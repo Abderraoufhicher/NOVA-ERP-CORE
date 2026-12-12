@@ -11,13 +11,14 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import (
     DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text, UniqueConstraint, select,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db import Base, get_db
 from app.models import User
 from app.procurement.models import CompanyMembership, ProcurementSupplier
 from app.procurement.materials import MaterialCatalogItem
-from app.procurement.quotations import require_company_access
+from app.procurement.quotations import READ_ROLES, require_company_access
 from app.procurement.po_numbering import generate_purchase_order_number
 from app.security import get_current_user
 from app.procurement.inventory_models import ManualInventoryReceipt
@@ -48,6 +49,9 @@ class ManualPurchaseOrder(Base):
     __tablename__ = "procurement_manual_purchase_orders"
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_manual_po_company_id"),
+        # PO numbers are unique per company (same number in another
+        # company is legitimate), matching RFQ purchase orders.
+        UniqueConstraint("company_id", "po_number", name="uq_manual_po_company_number"),
         ForeignKeyConstraint(
             ["company_id", "supplier_id"],
             ["procurement_suppliers.company_id", "procurement_suppliers.id"],
@@ -470,7 +474,16 @@ def create_manual_purchase_order(
     )
 
     db.add(order)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Lost a numbering race against a concurrent create in the
+        # same company; the unique constraint is the backstop.
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Purchase order number already exists in this company; retry",
+        )
 
     for item in payload.items:
         db.add(
@@ -507,7 +520,14 @@ def create_manual_purchase_order(
         )
     )
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Purchase order number already exists in this company; retry",
+        )
     db.refresh(order)
     return order_response(db, order)
 
@@ -518,7 +538,7 @@ def list_manual_purchase_orders(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
     orders = db.scalars(
         select(ManualPurchaseOrder)
         .where(ManualPurchaseOrder.company_id == company_id)
@@ -620,6 +640,13 @@ def cancel_manual_purchase_order(
         )
     )
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Purchase order number already exists in this company; retry",
+        )
     db.refresh(order)
     return order_response(db, order)

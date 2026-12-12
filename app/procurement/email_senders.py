@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -238,7 +239,14 @@ def delete_email_sender(company_id: str, sender_id: str, db: Session = Depends(g
     if profile.is_default:
         raise HTTPException(status_code=409, detail="Choose another default sender before deleting this address")
     db.delete(profile)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This sender has audit history and cannot be deleted; deactivate it instead",
+        )
     return {"deleted": True}
 
 

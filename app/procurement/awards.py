@@ -24,6 +24,7 @@ from app.procurement.models import (
     ProcurementSupplier,
 )
 from app.procurement.quotations import (
+    READ_ROLES,
     get_rfq_or_404,
     require_company_access,
 )
@@ -590,7 +591,7 @@ def list_award_decisions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     return list(
@@ -618,7 +619,7 @@ def get_award_decision(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     return get_decision_or_404(
@@ -759,7 +760,7 @@ def list_award_audit(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     get_decision_or_404(

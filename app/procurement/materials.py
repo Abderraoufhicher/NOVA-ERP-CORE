@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db import Base, get_db
 from app.models import User
-from app.procurement.quotations import require_company_access
+from app.procurement.quotations import READ_ROLES, require_company_access
 from app.security import get_current_user
 
 
@@ -215,7 +215,7 @@ def get_company_payment_terms(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
     return payment_terms_response(db, company_id)
 
 
@@ -348,7 +348,7 @@ def get_material_catalog(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
     return catalog_response(db, company_id)
 
 

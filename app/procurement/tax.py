@@ -37,6 +37,28 @@ def access(db,company_id,user,write=False):
     if member is None or member.role not in (WRITE if write else READ): raise HTTPException(403,"Insufficient company tax permissions")
     return company
 
+
+def _assert_tax_maker_checker(db,company_id,user,makers,action):
+    """Reviewer/approver must differ from creator and adjuster (and reviewer).
+
+    Sole/small-operator waiver: if no active write-role member exists outside
+    the maker set, a maker may proceed so small finance teams are not
+    deadlocked. An empty roster fails closed (pre-existing hard SoD).
+    """
+    makers={m for m in makers if m is not None}
+    if user.id not in makers:
+        return
+    eligible=set(db.scalars(
+        select(CompanyMembership.user_id)
+        .join(User,User.id==CompanyMembership.user_id)
+        .where(CompanyMembership.company_id==company_id,
+               CompanyMembership.is_active.is_(True),
+               CompanyMembership.role.in_(WRITE),
+               User.is_active.is_(True))
+    ).all())
+    if not eligible or (eligible-makers):
+        raise HTTPException(403,f"The tax return {action} must be different from the creator and adjuster")
+
 def audit(db,cid,uid,action,kind,eid,details=None):
     db.add(CompanyTaxAuditEvent(company_id=cid,actor_id=uid,action=action,entity_type=kind,entity_id=eid,details_json=json.dumps(details or {},sort_keys=True,default=str)))
 
@@ -990,8 +1012,8 @@ def tax_return_review(company_id: str, return_id: str,
         raise HTTPException(404, "Tax return not found")
     if row.status != "draft":
         raise HTTPException(409, "Only a draft tax return can be reviewed")
-    if row.created_by == user.id:
-        raise HTTPException(403, "The tax return creator cannot review their own return")
+    _assert_tax_maker_checker(db, company_id, user,
+                              {row.created_by, row.adjusted_by}, "reviewer")
     row.status = "reviewed"
     row.reviewed_by = user.id
     row.reviewed_at = datetime.now(timezone.utc)
@@ -1011,8 +1033,8 @@ def tax_return_approve(company_id: str, return_id: str,
         raise HTTPException(404, "Tax return not found")
     if row.status != "reviewed":
         raise HTTPException(409, "Only a reviewed tax return can be approved")
-    if user.id in {row.created_by, row.reviewed_by}:
-        raise HTTPException(403, "The approver must be different from both the creator and reviewer")
+    _assert_tax_maker_checker(db, company_id, user,
+                              {row.created_by, row.adjusted_by, row.reviewed_by}, "approver")
     row.status = "approved"
     row.approved_by = user.id
     row.approved_at = datetime.now(timezone.utc)

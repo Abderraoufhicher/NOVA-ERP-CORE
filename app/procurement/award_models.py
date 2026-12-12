@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     JSON,
     Numeric,
     String,
@@ -35,6 +36,7 @@ class ProcurementAwardDecision(Base):
             "rfq_id",
             name="uq_procurement_award_decision_rfq",
         ),
+        UniqueConstraint("company_id", "id", name="uq_award_decision_company_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -80,6 +82,13 @@ class ProcurementAwardDecision(Base):
 
 class ProcurementAwardAudit(Base):
     __tablename__ = "procurement_award_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "decision_id"],
+            ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
+            name="fk_award_audit_company_decision",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_award_id
@@ -111,6 +120,13 @@ class MembershipPermissionAudit(Base):
     """Immutable history of employee award permission changes."""
 
     __tablename__ = "membership_permission_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_membership_permission_audit_company_membership",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_award_id

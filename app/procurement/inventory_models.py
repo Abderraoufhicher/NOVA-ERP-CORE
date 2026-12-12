@@ -210,6 +210,7 @@ class InventoryReceipt(Base):
             name="uq_inventory_receipt_company_number",
         ),
         UniqueConstraint("company_id", "id", name="uq_inventory_receipt_company_id"),
+        UniqueConstraint("company_id", "id", "purchase_order_id", name="uq_inventory_receipt_company_order_id"),
         ForeignKeyConstraint(
             ["company_id", "warehouse_id"],
             ["inventory_warehouses.company_id", "inventory_warehouses.id"],
@@ -251,9 +252,9 @@ class InventoryReceiptLine(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_inventory_receipt_line_company_id"),
         ForeignKeyConstraint(
-            ["company_id", "receipt_id"],
-            ["inventory_receipts.company_id", "inventory_receipts.id"],
-            name="fk_inventory_receipt_line_company_receipt",
+            ["company_id", "receipt_id", "purchase_order_id"],
+            ["inventory_receipts.company_id", "inventory_receipts.id", "inventory_receipts.purchase_order_id"],
+            name="fk_inventory_receipt_line_company_receipt_order",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -263,15 +264,16 @@ class InventoryReceiptLine(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["company_id", "purchase_order_item_id"],
-            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.id"],
-            name="fk_inventory_receipt_line_company_po_item",
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.purchase_order_id", "procurement_purchase_order_items.id"],
+            name="fk_inventory_receipt_line_company_order_po_item",
             ondelete="RESTRICT",
         ),
     )
 
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     receipt_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     purchase_order_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(
@@ -362,6 +364,7 @@ class ManualInventoryReceipt(Base):
             name="uq_manual_inventory_receipt_company_number",
         ),
         UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_company_id"),
+        UniqueConstraint("company_id", "id", "purchase_order_id", name="uq_manual_inventory_receipt_company_order_id"),
         ForeignKeyConstraint(
             ["company_id", "warehouse_id"],
             ["inventory_warehouses.company_id", "inventory_warehouses.id"],
@@ -403,9 +406,9 @@ class ManualInventoryReceiptLine(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_line_company_id"),
         ForeignKeyConstraint(
-            ["company_id", "receipt_id"],
-            ["manual_inventory_receipts.company_id", "manual_inventory_receipts.id"],
-            name="fk_manual_inventory_receipt_line_company_receipt",
+            ["company_id", "receipt_id", "purchase_order_id"],
+            ["manual_inventory_receipts.company_id", "manual_inventory_receipts.id", "manual_inventory_receipts.purchase_order_id"],
+            name="fk_manual_inventory_receipt_line_company_receipt_order",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -414,10 +417,17 @@ class ManualInventoryReceiptLine(Base):
             name="fk_manual_inventory_receipt_line_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.purchase_order_id", "procurement_manual_purchase_order_items.id"],
+            name="fk_manual_inventory_receipt_line_company_order_po_item",
+            ondelete="RESTRICT",
+        ),
     )
 
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     receipt_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     purchase_order_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)

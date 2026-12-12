@@ -15,9 +15,10 @@ from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.accounting_ai_audit import (
-    AgentAssessmentRequest, AccountingAuditAgentReport, AccountingAuditFinding,
+    AgentAssessmentRequest, FindingResolution, AccountingAuditAgentReport, AccountingAuditFinding,
     _request_agent_assessments, _run_and_persist, _scan_company,
     list_accounting_ai_agent_reports, request_accounting_ai_agent_assessment,
+    update_accounting_audit_finding,
 )
 
 
@@ -893,4 +894,27 @@ def test_recurring_finding_clears_previous_resolution_note(audit_db):
     assert finding.status == "open"
     assert finding.resolved_at is None
     assert finding.resolution_note is None
+
+def test_reopening_finding_clears_stale_resolution_details(audit_db):
+    db, company, user, period = audit_db
+    db.add(CompanyMembership(
+        company_id=company.id, user_id=user.id, role="company_admin", is_active=True,
+    ))
+    finding = _add_open_finding(db, company)
+    finding.status = "resolved"
+    finding.resolved_at = datetime.now(timezone.utc)
+    finding.resolution_note = "Old resolution."
+    db.commit()
+
+    updated = update_accounting_audit_finding(
+        company.id,
+        finding.id,
+        FindingResolution(status="open"),
+        user,
+        db,
+    )
+
+    assert updated["status"] == "open"
+    assert updated["resolved_at"] is None
+    assert updated["resolution_note"] is None
 

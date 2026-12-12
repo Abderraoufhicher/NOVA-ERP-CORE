@@ -1139,3 +1139,38 @@ def test_bank_statement_line_rejects_inconsistent_match_state(bank_context):
     with pytest.raises(banking.IntegrityError):
         db.flush()
     db.rollback()
+
+
+def test_posting_reversal_rejects_balanced_but_non_inverse_lines(bank_context):
+    c = bank_context
+    db = c["db"]
+    original = db.scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.status == "posted",
+        JournalEntry.entry_number == "JE-BANK-1",
+    ))
+    reversal = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-REV-TAMPER", entry_date=date.today(),
+        description="Tampered reversal", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="draft", reference_type="reversal",
+        reference_id=original.id, idempotency_key=f"reversal:{original.id}",
+        request_hash="b" * 64, created_by=c["user"].id,
+    )
+    db.add(reversal)
+    db.flush()
+    # Balanced, but it repeats the original direction instead of inverting it.
+    db.add_all([
+        JournalLine(company_id=c["company"].id, entry_id=reversal.id,
+            account_id=c["bank_gl"].id, description="Wrong bank side",
+            debit=100, credit=0, base_debit=100, base_credit=0),
+        JournalLine(company_id=c["company"].id, entry_id=reversal.id,
+            account_id=c["revenue"].id, description="Wrong revenue side",
+            debit=0, credit=100, base_debit=0, base_credit=100),
+    ])
+    db.commit()
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, reversal.id, c["user"], db)
+    assert error.value.status_code == 409
+    assert "exactly and completely invert" in error.value.detail
+    assert db.get(JournalEntry, reversal.id).status == "draft"

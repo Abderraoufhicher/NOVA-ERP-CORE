@@ -1539,7 +1539,7 @@ def supplier_ap_aging(
                         pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "reversed":
-                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
+                    payment_journal = db.scalar(select(JournalEntry).where(JournalEntry.id == payment.journal_entry_id, JournalEntry.company_id == company_id)) if payment.journal_entry_id else None
                     reversal_journal = db.scalar(select(JournalEntry).where(
                         JournalEntry.id == payment.reversal_entry_id,
                         JournalEntry.company_id == company_id,
@@ -2744,7 +2744,7 @@ def prepare_partial_supplier_payment_ledger(
                 or (delta < 0 and (Decimal(str(base_only_lines[0].base_credit)) != abs(delta) or Decimal(str(base_only_lines[0].base_debit)) != 0))):
             raise HTTPException(409, "The existing supplier payment journal lines do not match the recorded amount and FX allocation")
         cash_account = existing_account_map.get(payment.cash_account_id)
-        bank_account = db.get(BankAccount, payment.bank_account_id) if payment.bank_account_id else None
+        bank_account = db.scalar(select(BankAccount).where(BankAccount.id == payment.bank_account_id, BankAccount.company_id == company_id)) if payment.bank_account_id else None
         if (cash_account is None or cash_account.system_key not in ("cash", "bank")
                 or cash_account.account_type != "asset" or cash_account.normal_balance != "debit"
                 or (cash_account.system_key == "bank" and (bank_account is None or bank_account.company_id != company_id or bank_account.ledger_account_id != cash_account.id or bank_account.currency != payment.currency or bank_account.status != "active"))

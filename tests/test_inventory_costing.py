@@ -63,6 +63,9 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
             "fk_inventory_movement_company_receipt_line": ("company_id", "receipt_line_id"),
             "fk_inventory_movement_company_manual_receipt_line": ("company_id", "source_receipt_line_id"),
         },
+        InventoryMovementTracking: {
+            "fk_inventory_movement_tracking_company_movement": ("company_id", "movement_id"),
+        },
     }
 
     for model, required in expected.items():

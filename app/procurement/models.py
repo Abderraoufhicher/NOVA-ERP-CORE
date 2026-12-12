@@ -180,6 +180,26 @@ class ProcurementSupplier(Base):
             name="uq_supplier_company_code",
         ),
         UniqueConstraint("company_id", "id", name="uq_supplier_company_id"),
+        CheckConstraint(
+            "classification IN ('supplier', 'subcontractor', "
+            "'service_provider')",
+            name="ck_supplier_classification",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'inactive', 'suspended')",
+            name="ck_supplier_status",
+        ),
+        CheckConstraint(
+            "approval_status IN ('pending', 'approved', 'rejected')",
+            name="ck_supplier_approval_status",
+        ),
+        # Payment-term link can never point at another company's term.
+        ForeignKeyConstraint(
+            ["company_id", "payment_term_id"],
+            ["company_payment_terms.company_id", "company_payment_terms.id"],
+            name="fk_supplier_company_payment_term",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -191,11 +211,35 @@ class ProcurementSupplier(Base):
     supplier_code: Mapped[str | None] = mapped_column(String(60))
     organization_number: Mapped[str | None] = mapped_column(String(100))
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Enterprise batch 2 profile extension (ent20261213b).
+    classification: Mapped[str] = mapped_column(
+        String(30), default="supplier", server_default="supplier",
+        nullable=False,
+    )
+    contact_person: Mapped[str | None] = mapped_column(String(150))
     country: Mapped[str | None] = mapped_column(String(2))
     email: Mapped[str | None] = mapped_column(String(254))
     phone: Mapped[str | None] = mapped_column(String(40))
     whatsapp: Mapped[str | None] = mapped_column(String(40))
     address: Mapped[str | None] = mapped_column(Text)
+    tax_registration_number: Mapped[str | None] = mapped_column(String(100))
+    payment_term_id: Mapped[str | None] = mapped_column(String(36))
+    payment_terms_text: Mapped[str | None] = mapped_column(Text)
+    # Bank details are restricted: full values are only returned to
+    # finance/admin roles; everyone else sees a masked tail.
+    bank_name: Mapped[str | None] = mapped_column(String(200))
+    bank_account_name: Mapped[str | None] = mapped_column(String(200))
+    bank_account_number: Mapped[str | None] = mapped_column(String(80))
+    bank_iban: Mapped[str | None] = mapped_column(String(80))
+    bank_swift: Mapped[str | None] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(
+        String(20), default="active", server_default="active",
+        nullable=False,
+    )
+    approval_status: Mapped[str] = mapped_column(
+        String(20), default="approved", server_default="approved",
+        nullable=False,
+    )
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False

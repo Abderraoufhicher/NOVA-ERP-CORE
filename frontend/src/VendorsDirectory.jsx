@@ -44,7 +44,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   const [organizationDraft, setOrganizationDraft] = useState("");
   const [savingOrg, setSavingOrg] = useState(false);
   const [showNew, setShowNew] = useState(false);
-  const [newDraft, setNewDraft] = useState({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "" });
+  const [newDraft, setNewDraft] = useState({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "", classification: "supplier", contact_person: "" });
   const [error, setError] = useState("");
   const [contacts, setContacts] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(false);
@@ -159,7 +159,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
     setError("");
     try {
       await createSupplier(company.id, newDraft);
-      setNewDraft({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "" });
+      setNewDraft({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "", classification: "supplier", contact_person: "" });
       setShowNew(false);
       await load();
     } catch (err) {
@@ -279,6 +279,12 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
         <input placeholder={t.phone} value={newDraft.phone} onChange={e=>setNewDraft(v=>({...v,phone:e.target.value}))}/>
         <input placeholder={t.email} value={newDraft.email} onChange={e=>setNewDraft(v=>({...v,email:e.target.value}))}/>
         <input placeholder="WhatsApp (+971...)" value={newDraft.whatsapp || ""} onChange={e=>setNewDraft(v=>({...v,whatsapp:e.target.value}))}/>
+        <select aria-label={rtl ? "التصنيف" : language === "fr" ? "Classification" : "Classification"} value={newDraft.classification || "supplier"} onChange={e=>setNewDraft(v=>({...v,classification:e.target.value}))}>
+          <option value="supplier">{rtl ? "مورد" : language === "fr" ? "Fournisseur" : "Supplier"}</option>
+          <option value="subcontractor">{rtl ? "مقاول من الباطن" : language === "fr" ? "Sous-traitant" : "Subcontractor"}</option>
+          <option value="service_provider">{rtl ? "مزود خدمة" : language === "fr" ? "Prestataire" : "Service provider"}</option>
+        </select>
+        <input placeholder={rtl ? "الشخص المسؤول" : language === "fr" ? "Personne de contact" : "Contact person"} value={newDraft.contact_person || ""} onChange={e=>setNewDraft(v=>({...v,contact_person:e.target.value}))}/>
         <button type="button" onClick={createNewSupplier} disabled={savingOrg || !newDraft.name.trim()}>{t.save}</button>
         <button type="button" onClick={()=>setShowNew(false)} disabled={savingOrg}>{rtl ? "إلغاء" : language === "fr" ? "Annuler" : "Cancel"}</button>
       </div>
@@ -331,13 +337,19 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
     {detail && <div className="nv-detail">
       <button className="nv-link" type="button" onClick={() => {setDetail(null);setContacts([]);}}>{rtl ? "إغلاق" : language === "fr" ? "Fermer" : "Close"}</button>
       <h3>{detail.name || detail.action || (rtl ? "تفاصيل المورد" : language === "fr" ? "Détails fournisseur" : "Vendor details")}</h3>
-      {detail.id && <p>{detail.supplier_code || t.noCode} · {detail.name} · {detail.email || t.noCode} · {detail.phone || t.noCode} · {detail.whatsapp || "—"}</p>}
+      {detail.id && <p>{detail.supplier_code || t.noCode} · {detail.name} · {detail.classification || "supplier"} · {detail.contact_person || "—"} · {detail.email || t.noCode} · {detail.phone || t.noCode} · {detail.whatsapp || "—"} · {detail.status || "active"} / {detail.approval_status || "approved"}</p>}
       {detail.id && detail.is_active !== false && <div className="nv-command" style={{marginTop:8}}>
         <input aria-label={t.name} placeholder={t.name} value={supplierEdit?.name ?? detail.name ?? ""} onChange={e=>setSupplierEdit(v=>({...v,name:e.target.value}))}/>
         <input aria-label={t.email} placeholder={t.email} value={supplierEdit?.email ?? detail.email ?? ""} onChange={e=>setSupplierEdit(v=>({...v,email:e.target.value}))}/>
         <input aria-label={t.phone} placeholder={t.phone} value={supplierEdit?.phone ?? detail.phone ?? ""} onChange={e=>setSupplierEdit(v=>({...v,phone:e.target.value}))}/>
         <input aria-label="WhatsApp" placeholder="WhatsApp (+971...)" value={supplierEdit?.whatsapp ?? detail.whatsapp ?? ""} onChange={e=>setSupplierEdit(v=>({...v,whatsapp:e.target.value}))}/>
-        <button type="button" disabled={savingOrg || !supplierEdit} onClick={async()=>{setSavingOrg(true);try{const saved=await updateSupplier(company.id,detail.id,{...detail,...supplierEdit});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));setSupplierEdit(null);}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{rtl ? "حفظ بيانات المورد" : language === "fr" ? "Enregistrer" : "Save supplier details"}</button>
+        <select aria-label={rtl ? "التصنيف" : language === "fr" ? "Classification" : "Classification"} value={supplierEdit?.classification ?? detail.classification ?? "supplier"} onChange={e=>setSupplierEdit(v=>({...v,classification:e.target.value}))}>
+          <option value="supplier">{rtl ? "مورد" : language === "fr" ? "Fournisseur" : "Supplier"}</option>
+          <option value="subcontractor">{rtl ? "مقاول من الباطن" : language === "fr" ? "Sous-traitant" : "Subcontractor"}</option>
+          <option value="service_provider">{rtl ? "مزود خدمة" : language === "fr" ? "Prestataire" : "Service provider"}</option>
+        </select>
+        <input aria-label={rtl ? "الشخص المسؤول" : language === "fr" ? "Personne de contact" : "Contact person"} placeholder={rtl ? "الشخص المسؤول" : language === "fr" ? "Personne de contact" : "Contact person"} value={supplierEdit?.contact_person ?? detail.contact_person ?? ""} onChange={e=>setSupplierEdit(v=>({...v,contact_person:e.target.value}))}/>
+        <button type="button" disabled={savingOrg || !supplierEdit} onClick={async()=>{setSavingOrg(true);try{const saved=await updateSupplier(company.id,detail.id,{name:supplierEdit.name??detail.name,email:supplierEdit.email??detail.email,phone:supplierEdit.phone??detail.phone,whatsapp:supplierEdit.whatsapp??detail.whatsapp,classification:supplierEdit.classification??detail.classification??"supplier",contact_person:supplierEdit.contact_person??detail.contact_person});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));setSupplierEdit(null);}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{rtl ? "حفظ بيانات المورد" : language === "fr" ? "Enregistrer" : "Save supplier details"}</button>
       </div>}
       {detail.id && <>
         <div className="nv-command">

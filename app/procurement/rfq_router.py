@@ -214,11 +214,67 @@ def build_rfq_response(
             for item in items
         ],
         suppliers=[
-            ProcurementRFQSupplierOut.model_validate(supplier)
-            for supplier in suppliers
+            _rfq_supplier_out(db, supplier) for supplier in suppliers
         ],
     )
 
+
+
+def _delivery_status(log_status):
+    """Map a communication-log status to the honest delivery_status."""
+    if log_status == "sent":
+        return "sent"
+    if log_status == "not_configured":
+        return "not_configured"
+    if log_status in ("failed",):
+        return "failed"
+    return "pending"
+
+
+def _rfq_supplier_out(db, invitation):
+    """Invitation with supplier contact details auto-pulled from profile."""
+    supplier = db.scalar(
+        select(ProcurementSupplier).where(
+            ProcurementSupplier.id == invitation.supplier_id,
+            ProcurementSupplier.company_id == invitation.company_id,
+        )
+    )
+    contact = None
+    if invitation.contact_id:
+        contact = db.scalar(
+            select(SupplierContact).where(
+                SupplierContact.id == invitation.contact_id,
+                SupplierContact.supplier_id == invitation.supplier_id,
+            )
+        )
+    if contact is None:
+        contact = db.scalar(
+            select(SupplierContact)
+            .where(SupplierContact.supplier_id == invitation.supplier_id)
+            .order_by(
+                SupplierContact.is_primary.desc(), SupplierContact.created_at
+            )
+            .limit(1)
+        )
+    log = db.scalar(
+        select(RFQCommunicationLog)
+        .where(RFQCommunicationLog.rfq_supplier_id == invitation.id)
+        .order_by(RFQCommunicationLog.created_at.desc())
+        .limit(1)
+    )
+    data = ProcurementRFQSupplierOut.model_validate(invitation)
+    if supplier is not None:
+        data.supplier_name = supplier.name
+        data.supplier_email = (contact.email if contact else None) or supplier.email
+        data.supplier_whatsapp = (
+            (contact.whatsapp if contact else None) or supplier.whatsapp
+        )
+        data.supplier_phone = (contact.phone if contact else None) or supplier.phone
+        data.contact_person = (
+            (contact.name if contact else None) or supplier.contact_person
+        )
+    data.delivery_status = _delivery_status(log.status if log else None)
+    return data
 
 @router.post(
     "/companies/{company_id}/rfqs",
@@ -525,7 +581,7 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
         if log is None:
             log = RFQCommunicationLog(rfq_id=rfq.id, rfq_supplier_id=invitation.id, channel=channel, recipient=recipient or "missing-recipient", idempotency_key=key, status="queued")
             db.add(log); db.commit()
-        elif log.status == "failed":
+        elif log.status in ("failed", "not_configured"):
             log.status = "queued"; log.error_summary = None; log.recipient = recipient or "missing-recipient"; db.commit()
         if not recipient:
             log.status = "failed"; log.error_summary = "No {} destination is registered for this supplier".format(channel); invitation.invitation_status = "failed"; db.commit(); failures.append(log.error_summary); continue
@@ -541,9 +597,17 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
                 db.add(EmailSenderAudit(company_id=company_id, rfq_id=rfq.id, sender_profile_id=(selected_sender.id if selected_sender else None), sender_email=effective_sender_email, recipient_email=recipient, status="sent", sent_at=utc_now()))
             db.commit()
         except (DeliveryNotConfigured, DeliveryFailed) as exc:
-            log.status = "failed"; log.error_summary = str(exc); invitation.invitation_status = "failed"
+            # Honest status: an unconfigured channel (incl. WhatsApp
+            # groundwork) is not_configured, never a fake "sent" and
+            # distinct from a provider failure.
+            log.status = (
+                "not_configured"
+                if isinstance(exc, DeliveryNotConfigured)
+                else "failed"
+            )
+            log.error_summary = str(exc); invitation.invitation_status = "failed"
             if channel == "email":
-                db.add(EmailSenderAudit(company_id=company_id, rfq_id=rfq.id, sender_profile_id=(selected_sender.id if selected_sender else None), sender_email=effective_sender_email, recipient_email=recipient, status="failed"))
+                db.add(EmailSenderAudit(company_id=company_id, rfq_id=rfq.id, sender_profile_id=(selected_sender.id if selected_sender else None), sender_email=effective_sender_email, recipient_email=recipient, status=log.status))
             db.commit(); failures.append(str(exc))
     if failures:
         rfq.status = "partially_issued"
@@ -605,7 +669,7 @@ def get_rfq_communications(company_id: str, rfq_id: str, db: Session = Depends(g
             "sender_profile_id": audit.sender_profile_id,
             "sender_delivery_status": audit.status,
         })
-    return [{"id": x.id, "rfq_supplier_id": x.rfq_supplier_id, "channel": x.channel, "recipient": x.recipient, "sender_email": sender_by_recipient.get(x.recipient, {}).get("sender_email"), "sender_profile_id": sender_by_recipient.get(x.recipient, {}).get("sender_profile_id"), "status": x.status, "provider_message_id": x.provider_message_id, "error_summary": x.error_summary, "created_at": x.created_at, "sent_at": x.sent_at} for x in logs]
+    return [{"id": x.id, "rfq_supplier_id": x.rfq_supplier_id, "channel": x.channel, "recipient": x.recipient, "delivery_status": _delivery_status(x.status), "sender_email": sender_by_recipient.get(x.recipient, {}).get("sender_email"), "sender_profile_id": sender_by_recipient.get(x.recipient, {}).get("sender_profile_id"), "status": x.status, "provider_message_id": x.provider_message_id, "error_summary": x.error_summary, "created_at": x.created_at, "sent_at": x.sent_at} for x in logs]
 
 @router.get("/companies/{company_id}/integration-readiness")
 def get_integration_readiness(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):

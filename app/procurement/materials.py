@@ -113,25 +113,44 @@ class CatalogSettings(BaseModel):
 
 
 class PaymentTermInput(BaseModel):
+    """Batch 2: description-based creation.
+
+    Only a description is required; ``name`` defaults to the
+    description (truncated) and ``code`` is auto-generated when the
+    caller does not supply them.
+    """
+
     id: str | None = Field(default=None, max_length=36)
-    name: str = Field(min_length=1, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
     code: str | None = Field(default=None, max_length=40)
     description: str | None = Field(default=None, max_length=2000)
     is_active: bool = True
 
-    @field_validator("name")
-    @classmethod
-    def clean_term_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Payment term name cannot be empty")
-        return value
-
-    @field_validator("code", "description")
+    @field_validator("name", "code", "description")
     @classmethod
     def clean_term_optional(cls, value):
         value = value.strip() if value else None
         return value or None
+
+    def resolved_name(self) -> str:
+        name = self.name or self.description
+        if not name:
+            raise HTTPException(
+                422,
+                "A payment term needs at least a description",
+            )
+        return name[:120]
+
+    def resolved_code(self) -> str | None:
+        if self.code:
+            return self.code
+        # Deterministic auto code from the description/name.
+        import re as _re
+
+        base = _re.sub(
+            r"[^A-Z0-9]+", "-", self.resolved_name().upper()
+        ).strip("-")[:32].strip("-")
+        return f"PT-{base}" if base else None
 
 
 class PaymentTermImport(BaseModel):
@@ -233,7 +252,7 @@ def import_company_payment_terms(
     keys = {(row.name.casefold(), (row.code or "").casefold()) for row in existing}
     imported = 0
     for term in payload.terms:
-        key = (term.name.casefold(), (term.code or "").casefold())
+        key = (term.resolved_name().casefold(), (term.resolved_code() or "").casefold())
         if key in keys:
             continue
         candidate_id = term.id if term.id and len(term.id) <= 36 else new_id()
@@ -242,8 +261,8 @@ def import_company_payment_terms(
         db.add(CompanyPaymentTerm(
             id=candidate_id,
             company_id=company_id,
-            name=term.name,
-            code=term.code,
+            name=term.resolved_name(),
+            code=term.resolved_code(),
             description=term.description,
             is_active=term.is_active,
         ))
@@ -263,15 +282,15 @@ def create_company_payment_term(
     require_company_access(db, company_id, user, write=True)
     duplicate = db.scalar(select(CompanyPaymentTerm).where(
         CompanyPaymentTerm.company_id == company_id,
-        CompanyPaymentTerm.name.ilike(payload.name),
-        CompanyPaymentTerm.code == payload.code,
+        CompanyPaymentTerm.name.ilike(payload.resolved_name()),
+        CompanyPaymentTerm.code == payload.resolved_code(),
     ))
     if duplicate:
         raise HTTPException(409, "This payment term already exists")
     row = CompanyPaymentTerm(
         company_id=company_id,
-        name=payload.name,
-        code=payload.code,
+        name=payload.resolved_name(),
+        code=payload.resolved_code(),
         description=payload.description,
         is_active=payload.is_active,
     )
@@ -297,14 +316,14 @@ def update_company_payment_term(
         raise HTTPException(404, "Payment term not found")
     duplicate = db.scalar(select(CompanyPaymentTerm).where(
         CompanyPaymentTerm.company_id == company_id,
-        CompanyPaymentTerm.name.ilike(payload.name),
-        CompanyPaymentTerm.code == payload.code,
+        CompanyPaymentTerm.name.ilike(payload.resolved_name()),
+        CompanyPaymentTerm.code == payload.resolved_code(),
         CompanyPaymentTerm.id != term_id,
     ))
     if duplicate:
         raise HTTPException(409, "This payment term already exists")
-    row.name = payload.name
-    row.code = payload.code
+    row.name = payload.resolved_name()
+    row.code = payload.resolved_code()
     row.description = payload.description
     row.is_active = payload.is_active
     row.updated_at = utc_now()

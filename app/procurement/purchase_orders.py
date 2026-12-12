@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
-    DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
+    Boolean, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
     UniqueConstraint, select,
 )
 from sqlalchemy.exc import IntegrityError
@@ -101,6 +101,31 @@ class PurchaseOrder(Base):
     project_name: Mapped[str | None] = mapped_column(String(250))
     cost_center: Mapped[str | None] = mapped_column(String(120))
 
+    # Enterprise batch 2 header extension (ent20261213b).
+    supplier_contact_name_snapshot: Mapped[str | None] = mapped_column(String(150))
+    supplier_whatsapp_snapshot: Mapped[str | None] = mapped_column(String(40))
+    project_reference: Mapped[str | None] = mapped_column(String(120))
+    warehouse_id: Mapped[str | None] = mapped_column(String(36))
+    notes: Mapped[str | None] = mapped_column(Text)
+    stamp_ref: Mapped[str | None] = mapped_column(String(500))
+    signature_ref: Mapped[str | None] = mapped_column(String(500))
+    discount_type: Mapped[str] = mapped_column(
+        String(10), default="fixed", server_default="fixed", nullable=False
+    )
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    requires_reapproval: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    amendment_count: Mapped[int] = mapped_column(
+        default=0, server_default="0", nullable=False
+    )
+    last_amended_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    is_closed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
     discount_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
@@ -176,6 +201,23 @@ class PurchaseOrderItem(Base):
     lead_time_days: Mapped[int | None] = mapped_column()
     notes: Mapped[str | None] = mapped_column(Text)
 
+    # Enterprise batch 2 line extension (ent20261213b).
+    item_code: Mapped[str | None] = mapped_column(String(80))
+    discount_type: Mapped[str] = mapped_column(
+        String(10), default="fixed", server_default="fixed", nullable=False
+    )
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    tax_rate_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    tax_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    cancelled_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+
 
 class PurchaseOrderAudit(Base):
     __tablename__ = "procurement_purchase_order_audits"
@@ -223,6 +265,17 @@ class PurchaseOrderItemOut(BaseModel):
     currency: str
     lead_time_days: int | None
     notes: str | None
+    item_code: str | None = None
+    discount_type: str = "fixed"
+    discount_percent: Decimal | None = None
+    discount_amount: Decimal = Decimal("0")
+    tax_rate_percent: Decimal | None = None
+    tax_amount: Decimal = Decimal("0")
+    ordered_quantity: Decimal | None = None
+    received_quantity: Decimal = Decimal("0")
+    cancelled_quantity: Decimal = Decimal("0")
+    remaining_quantity: Decimal | None = None
+    invoiced_quantity: Decimal = Decimal("0")
 
 
 class PurchaseOrderOut(BaseModel):
@@ -238,6 +291,19 @@ class PurchaseOrderOut(BaseModel):
 
     project_name: str | None
     cost_center: str | None
+    supplier_contact_name_snapshot: str | None = None
+    supplier_whatsapp_snapshot: str | None = None
+    project_reference: str | None = None
+    warehouse_id: str | None = None
+    notes: str | None = None
+    stamp_ref: str | None = None
+    signature_ref: str | None = None
+    discount_type: str = "fixed"
+    discount_percent: Decimal | None = None
+    requires_reapproval: bool = False
+    amendment_count: int = 0
+    is_closed: bool = False
+    computed_status: str = "open"
 
     subtotal: Decimal
     tax_amount: Decimal
@@ -306,11 +372,30 @@ def _items(db: Session, company_id: str, order_id: str):
 
 
 def _response(db: Session, order: PurchaseOrder) -> PurchaseOrderOut:
+    from app.procurement.po_lifecycle import (
+        computed_status,
+        enrich_lines,
+        line_quantities,
+    )
+
     data = {
         column.name: getattr(order, column.name)
         for column in PurchaseOrder.__table__.columns
     }
-    data["items"] = _items(db, order.company_id, order.id)
+    items = _items(db, order.company_id, order.id)
+    quantities = line_quantities(db, order.company_id, order.id, "rfq")
+    enriched = enrich_lines(items, quantities)
+    data["computed_status"] = computed_status(order, items, quantities)
+    data["items"] = [
+        {
+            **{
+                column.name: getattr(item, column.name)
+                for column in PurchaseOrderItem.__table__.columns
+            },
+            **enriched[item.id],
+        }
+        for item in items
+    ]
     return PurchaseOrderOut(**data)
 
 
@@ -461,6 +546,8 @@ def create_purchase_order(
         supplier_name_snapshot=supplier.name,
         supplier_email_snapshot=supplier.email,
         supplier_phone_snapshot=supplier.phone,
+        supplier_contact_name_snapshot=supplier.contact_person,
+        supplier_whatsapp_snapshot=supplier.whatsapp,
         quotation_number_snapshot=quotation.quotation_number,
         payment_terms_snapshot=quotation.payment_terms,
         delivery_terms_snapshot=quotation.delivery_terms,
@@ -601,19 +688,31 @@ def list_purchase_orders(
         PurchaseOrder.company_id == company_id
     )
 
+    computed_filter = None
     if status:
-        if status not in ("draft", "issued", "received", "cancelled"):
+        if status in ("draft", "issued", "received", "cancelled"):
+            stmt = stmt.where(PurchaseOrder.status == status)
+        elif status in (
+            "open", "partially_received", "partially_invoiced",
+            "invoiced", "closed",
+        ):
+            computed_filter = status
+        else:
             raise HTTPException(
                 422,
-                "Status must be draft, issued, received or cancelled",
+                "Status must be draft, issued, received, cancelled, open, "
+                "partially_received, partially_invoiced, invoiced or closed",
             )
-        stmt = stmt.where(PurchaseOrder.status == status)
 
     orders = db.scalars(
         stmt.order_by(PurchaseOrder.created_at.desc())
     ).all()
-
-    return [_response(db, order) for order in orders]
+    responses = [_response(db, order) for order in orders]
+    if computed_filter:
+        responses = [
+            row for row in responses if row.computed_status == computed_filter
+        ]
+    return responses
 
 
 @router.get(
@@ -647,6 +746,12 @@ def issue_purchase_order(
 
     if order.status != "draft":
         raise HTTPException(409, "Only draft purchase orders can be issued")
+    if order.requires_reapproval:
+        raise HTTPException(
+            409,
+            "This purchase order was amended and requires reapproval "
+            "before it can be issued",
+        )
 
     if not _items(db, company_id, order.id):
         raise HTTPException(409, "A purchase order without line items cannot be issued")

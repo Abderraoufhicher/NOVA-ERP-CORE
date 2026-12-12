@@ -1109,7 +1109,12 @@ def receive_purchase_order(
         received_before = Decimal(str(received_before or 0))
         ordered_quantity = Decimal(str(po_item.quantity))
         requested_quantity = Decimal(str(line.quantity))
-        remaining = ordered_quantity - received_before
+        # Batch 2: quantities formally cancelled as remaining can
+        # never be received afterwards.
+        cancelled_quantity = Decimal(
+            str(getattr(po_item, "cancelled_quantity", 0) or 0)
+        )
+        remaining = ordered_quantity - received_before - cancelled_quantity
         if requested_quantity > remaining:
             raise HTTPException(
                 409,
@@ -1217,7 +1222,9 @@ def receive_purchase_order(
     # received quantity. Aggregate by each PO line to avoid stale subquery
     # results when multiple partial receipts are posted in one session.
     db.flush()
-    order_lines_query = select(item_model.id, item_model.quantity).where(
+    order_lines_query = select(
+        item_model.id, item_model.quantity, item_model.cancelled_quantity
+    ).where(
         item_model.purchase_order_id == order.id
     )
     if data.purchase_order_type == "manual":
@@ -1226,7 +1233,7 @@ def receive_purchase_order(
         )
     order_lines = db.execute(order_lines_query).all()
     fully_received = bool(order_lines)
-    for po_item_id, ordered_qty in order_lines:
+    for po_item_id, ordered_qty, cancelled_qty in order_lines:
         received_qty = db.scalar(
             select(func.coalesce(func.sum(receipt_line_model.quantity), 0))
             .join(receipt_model, receipt_model.id == receipt_line_model.receipt_id)
@@ -1237,7 +1244,9 @@ def receive_purchase_order(
                 receipt_line_model.purchase_order_item_id == po_item_id,
             )
         )
-        if Decimal(str(received_qty or 0)) < Decimal(str(ordered_qty)):
+        if Decimal(str(received_qty or 0)) < (
+            Decimal(str(ordered_qty)) - Decimal(str(cancelled_qty or 0))
+        ):
             fully_received = False
             break
     if fully_received and order.status == "issued":

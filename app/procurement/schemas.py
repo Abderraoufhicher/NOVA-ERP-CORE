@@ -56,6 +56,18 @@ class SupplierCreate(BaseModel):
     whatsapp: str | None = Field(default=None, max_length=40)
     address: str | None = None
     notes: str | None = None
+    classification: Literal["supplier", "subcontractor", "service_provider"] = "supplier"
+    contact_person: str | None = Field(default=None, max_length=150)
+    tax_registration_number: str | None = Field(default=None, max_length=100)
+    payment_term_id: str | None = Field(default=None, max_length=36)
+    payment_terms_text: str | None = Field(default=None, max_length=2000)
+    bank_name: str | None = Field(default=None, max_length=200)
+    bank_account_name: str | None = Field(default=None, max_length=200)
+    bank_account_number: str | None = Field(default=None, max_length=80)
+    bank_iban: str | None = Field(default=None, max_length=80)
+    bank_swift: str | None = Field(default=None, max_length=30)
+    status: Literal["active", "inactive", "suspended"] = "active"
+    approval_status: Literal["pending", "approved", "rejected"] = "approved"
 
     @field_validator("name")
     @classmethod
@@ -65,7 +77,7 @@ class SupplierCreate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift")
     @classmethod
     def clean_optional_text(cls, value):
         value = value.strip() if value else None
@@ -88,6 +100,18 @@ class SupplierUpdate(BaseModel):
     whatsapp: str | None = Field(default=None, max_length=40)
     address: str | None = None
     notes: str | None = None
+    classification: Literal["supplier", "subcontractor", "service_provider"] | None = None
+    contact_person: str | None = Field(default=None, max_length=150)
+    tax_registration_number: str | None = Field(default=None, max_length=100)
+    payment_term_id: str | None = Field(default=None, max_length=36)
+    payment_terms_text: str | None = Field(default=None, max_length=2000)
+    bank_name: str | None = Field(default=None, max_length=200)
+    bank_account_name: str | None = Field(default=None, max_length=200)
+    bank_account_number: str | None = Field(default=None, max_length=80)
+    bank_iban: str | None = Field(default=None, max_length=80)
+    bank_swift: str | None = Field(default=None, max_length=30)
+    status: Literal["active", "inactive", "suspended"] | None = None
+    approval_status: Literal["pending", "approved", "rejected"] | None = None
 
     @field_validator("name")
     @classmethod
@@ -99,7 +123,7 @@ class SupplierUpdate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift")
     @classmethod
     def clean_updated_optional_text(cls, value):
         value = value.strip() if value else None
@@ -126,6 +150,19 @@ class SupplierOut(BaseModel):
     whatsapp: str | None
     address: str | None
     notes: str | None
+    classification: str = "supplier"
+    contact_person: str | None = None
+    tax_registration_number: str | None = None
+    payment_term_id: str | None = None
+    payment_terms_text: str | None = None
+    bank_name: str | None = None
+    bank_account_name: str | None = None
+    bank_account_number: str | None = None
+    bank_iban: str | None = None
+    bank_swift: str | None = None
+    bank_details_masked: bool = False
+    status: str = "active"
+    approval_status: str = "approved"
     is_active: bool
     created_by: int | None = None
     updated_by: int | None = None
@@ -414,6 +451,14 @@ class ProcurementRFQSupplierOut(BaseModel):
     contact_id: str | None
     invitation_status: str
     communication_channel: str
+    # Auto-pulled from the supplier profile at read time (batch 2).
+    supplier_name: str | None = None
+    supplier_email: str | None = None
+    supplier_whatsapp: str | None = None
+    supplier_phone: str | None = None
+    contact_person: str | None = None
+    # Latest communication outcome: pending/sent/failed/not_configured.
+    delivery_status: str = "pending"
     invited_at: datetime | None
     responded_at: datetime | None
     notes: str | None

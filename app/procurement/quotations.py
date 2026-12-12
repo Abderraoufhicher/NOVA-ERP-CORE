@@ -41,6 +41,11 @@ READ_ROLES = (
     "procurement_user",
     "accounts_manager",
     "accounts_clerk",
+    # Enterprise roles with procurement read in the batch-1 matrix.
+    "general_manager",
+    "finance_manager",
+    "board_member",
+    "internal_auditor",
 )
 CENT = Decimal("0.0001")
 SCORE_QUANTUM = Decimal("0.01")

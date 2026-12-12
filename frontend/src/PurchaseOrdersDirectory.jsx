@@ -981,6 +981,15 @@ export default function PurchaseOrdersDirectory({
   `;
 
   const statusLabel = (status) => {
+    // Batch 2 computed lifecycle statuses (fallback: stored status).
+    const computed = {
+      open: t.issued,
+      partially_received: rtl ? "مستلم جزئياً" : language === "fr" ? "Partiellement reçu" : "Partially received",
+      partially_invoiced: rtl ? "مفوتر جزئياً" : language === "fr" ? "Partiellement facturé" : "Partially invoiced",
+      invoiced: rtl ? "مفوتر" : language === "fr" ? "Facturé" : "Invoiced",
+      closed: rtl ? "مغلق" : language === "fr" ? "Clôturé" : "Closed",
+    };
+    if (computed[status]) return computed[status];
     if (status === "received") return t.received;
     if (status === "issued") return t.issued;
     if (status === "cancelled" || status === "canceled") return t.cancelledStatus;
@@ -989,7 +998,7 @@ export default function PurchaseOrdersDirectory({
 
   const previewFields = (order) => [
     [t.number, order.po_number],
-    [t.status, statusLabel(order.status)],
+    [t.status, statusLabel(order.computed_status || order.status)],
     [t.supplier, order.supplier_name_snapshot || t.noSupplier],
     [t.date, dateText(order.created_at)],
     [t.issuedAt, order.issued_at ? dateText(order.issued_at) : null],
@@ -1150,7 +1159,7 @@ export default function PurchaseOrdersDirectory({
           <tbody>{filteredOrders.map(order=><tr key={order.id} className={selectedRows.includes(order.id)?"selected":""}>
             <td><input type="checkbox" checked={selectedRows.includes(order.id)} onChange={e=>setSelectedRows(v=>e.target.checked?[...v,order.id]:v.filter(id=>id!==order.id))}/></td>
             <td><strong>{order.po_number||"—"}</strong></td>
-            <td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{order.supplier_name_snapshot||supplierById.get(order.supplier_id)?.name||"—"}</td><td>{order.source==="manual"?t.erp.purchase:t.erp.purchaseRfq}</td><td>—</td><td>{statusLabel(order.status)}</td><td>{order.currency||"—"}</td><td>—</td><td>—</td><td>{order.delivery_terms_snapshot||"—"}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>{order.created_by||"—"}</td><td>{dateText(order.created_at)}</td><td>—</td>
+            <td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{order.supplier_name_snapshot||supplierById.get(order.supplier_id)?.name||"—"}</td><td>{order.source==="manual"?t.erp.purchase:t.erp.purchaseRfq}</td><td>—</td><td>{statusLabel(order.computed_status || order.status)}</td><td>{order.currency||"—"}</td><td>—</td><td>—</td><td>{order.delivery_terms_snapshot||"—"}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>{order.created_by||"—"}</td><td>{dateText(order.created_at)}</td><td>—</td>
           </tr>)}</tbody></table></div>}
         </> : <ProcurementWorkspace company={company} language={language} requestsOnly />}
       </section>

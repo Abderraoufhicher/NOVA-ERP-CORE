@@ -51,6 +51,64 @@ SUPPLIER_WRITE_ROLES = (
     "procurement_user",
 )
 
+# Full supplier bank details are finance/admin only (batch 2). Every
+# other reader (incl. procurement_user/manager) gets a masked tail.
+SUPPLIER_BANK_READ_ROLES = (
+    "company_admin",
+    "finance_manager",
+    "general_manager",
+    "accounts_manager",
+)
+SUPPLIER_APPROVAL_ROLES = (
+    "company_admin",
+    "procurement_manager",
+    "finance_manager",
+    "general_manager",
+)
+_BANK_FIELDS = (
+    "bank_name", "bank_account_name", "bank_account_number",
+    "bank_iban", "bank_swift",
+)
+
+
+def _mask_bank_value(value):
+    if not value:
+        return value
+    text = str(value)
+    return "****" + text[-4:] if len(text) > 4 else "****"
+
+
+def supplier_response(supplier, role):
+    """SupplierOut dict with bank details masked unless finance/admin."""
+    data = {
+        column.name: getattr(supplier, column.name)
+        for column in supplier.__table__.columns
+    }
+    masked = role not in SUPPLIER_BANK_READ_ROLES
+    if masked:
+        for field in _BANK_FIELDS:
+            data[field] = _mask_bank_value(data.get(field))
+    data["bank_details_masked"] = masked
+    return data
+
+
+def _validate_supplier_payment_term(db, company_id, payment_term_id):
+    if not payment_term_id:
+        return
+    from app.procurement.materials import CompanyPaymentTerm
+
+    term = db.scalar(
+        select(CompanyPaymentTerm).where(
+            CompanyPaymentTerm.id == payment_term_id,
+            CompanyPaymentTerm.company_id == company_id,
+        )
+    )
+    if term is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Payment term not found in this company",
+        )
+
 
 def require_membership(
     company_id: str,
@@ -265,12 +323,29 @@ def create_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(
+    membership = require_membership(
         company_id,
         db,
         user,
         allowed_roles=SUPPLIER_WRITE_ROLES,
     )
+    _validate_supplier_payment_term(db, company_id, payload.payment_term_id)
+    if (
+        any(getattr(payload, field) for field in _BANK_FIELDS)
+        and membership.role not in SUPPLIER_BANK_READ_ROLES
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only finance or admin can set supplier bank details",
+        )
+    if (
+        payload.approval_status != "approved"
+        and membership.role not in SUPPLIER_APPROVAL_ROLES
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a manager or admin can set supplier approval status",
+        )
 
     supplier_code = payload.supplier_code
     if not supplier_code:
@@ -298,6 +373,19 @@ def create_supplier(
         whatsapp=payload.whatsapp,
         address=payload.address,
         notes=payload.notes,
+        classification=payload.classification,
+        contact_person=payload.contact_person,
+        tax_registration_number=payload.tax_registration_number,
+        payment_term_id=payload.payment_term_id,
+        payment_terms_text=payload.payment_terms_text,
+        bank_name=payload.bank_name,
+        bank_account_name=payload.bank_account_name,
+        bank_account_number=payload.bank_account_number,
+        bank_iban=payload.bank_iban,
+        bank_swift=payload.bank_swift,
+        status=payload.status,
+        approval_status=payload.approval_status,
+        is_active=payload.status == "active",
         created_by=user.id,
         updated_by=user.id,
     )
@@ -313,7 +401,7 @@ def create_supplier(
             detail="Supplier code already exists for this company",
         )
 
-    return supplier
+    return supplier_response(supplier, membership.role)
 
 
 @router.get(
@@ -326,7 +414,9 @@ def list_suppliers(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
+    membership = require_membership(
+        company_id, db, user, allowed_roles=READ_ROLES
+    )
 
     statement = select(ProcurementSupplier).where(
         ProcurementSupplier.company_id == company_id,
@@ -335,7 +425,10 @@ def list_suppliers(
         statement = statement.where(ProcurementSupplier.is_active.is_(True))
 
     statement = statement.order_by(ProcurementSupplier.name)
-    return list(db.scalars(statement).all())
+    return [
+        supplier_response(row, membership.role)
+        for row in db.scalars(statement).all()
+    ]
 
 
 @router.patch(
@@ -349,7 +442,7 @@ def update_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(
+    membership = require_membership(
         company_id,
         db,
         user,
@@ -358,6 +451,41 @@ def update_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     changes = payload.model_dump(exclude_unset=True)
+    # Clients that round-trip the (masked) supplier representation
+    # must not be treated as changing bank details / approval status.
+    for field in _BANK_FIELDS:
+        if field in changes and changes[field] in (
+            getattr(supplier, field),
+            _mask_bank_value(getattr(supplier, field)),
+        ):
+            del changes[field]
+    if changes.get("approval_status") == supplier.approval_status:
+        del changes["approval_status"]
+    if "payment_term_id" in changes:
+        _validate_supplier_payment_term(
+            db, company_id, changes["payment_term_id"]
+        )
+    if (
+        any(field in changes for field in _BANK_FIELDS)
+        and membership.role not in SUPPLIER_BANK_READ_ROLES
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only finance or admin can change supplier bank details",
+        )
+    if (
+        "approval_status" in changes
+        and membership.role not in SUPPLIER_APPROVAL_ROLES
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a manager or admin can set supplier approval status",
+        )
+    for field in ("classification", "status", "approval_status"):
+        if field in changes and changes[field] is None:
+            raise HTTPException(
+                status_code=422, detail=f"Supplier {field} cannot be null"
+            )
 
     if not changes:
         raise HTTPException(
@@ -373,6 +501,8 @@ def update_supplier(
 
     for field, value in changes.items():
         setattr(supplier, field, value)
+    if "status" in changes:
+        supplier.is_active = supplier.status == "active"
     supplier.updated_by = user.id
 
     try:
@@ -385,7 +515,7 @@ def update_supplier(
             detail="Supplier code already exists for this company",
         )
 
-    return supplier
+    return supplier_response(supplier, membership.role)
 
 
 @router.patch(
@@ -398,7 +528,7 @@ def deactivate_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(
+    membership = require_membership(
         company_id,
         db,
         user,
@@ -407,11 +537,12 @@ def deactivate_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     supplier.is_active = False
+    supplier.status = "inactive"
     supplier.updated_by = user.id
     db.commit()
     db.refresh(supplier)
 
-    return supplier
+    return supplier_response(supplier, membership.role)
 
 
 @router.patch(
@@ -424,7 +555,7 @@ def reactivate_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(
+    membership = require_membership(
         company_id,
         db,
         user,
@@ -433,11 +564,12 @@ def reactivate_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     supplier.is_active = True
+    supplier.status = "active"
     supplier.updated_by = user.id
     db.commit()
     db.refresh(supplier)
 
-    return supplier
+    return supplier_response(supplier, membership.role)
 
 
 @router.get(
@@ -815,11 +947,13 @@ def assign_supplier_categories(company_id: str, supplier_id: str, payload: Suppl
 
 @router.get("/companies/{company_id}/supplier-categories/{category_id}/suppliers", response_model=list[SupplierOut])
 def suppliers_in_category(company_id: str, category_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
+    membership = require_membership(
+        company_id, db, user, allowed_roles=READ_ROLES
+    )
     category = db.scalar(select(SupplierCategory).where(SupplierCategory.id == category_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True)))
     if category is None:
         raise HTTPException(status_code=404, detail="Supplier category not found")
-    return list(db.scalars(
+    rows = list(db.scalars(
         select(ProcurementSupplier)
         .join(
             SupplierCategoryLink,
@@ -834,6 +968,7 @@ def suppliers_in_category(company_id: str, category_id: str, db: Session = Depen
         )
         .order_by(ProcurementSupplier.name)
     ).all())
+    return [supplier_response(row, membership.role) for row in rows]
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/submit", response_model=PurchaseRequestOut)

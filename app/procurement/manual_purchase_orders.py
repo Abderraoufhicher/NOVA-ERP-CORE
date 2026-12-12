@@ -9,7 +9,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import (
-    DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text, UniqueConstraint, select,
+    Boolean, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text, UniqueConstraint, select,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
@@ -76,6 +76,32 @@ class ManualPurchaseOrder(Base):
     project_name: Mapped[str | None] = mapped_column(String(250))
     cost_center: Mapped[str | None] = mapped_column(String(120))
 
+    # Enterprise batch 2 header extension (ent20261213b).
+    supplier_contact_name_snapshot: Mapped[str | None] = mapped_column(String(150))
+    supplier_whatsapp_snapshot: Mapped[str | None] = mapped_column(String(40))
+    project_reference: Mapped[str | None] = mapped_column(String(120))
+    warehouse_id: Mapped[str | None] = mapped_column(String(36))
+    notes: Mapped[str | None] = mapped_column(Text)
+    stamp_ref: Mapped[str | None] = mapped_column(String(500))
+    signature_ref: Mapped[str | None] = mapped_column(String(500))
+    discount_type: Mapped[str] = mapped_column(
+        String(10), default="fixed", server_default="fixed", nullable=False
+    )
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    requires_reapproval: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    amendment_count: Mapped[int] = mapped_column(
+        default=0, server_default="0", nullable=False
+    )
+    last_amended_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    is_closed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     tax_amount: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), default=Decimal("0"), nullable=False
@@ -140,6 +166,23 @@ class ManualPurchaseOrderItem(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
 
+    # Enterprise batch 2 line extension (ent20261213b).
+    item_code: Mapped[str | None] = mapped_column(String(80))
+    discount_type: Mapped[str] = mapped_column(
+        String(10), default="fixed", server_default="fixed", nullable=False
+    )
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    tax_rate_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    tax_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    cancelled_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+
 
 class ManualPurchaseOrderAudit(Base):
     __tablename__ = "procurement_manual_purchase_order_audits"
@@ -181,6 +224,17 @@ class ManualPurchaseOrderItemCreate(BaseModel):
     unit: str = Field(min_length=1, max_length=30)
     unit_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
     notes: str | None = Field(default=None, max_length=2000)
+    # Batch 2: per-line discount (fixed amount or percent) and tax rate.
+    discount_type: str = Field(default="fixed", pattern="^(fixed|percent)$")
+    discount_percent: Decimal | None = Field(
+        default=None, ge=0, le=100, max_digits=9, decimal_places=4
+    )
+    discount_amount: Decimal = Field(
+        default=Decimal("0"), ge=0, max_digits=18, decimal_places=4
+    )
+    tax_rate_percent: Decimal | None = Field(
+        default=None, ge=0, le=100, max_digits=9, decimal_places=4
+    )
 
     @field_validator("item_description", "unit")
     @classmethod
@@ -209,6 +263,18 @@ class ManualPurchaseOrderCreate(BaseModel):
     discount_amount: Decimal = Field(
         default=Decimal("0"), ge=0, max_digits=18, decimal_places=4
     )
+    # Batch 2 header fields. Document discount may be fixed or percent
+    # (of the subtotal after line discounts).
+    discount_type: str = Field(default="fixed", pattern="^(fixed|percent)$")
+    discount_percent: Decimal | None = Field(
+        default=None, ge=0, le=100, max_digits=9, decimal_places=4
+    )
+    project_reference: str | None = Field(default=None, max_length=120)
+    warehouse_id: str | None = Field(default=None, max_length=36)
+    notes: str | None = Field(default=None, max_length=4000)
+    stamp_ref: str | None = Field(default=None, max_length=500)
+    signature_ref: str | None = Field(default=None, max_length=500)
+    supplier_contact_name: str | None = Field(default=None, max_length=150)
     payment_terms: str | None = Field(default=None, max_length=4000)
     delivery_terms: str | None = Field(default=None, max_length=4000)
     delivery_days: int | None = Field(default=None, ge=0, le=36500)
@@ -233,7 +299,9 @@ class ManualPurchaseOrderCreate(BaseModel):
 
     @field_validator(
         "project_name", "cost_center", "payment_terms",
-        "delivery_terms", "delivery_location",
+        "delivery_terms", "delivery_location", "project_reference",
+        "warehouse_id", "notes", "stamp_ref", "signature_ref",
+        "supplier_contact_name",
     )
     @classmethod
     def clean_optional_fields(cls, value):
@@ -314,11 +382,35 @@ def order_state(order: ManualPurchaseOrder) -> dict:
         "currency": order.currency,
         "project_name": order.project_name,
         "cost_center": order.cost_center,
+        "supplier_contact_name_snapshot": order.supplier_contact_name_snapshot,
+        "supplier_whatsapp_snapshot": order.supplier_whatsapp_snapshot,
+        "project_reference": order.project_reference,
+        "warehouse_id": order.warehouse_id,
+        "notes": order.notes,
+        "stamp_ref": order.stamp_ref,
+        "signature_ref": order.signature_ref,
+        "discount_type": order.discount_type,
+        "discount_percent": (
+            str(order.discount_percent)
+            if order.discount_percent is not None else None
+        ),
+        "requires_reapproval": order.requires_reapproval,
+        "amendment_count": order.amendment_count,
+        "is_closed": order.is_closed,
         "cancellation_reason": order.cancellation_reason,
     }
 
 
 def order_response(db: Session, order: ManualPurchaseOrder) -> dict:
+    from app.procurement.po_lifecycle import (
+        computed_status,
+        enrich_lines,
+        line_quantities,
+    )
+
+    items = get_items(db, order.id)
+    quantities = line_quantities(db, order.company_id, order.id, "manual")
+    enriched = enrich_lines(items, quantities)
     return {
         "id": order.id,
         "company_id": order.company_id,
@@ -343,6 +435,19 @@ def order_response(db: Session, order: ManualPurchaseOrder) -> dict:
         "delivery_location_snapshot": order.delivery_location_snapshot,
         "project_name": order.project_name,
         "cost_center": order.cost_center,
+        "supplier_contact_name_snapshot": order.supplier_contact_name_snapshot,
+        "supplier_whatsapp_snapshot": order.supplier_whatsapp_snapshot,
+        "project_reference": order.project_reference,
+        "warehouse_id": order.warehouse_id,
+        "notes": order.notes,
+        "stamp_ref": order.stamp_ref,
+        "signature_ref": order.signature_ref,
+        "discount_type": order.discount_type,
+        "discount_percent": order.discount_percent,
+        "requires_reapproval": order.requires_reapproval,
+        "amendment_count": order.amendment_count,
+        "is_closed": order.is_closed,
+        "computed_status": computed_status(order, items, quantities),
         "cancellation_reason": order.cancellation_reason,
         "cancelled_by": order.cancelled_by,
         "cancelled_at": order.cancelled_at,
@@ -368,8 +473,15 @@ def order_response(db: Session, order: ManualPurchaseOrder) -> dict:
                 "currency": item.currency,
                 "lead_time_days": None,
                 "notes": item.notes,
+                "item_code": item.item_code or item.item_no,
+                "discount_type": item.discount_type,
+                "discount_percent": item.discount_percent,
+                "discount_amount": item.discount_amount,
+                "tax_rate_percent": item.tax_rate_percent,
+                "tax_amount": item.tax_amount,
+                **enriched[item.id],
             }
-            for item in get_items(db, order.id)
+            for item in items
         ],
     }
 
@@ -421,12 +533,71 @@ def create_manual_purchase_order(
             detail="Active supplier not found in this company",
         )
 
+    if payload.warehouse_id:
+        from app.procurement.inventory_models import InventoryWarehouse
+
+        warehouse = db.scalar(
+            select(InventoryWarehouse).where(
+                InventoryWarehouse.id == payload.warehouse_id,
+                InventoryWarehouse.company_id == company_id,
+                InventoryWarehouse.is_active.is_(True),
+            )
+        )
+        if warehouse is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Warehouse not found in this company",
+            )
+
+    line_discounts = []
+    line_taxes = []
+    for item in payload.items:
+        gross = money(item.quantity * item.unit_price)
+        if item.discount_type == "percent":
+            if item.discount_percent is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="discount_percent is required for percent line discount",
+                )
+            line_discount = money(gross * item.discount_percent / Decimal("100"))
+        else:
+            line_discount = money(item.discount_amount)
+        if line_discount > gross:
+            raise HTTPException(
+                status_code=422,
+                detail="Line discount cannot exceed the line total",
+            )
+        line_discounts.append(line_discount)
+        if item.tax_rate_percent:
+            line_taxes.append(
+                money((gross - line_discount) * item.tax_rate_percent / Decimal("100"))
+            )
+        else:
+            line_taxes.append(Decimal("0"))
+
     subtotal = sum(
         (money(item.quantity * item.unit_price) for item in payload.items),
         Decimal("0"),
     )
-    tax = money(payload.tax_amount)
-    discount = money(payload.discount_amount)
+    if any(line_taxes) and money(payload.tax_amount) > 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Use either per-line tax rates or a document tax amount, not both",
+        )
+    tax = money(payload.tax_amount) + sum(line_taxes, Decimal("0"))
+    after_line_discounts = subtotal - sum(line_discounts, Decimal("0"))
+    if payload.discount_type == "percent":
+        if payload.discount_percent is None:
+            raise HTTPException(
+                status_code=422,
+                detail="discount_percent is required for percent document discount",
+            )
+        document_discount = money(
+            after_line_discounts * payload.discount_percent / Decimal("100")
+        )
+    else:
+        document_discount = money(payload.discount_amount)
+    discount = document_discount + sum(line_discounts, Decimal("0"))
 
     if subtotal <= 0:
         raise HTTPException(
@@ -466,6 +637,17 @@ def create_manual_purchase_order(
         supplier_name_snapshot=supplier.name,
         supplier_email_snapshot=supplier.email,
         supplier_phone_snapshot=supplier.phone,
+        supplier_contact_name_snapshot=(
+            payload.supplier_contact_name or supplier.contact_person
+        ),
+        supplier_whatsapp_snapshot=supplier.whatsapp,
+        project_reference=payload.project_reference,
+        warehouse_id=payload.warehouse_id,
+        notes=payload.notes,
+        stamp_ref=payload.stamp_ref,
+        signature_ref=payload.signature_ref,
+        discount_type=payload.discount_type,
+        discount_percent=payload.discount_percent,
         payment_terms_snapshot=payload.payment_terms,
         delivery_terms_snapshot=payload.delivery_terms,
         delivery_days_snapshot=payload.delivery_days,
@@ -485,7 +667,9 @@ def create_manual_purchase_order(
             detail="Purchase order number already exists in this company; retry",
         )
 
-    for item in payload.items:
+    for item, line_discount, line_tax in zip(
+        payload.items, line_discounts, line_taxes
+    ):
         db.add(
             ManualPurchaseOrderItem(
                 company_id=company_id,
@@ -505,6 +689,16 @@ def create_manual_purchase_order(
                 line_total=money(item.quantity * item.unit_price),
                 currency=payload.currency,
                 notes=item.notes,
+                item_code=(
+                    catalog_items_by_id[item.catalog_item_id].item_no
+                    if item.catalog_item_id
+                    else item.item_no
+                ),
+                discount_type=item.discount_type,
+                discount_percent=item.discount_percent,
+                discount_amount=line_discount,
+                tax_rate_percent=item.tax_rate_percent,
+                tax_amount=line_tax,
             )
         )
 
@@ -564,6 +758,12 @@ def issue_manual_purchase_order(
         raise HTTPException(
             status_code=409,
             detail="Only draft purchase orders can be issued",
+        )
+    if order.requires_reapproval:
+        raise HTTPException(
+            status_code=409,
+            detail="This purchase order was amended and requires "
+            "reapproval before it can be issued",
         )
     if not get_items(db, order.id):
         raise HTTPException(

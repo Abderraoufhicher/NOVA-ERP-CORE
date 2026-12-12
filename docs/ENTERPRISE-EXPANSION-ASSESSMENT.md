@@ -219,3 +219,26 @@ no weakening of existing checks, owner approval before any deploy.
   naming/reserved slugs, audit retention period.
 - **Frontend gap.** New roles have no labels/navigation; assigning
   them before the frontend batch gives a degraded (but safe) UI.
+
+## 6. Batch 2 implemented: procurement + supplier foundation
+
+Migration `ent20261213b` (on `ent20261213a`), additive, RLS on the
+three new tenant tables. Supplier profile extension (classification,
+contact person, tax registration, payment-term link/text, restricted
+bank details masked except finance/admin, status/approval);
+supplier documents + audit reports (approved = immutable);
+supplier evaluation with configurable criteria weights scored from
+real PO delivery data + manual scores (`insufficient_data`, no
+fabricated score, when data is missing); RFQ invitations auto-pull
+supplier email/WhatsApp/contact with honest
+`delivery_status` (`not_configured`/`sent`/`failed`); PO header/line
+extensions on both PO tables with computed lifecycle status
+(open/partially_received/received/partially_invoiced/invoiced/
+cancelled/closed), pre-receipt amendment with reason + audit history,
+supplier change on manual POs triggering maker-checker reapproval
+(award POs remain bound to their award), cancel-remaining
+(received + cancelled <= ordered), close, and simplified receipt by
+PO number; seeded UoM catalog + conversions, ISO currency catalog +
+company default currency, description-based payment terms.
+Frontend: supplier classification/contact fields and PO computed
+status display. Not merged/deployed; production untouched.

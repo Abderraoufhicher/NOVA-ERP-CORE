@@ -894,6 +894,69 @@ def test_valuation_seed_replay_rejects_inconsistent_source_and_cost_records():
     assert exc.value.status_code == 409
 
 
+def test_tracking_history_never_joins_a_foreign_company_movement(costing_db, monkeypatch):
+    ctx = costing_db
+    db = ctx["db"]
+    foreign_company = Company(
+        name="Foreign Inventory Company",
+        country="AE",
+        currency="AED",
+    )
+    db.add(foreign_company)
+    db.flush()
+    foreign_warehouse = InventoryWarehouse(
+        company_id=foreign_company.id,
+        warehouse_code="FOREIGN-TRACK",
+        name="Foreign tracking warehouse",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    foreign_item = InventoryItem(
+        company_id=foreign_company.id,
+        sku="FOREIGN-TRACK-ITEM",
+        name="Foreign tracking item",
+        unit="EA",
+        minimum_stock=Decimal("0"),
+        tracking_mode="lot",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    db.add_all([foreign_warehouse, foreign_item])
+    db.flush()
+    foreign_movement = InventoryMovement(
+        company_id=foreign_company.id,
+        warehouse_id=foreign_warehouse.id,
+        item_id=foreign_item.id,
+        movement_type="receipt",
+        quantity=Decimal("1"),
+        created_by=ctx["user"].id,
+    )
+    db.add(foreign_movement)
+    db.flush()
+
+    # Simulate a corrupted/malicious cross-tenant tracking reference.
+    db.add(
+        InventoryMovementTracking(
+            company_id=ctx["company"].id,
+            movement_id=foreign_movement.id,
+            quantity=Decimal("1"),
+        )
+    )
+    db.commit()
+
+    monkeypatch.setattr(
+        inventory_tracking,
+        "check_membership",
+        lambda *args, **kwargs: None,
+    )
+    rows = inventory_tracking.list_inventory_tracking_history(
+        ctx["company"].id,
+        user=ctx["user"],
+        db=db,
+    )
+    assert rows == []
+
+
 def test_stock_adjustment_replay_requires_same_resolved_bin():
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:

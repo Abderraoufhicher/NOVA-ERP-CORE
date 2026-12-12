@@ -611,6 +611,13 @@ def test_missing_specialist_group_is_persisted_and_marks_overall_partial(audit_d
     ))
     assert missing is not None
     assert missing.status == "partial"
+    manager = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "accounting_audit_manager",
+    ))
+    assert manager is not None
+    assert manager.status == "partial"
     assert result["status"] == "partial"
 
 
@@ -723,6 +730,7 @@ def test_duplicate_specialist_group_marks_bridge_response_partial(audit_db, monk
     )).all()
     assert len(reports) == 2  # one specialist report and the manager report
     assert next(row for row in reports if row.agent_key == "ledger_auditor").status == "completed"
+    assert next(row for row in reports if row.agent_key == "accounting_audit_manager").status == "partial"
 
 def test_malformed_empty_specialist_payload_cannot_be_marked_completed(audit_db, monkeypatch):
     db, company, user, period = audit_db

@@ -1727,7 +1727,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
     assert Decimal(first["amount"]) == Decimal("30.0000")
     assert first["status"] == "recorded_external"
     assert installment.status == "planned"
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
     retry = accounts.record_installment_partial_payment(
         c["company"].id, invoice.id, installment.id,
@@ -1738,7 +1738,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
         db, c["maker"],
     )
     assert retry["id"] == first["id"]
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
     with pytest.raises(HTTPException) as overpayment:
         accounts.record_installment_partial_payment(
@@ -1750,7 +1750,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
             db, c["maker"],
         )
     assert overpayment.value.status_code == 422
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
 
 
@@ -1991,7 +1991,7 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
             db, c["maker"],
         )
     assert legacy.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("0")
 
 
 def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_context):
@@ -2075,7 +2075,7 @@ def test_partial_payment_rejects_legacy_reference_on_another_installment(ap_tax_
             db, c["maker"],
         )
     assert ambiguous.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, target.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, target.id) == Decimal("0")
 
 def test_partial_supplier_payment_posts_realized_fx_and_reversal_reopens_only_that_payment(ap_tax_context, monkeypatch):
     c = ap_tax_context

@@ -314,6 +314,33 @@ def create_statement(company_id: str, payload: BankStatementCreate, user: User =
             409,
             "This bank account already has a statement covering part or all of the selected period",
         )
+    external_references = [
+        item.external_reference.strip()
+        for item in payload.lines
+        if item.external_reference and item.external_reference.strip()
+    ]
+    if len(external_references) != len(set(external_references)):
+        raise HTTPException(409, "A bank statement cannot contain the same external transaction reference more than once")
+    if external_references:
+        previously_imported = db.scalar(
+            select(BankStatementLine.id)
+            .join(
+                BankStatement,
+                (BankStatement.company_id == BankStatementLine.company_id)
+                & (BankStatement.id == BankStatementLine.statement_id),
+            )
+            .where(
+                BankStatementLine.company_id == company_id,
+                BankStatement.bank_account_id == account.id,
+                BankStatementLine.external_reference.in_(external_references),
+            )
+            .limit(1)
+        )
+        if previously_imported:
+            raise HTTPException(
+                409,
+                "One or more external transaction references have already been imported for this bank account",
+            )
     for line in payload.lines:
         if line.direction not in ("inflow", "outflow"):
             raise HTTPException(422, "Each bank statement line direction must be inflow or outflow")

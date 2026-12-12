@@ -2247,6 +2247,9 @@ def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, us
         raise HTTPException(404, "Journal entry not found")
     if original.status != "posted":
         raise HTTPException(409, "Only posted entries can be reversed")
+    _assert_reversal_not_locked_by_reconciled_bank_statement(
+        db, company_id, original.id,
+    )
     if payload.entry_date < original.entry_date:
         raise HTTPException(422, "A journal reversal cannot be dated before its original posting")
     if original.reference_type in ("ar_invoice", "payroll_run", "expense_claim", "opening_balance", "opening_balance_batch"):

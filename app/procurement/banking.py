@@ -435,7 +435,11 @@ def auto_match_statement(company_id: str, statement_id: str,
     def journal_key(line, entry):
         debit = Decimal(str(line.debit or 0))
         credit = Decimal(str(line.credit or 0))
-        if (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+        # Auto-match must apply the same single-sided positive-amount rule as
+        # manual matching and statement-close validation. Otherwise malformed
+        # negative-sided ledger rows can be matched but never reconciled.
+        if (debit < 0 or credit < 0 or (debit > 0 and credit > 0)
+                or (debit == 0 and credit == 0)):
             return None
         return (
             entry.entry_date,

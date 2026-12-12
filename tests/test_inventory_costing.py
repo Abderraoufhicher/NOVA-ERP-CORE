@@ -75,7 +75,7 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
         InventoryMovement: {
             "fk_inventory_movement_company_warehouse": ("company_id", "warehouse_id"),
             "fk_inventory_movement_company_item": ("company_id", "item_id"),
-            "fk_inventory_movement_company_bin": ("company_id", "bin_id"),
+            "fk_inventory_movement_company_warehouse_bin": ("company_id", "warehouse_id", "bin_id"),
             "fk_inventory_movement_company_receipt_line": ("company_id", "receipt_line_id"),
             "fk_inventory_movement_company_manual_receipt_line": ("company_id", "source_receipt_line_id"),
         },

@@ -1019,6 +1019,34 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
     assert "capitalized nonrecoverable tax" in str(error.value.detail)
 
 
+def test_inventory_settlement_source_fields_use_the_matching_invoice_line():
+    invoice = SimpleNamespace(
+        id="invoice-1", purchase_order_id=None, manual_purchase_order_id="manual-po-1",
+    )
+    first_line = SimpleNamespace(
+        id="line-1", invoice_id="invoice-1", purchase_order_id=None,
+        purchase_order_item_id=None, manual_purchase_order_id="manual-po-1",
+        manual_purchase_order_item_id="manual-item-1",
+    )
+    second_line = SimpleNamespace(
+        id="line-2", invoice_id="invoice-1", purchase_order_id=None,
+        purchase_order_item_id=None, manual_purchase_order_id="manual-po-1",
+        manual_purchase_order_item_id="manual-item-2",
+    )
+    first_settlement = {"po_line_id": "manual-item-1", "item_id": "stock-1"}
+    second_settlement = {"po_line_id": "manual-item-2", "item_id": "stock-2"}
+
+    first = accounts._inventory_settlement_source_fields(invoice, first_line, first_settlement)
+    second = accounts._inventory_settlement_source_fields(invoice, second_line, second_settlement)
+
+    assert first["manual_purchase_order_item_id"] == "manual-item-1"
+    assert second["manual_purchase_order_item_id"] == "manual-item-2"
+    assert first["manual_purchase_order_item_id"] != second["manual_purchase_order_item_id"]
+    with pytest.raises(HTTPException) as error:
+        accounts._inventory_settlement_source_fields(invoice, first_line, second_settlement)
+    assert error.value.status_code == 409
+
+
 def test_ap_base_currency_balancing_preserves_existing_credit_components():
     lines = [
         {"base_debit": Decimal("0.7500"), "base_credit": Decimal("0")},

@@ -1467,3 +1467,40 @@ def test_bank_statement_cannot_match_journal_already_reversed(bank_context):
     assert persisted.status == "unmatched"
     assert persisted.matched_journal_line_id is None
 
+def test_posted_supplier_payment_idempotency_rejects_missing_or_foreign_source(bank_context):
+    c = bank_context
+    orphan = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-ORPHAN-AP-PAYMENT", entry_date=date.today(),
+        description="Orphan supplier payment", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="posted",
+        reference_type="supplier_payment", reference_id="not-a-company-installment",
+        request_hash="b" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(orphan)
+    c["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, orphan.id, c["user"], c["db"])
+    assert error.value.status_code == 409
+    assert "no source payment" in error.value.detail
+
+
+def test_posted_reversal_idempotency_requires_company_owned_posted_original(bank_context):
+    c = bank_context
+    orphan = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-ORPHAN-REVERSAL", entry_date=date.today(),
+        description="Orphan reversal", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="posted",
+        reference_type="reversal", reference_id="missing-original-entry",
+        request_hash="c" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(orphan)
+    c["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, orphan.id, c["user"], c["db"])
+    assert error.value.status_code == 409
+    assert "no posted original entry" in error.value.detail
+

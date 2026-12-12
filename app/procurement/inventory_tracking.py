@@ -224,8 +224,13 @@ def list_inventory_tracking_history(
 ):
     check_membership(db, company_id, user)
     stmt = select(InventoryMovementTracking, InventoryMovement).join(
-        InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
-    ).where(InventoryMovementTracking.company_id == company_id)
+        InventoryMovement,
+        (InventoryMovement.id == InventoryMovementTracking.movement_id)
+        & (InventoryMovement.company_id == InventoryMovementTracking.company_id),
+    ).where(
+        InventoryMovementTracking.company_id == company_id,
+        InventoryMovement.company_id == company_id,
+    )
     if lot_id:
         stmt = stmt.where(InventoryMovementTracking.lot_id == lot_id)
     if serial_id:
@@ -279,19 +284,28 @@ def _validated_lot_allocations(db, company_id, item, warehouse_id, bin_id, quant
             InventoryMovement.movement_type == "stock_reservation",
         )
         reserved = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).join(
-            InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
+            InventoryMovement,
+            (InventoryMovement.id == InventoryMovementTracking.movement_id)
+            & (InventoryMovement.company_id == InventoryMovementTracking.company_id),
         ).where(
             InventoryMovementTracking.company_id == company_id,
             InventoryMovementTracking.lot_id == lot.id,
+            InventoryMovement.company_id == company_id,
             InventoryMovement.warehouse_id == warehouse_id,
             InventoryMovement.bin_id == bin_id,
             InventoryMovement.movement_type == "stock_reservation",
         ))
         released = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).join(
-            InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
+            InventoryMovement,
+            (InventoryMovement.id == InventoryMovementTracking.movement_id)
+            & (InventoryMovement.company_id == InventoryMovementTracking.company_id),
         ).where(
             InventoryMovementTracking.company_id == company_id,
             InventoryMovementTracking.lot_id == lot.id,
+            InventoryMovement.company_id == company_id,
+            InventoryMovement.warehouse_id == warehouse_id,
+            InventoryMovement.bin_id == bin_id,
+            InventoryMovement.item_id == item.id,
             InventoryMovement.movement_type == "stock_reservation_release",
             InventoryMovement.reference_id.in_(reservation_ids),
         ))
@@ -390,15 +404,27 @@ def apply_return_tracking(*, db, company_id, item, issue_movement_id, warehouse_
         if len({x.lot_id for x in lots}) != len(lots):
             raise HTTPException(422, "A lot may appear only once in one return")
         for allocation in lots:
-            issued = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).where(
-                InventoryMovementTracking.company_id == company_id, InventoryMovementTracking.movement_id == issue_movement_id,
+            issued = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).join(
+                InventoryMovement,
+                (InventoryMovement.id == InventoryMovementTracking.movement_id)
+                & (InventoryMovement.company_id == InventoryMovementTracking.company_id),
+            ).where(
+                InventoryMovementTracking.company_id == company_id,
+                InventoryMovement.company_id == company_id,
+                InventoryMovement.id == issue_movement_id,
+                InventoryMovement.movement_type == "issue",
                 InventoryMovementTracking.lot_id == allocation.lot_id,
             ))
             returned = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).join(
-                InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
+                InventoryMovement,
+                (InventoryMovement.id == InventoryMovementTracking.movement_id)
+                & (InventoryMovement.company_id == InventoryMovementTracking.company_id),
             ).where(
-                InventoryMovement.company_id == company_id, InventoryMovement.movement_type == "stock_return",
-                InventoryMovement.reference_id == issue_movement_id, InventoryMovementTracking.lot_id == allocation.lot_id,
+                InventoryMovementTracking.company_id == company_id,
+                InventoryMovement.company_id == company_id,
+                InventoryMovement.movement_type == "stock_return",
+                InventoryMovement.reference_id == issue_movement_id,
+                InventoryMovementTracking.lot_id == allocation.lot_id,
             ))
             amount = Decimal(str(allocation.quantity))
             if amount <= 0:

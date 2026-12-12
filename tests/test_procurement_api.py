@@ -13,6 +13,7 @@ from app.models import User
 from app.procurement.models import (
     CompanyMembership,
     SupplierContact,
+    SupplierCategoryLink,
     ProcurementRFQItem,
     ProcurementRFQSupplier,
     PurchaseRequestItem,
@@ -1005,6 +1006,65 @@ def test_supplier_categories_are_unlimited_and_assignable(procurement_client):
     assert [item["id"] for item in listed.json()] == [supplier["id"]]
 
 
+
+
+def test_supplier_category_links_are_tenant_bound(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+
+    supplier_a = create_supplier(client, company_a_id, "TENANT-CATEGORY-A").json()
+    category_a = client.post(
+        f"/procurement/companies/{company_a_id}/supplier-categories",
+        json={"name": "Company A category"},
+    )
+    category_b = client.post(
+        f"/procurement/companies/{company_b_id}/supplier-categories",
+        json={"name": "Company B category"},
+    )
+    assert category_a.status_code == 201
+    assert category_b.status_code == 201
+
+    accepted = client.put(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories",
+        json={"category_ids": [category_a.json()["id"]]},
+    )
+    assert accepted.status_code == 200
+
+    cross_company = client.put(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories",
+        json={"category_ids": [category_b.json()["id"]]},
+    )
+    assert cross_company.status_code == 422
+
+    listed = client.get(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories"
+    )
+    assert listed.status_code == 200
+    assert listed.json() == [category_a.json()["id"]]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        links = db.scalars(
+            select(SupplierCategoryLink).where(
+                SupplierCategoryLink.supplier_id == supplier_a["id"]
+            )
+        ).all()
+        assert len(links) == 1
+        assert links[0].company_id == company_a_id
+        assert links[0].category_id == category_a.json()["id"]
+
+    constraints = {
+        fk.name: tuple(fk.column_keys)
+        for fk in SupplierCategoryLink.__table__.foreign_key_constraints
+    }
+    assert constraints["fk_supplier_category_link_company_supplier"] == (
+        "company_id", "supplier_id"
+    )
+    assert constraints["fk_supplier_category_link_company_category"] == (
+        "company_id", "category_id"
+    )
 
 
 def test_rfq_expands_all_active_suppliers_from_category_without_supplier_id_list(procurement_client):

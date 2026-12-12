@@ -294,6 +294,7 @@ class InventoryMovement(Base):
 
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_inventory_movement_company_id"),
+        UniqueConstraint("company_id", "id", "item_id", name="uq_inventory_movement_company_item_id"),
         CheckConstraint(
             "quantity > 0",
             name="ck_inventory_movement_quantity_positive",
@@ -597,6 +598,7 @@ class InventorySerial(Base):
         UniqueConstraint("company_id", "item_id", "serial_number", name="uq_inventory_serial_company_item_number"),
         Index("uq_inventory_serial_company_item_number_ci", "company_id", "item_id", text("lower(serial_number)"), unique=True),
         UniqueConstraint("company_id", "id", name="uq_inventory_serial_company_id"),
+        UniqueConstraint("company_id", "item_id", "id", name="uq_inventory_serial_company_item_id"),
         CheckConstraint("status IN ('in_stock', 'reserved', 'issued', 'returned', 'missing')", name="ck_inventory_serial_status"),
         ForeignKeyConstraint(["company_id", "item_id"], ["inventory_items.company_id", "inventory_items.id"],
                              name="fk_inventory_serial_company_item", ondelete="RESTRICT"),
@@ -641,14 +643,33 @@ class InventoryMovementTracking(Base):
             name="fk_inventory_movement_tracking_company_movement",
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "movement_id", "item_id"],
+            ["inventory_movements.company_id", "inventory_movements.id", "inventory_movements.item_id"],
+            name="fk_inventory_movement_tracking_company_movement_item",
+            ondelete="CASCADE",
+        ),
         ForeignKeyConstraint(["company_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.id"],
                              name="fk_inventory_movement_tracking_company_lot", ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "item_id", "lot_id"],
+            ["inventory_lots.company_id", "inventory_lots.item_id", "inventory_lots.id"],
+            name="fk_inventory_movement_tracking_company_item_lot",
+            ondelete="RESTRICT",
+        ),
         ForeignKeyConstraint(["company_id", "serial_id"], ["inventory_serials.company_id", "inventory_serials.id"],
                              name="fk_inventory_movement_tracking_company_serial", ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "item_id", "serial_id"],
+            ["inventory_serials.company_id", "inventory_serials.item_id", "inventory_serials.id"],
+            name="fk_inventory_movement_tracking_company_item_serial",
+            ondelete="RESTRICT",
+        ),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     movement_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     lot_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     serial_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)

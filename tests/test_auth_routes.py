@@ -11,6 +11,7 @@ from app import auth_router
 from app.auth_2fa import router as auth_2fa_router
 from app.auth_router import router
 from app.db import Base, get_db
+from app.security import create_access_token
 
 
 TEST_PASSWORD = "StrongPass123"
@@ -117,6 +118,29 @@ def test_logout_revokes_the_current_access_token(client, monkeypatch):
 
     protected = client.get("/auth/me", headers=headers)
     assert protected.status_code == 401
+
+
+def test_mfa_challenge_token_cannot_authenticate_regular_api_routes(client, monkeypatch):
+    monkeypatch.setattr(
+        auth_router,
+        "send_verification_email",
+        lambda user, token: None,
+    )
+    registration = register_user(client)
+    assert registration.status_code == 201
+    verify_registered_user(client, monkeypatch)
+
+    challenge_token = create_access_token(
+        str(registration.json()["id"]),
+        expires_minutes=5,
+        token_type="mfa_challenge",
+    )
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {challenge_token}"},
+    )
+
+    assert response.status_code == 401
 
 
 def test_registration_creates_unverified_account(client, monkeypatch):

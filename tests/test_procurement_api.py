@@ -20,6 +20,7 @@ from app.procurement.models import (
     EmailSenderAudit,
     ProcurementQuotation,
 )
+from app.procurement.hr_workflow import EmployeeProfile, LeaveWorkflowRequest
 from app.security import get_current_user
 
 
@@ -1454,4 +1455,59 @@ def test_quotation_reads_exclude_foreign_supplier_links(procurement_client):
         json={},
     )
     assert comparison.status_code == 409
+
+def test_hr_directory_and_leave_responses_hide_foreign_company_memberships(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        hr_membership = CompanyMembership(
+            company_id=company_a_id, user_id=user_one.id,
+            role="hr_manager", is_active=True,
+        )
+        employee_membership = CompanyMembership(
+            company_id=company_a_id, user_id=user_two.id,
+            role="procurement_user", is_active=True,
+        )
+        foreign_membership = CompanyMembership(
+            company_id=company_b_id, user_id=user_two.id,
+            role="company_admin", is_active=True,
+        )
+        db.add_all([hr_membership, employee_membership, foreign_membership])
+        db.flush()
+        db.add(EmployeeProfile(
+            company_id=company_a_id,
+            membership_id=employee_membership.id,
+            direct_manager_membership_id=foreign_membership.id,
+            department="Operations",
+        ))
+        db.add(LeaveWorkflowRequest(
+            company_id=company_a_id,
+            requester_membership_id=foreign_membership.id,
+            manager_membership_id=foreign_membership.id,
+            leave_type="Annual",
+            start_date=__import__("datetime").date(2026, 12, 20),
+            end_date=__import__("datetime").date(2026, 12, 21),
+            days=2,
+            status="pending_manager",
+        ))
+        db.commit()
+
+    directory = client.get(
+        f"/procurement/companies/{company_a_id}/hr/employees"
+    )
+    assert directory.status_code == 200, directory.text
+    employee = next(row for row in directory.json() if row["user_id"] == user_two.id)
+    assert employee["direct_manager_name"] is None
+
+    leave = client.get(
+        f"/procurement/companies/{company_a_id}/hr/leave-requests"
+    )
+    assert leave.status_code == 200, leave.text
+    assert len(leave.json()) == 1
+    assert leave.json()[0]["requester_name"] is None
+    assert leave.json()[0]["manager_name"] is None
 

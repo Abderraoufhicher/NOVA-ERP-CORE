@@ -32,7 +32,8 @@ from app.procurement.award_models import (
     ProcurementAwardAudit,
     ProcurementAwardDecision,
 )
-from app.procurement.models import CompanyMembership
+from app.procurement.models import Company, CompanyMembership
+from app.procurement.awards import latest_resubmission_actor
 from app.security import get_current_user
 
 
@@ -728,3 +729,28 @@ def test_approved_award_cannot_be_resubmitted(award_client):
     assert "rejected" in (
         resubmission_attempt.json()["detail"].lower()
     )
+
+def test_latest_award_resubmission_actor_is_company_scoped(award_client):
+    client, active_user, user_one, *_ = award_client
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        company_a = Company(name="Award Tenant A", country="AE", currency="AED")
+        company_b = Company(name="Award Tenant B", country="AE", currency="AED")
+        db.add_all([company_a, company_b])
+        db.flush()
+        db.add(ProcurementAwardAudit(
+            decision_id="shared-decision-reference",
+            company_id=company_b.id,
+            actor_id=user_one.id,
+            action="decision_resubmitted",
+            reason="Foreign tenant audit row",
+            after_state={"status": "pending_approval"},
+        ))
+        db.commit()
+        assert latest_resubmission_actor(
+            db, company_a.id, "shared-decision-reference"
+        ) is None
+        assert latest_resubmission_actor(
+            db, company_b.id, "shared-decision-reference"
+        ) == user_one.id
+

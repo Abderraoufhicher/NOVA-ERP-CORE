@@ -590,7 +590,7 @@ def issue_purchase_order(
     if order.status != "draft":
         raise HTTPException(409, "Only draft purchase orders can be issued")
 
-    if not _items(db, order.id):
+    if not _items(db, company_id, order.id):
         raise HTTPException(409, "A purchase order without line items cannot be issued")
 
     before = _state(order)

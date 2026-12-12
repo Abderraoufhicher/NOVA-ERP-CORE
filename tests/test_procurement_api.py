@@ -18,6 +18,7 @@ from app.procurement.models import (
     PurchaseRequestItem,
     EmailSenderProfile,
     EmailSenderAudit,
+    ProcurementQuotation,
 )
 from app.security import get_current_user
 
@@ -1385,4 +1386,66 @@ def test_email_sender_audit_never_exposes_cross_company_rfq_or_profile(procureme
     )
     assert response.status_code == 200, response.text
     assert response.json() == []
+
+def test_quotation_reads_exclude_foreign_supplier_links(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+    supplier_a = create_supplier(client, company_a_id, "QUOTE-A").json()
+    supplier_b = create_supplier(client, company_b_id, "QUOTE-B").json()
+
+    request = client.post(
+        f"/procurement/companies/{company_a_id}/purchase-requests",
+        json=purchase_request_payload("Quotation isolation request"),
+    )
+    assert request.status_code == 201, request.text
+    approved = client.post(
+        f"/procurement/companies/{company_a_id}/purchase-requests/{request.json()['id']}/approve",
+        json={},
+    )
+    assert approved.status_code == 200, approved.text
+    rfq = client.post(
+        f"/procurement/companies/{company_a_id}/rfqs",
+        json={
+            "purchase_request_id": request.json()["id"],
+            "title": "Quotation isolation RFQ",
+            "supplier_ids": [supplier_a["id"]],
+            "currency": "AED",
+        },
+    )
+    assert rfq.status_code == 201, rfq.text
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        invitation = db.scalar(
+            select(ProcurementRFQSupplier).where(
+                ProcurementRFQSupplier.rfq_id == rfq.json()["id"]
+            )
+        )
+        assert invitation is not None
+        invitation.supplier_id = supplier_b["id"]
+        quotation = ProcurementQuotation(
+            rfq_supplier_id=invitation.id,
+            quotation_number="FOREIGN-SUPPLIER-QUOTE",
+            status="submitted",
+            currency="AED",
+            subtotal=100,
+            tax_amount=0,
+            discount_amount=0,
+            total_amount=100,
+        )
+        db.add(quotation)
+        db.commit()
+        quotation_id = quotation.id
+
+    listing = client.get(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq.json()['id']}/quotations"
+    )
+    detail = client.get(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq.json()['id']}/quotations/{quotation_id}"
+    )
+    assert listing.status_code == 200, listing.text
+    assert listing.json() == []
+    assert detail.status_code == 404
 

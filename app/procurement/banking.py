@@ -944,7 +944,7 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
                    "CASH", "DIRECTDEBIT", "REPEATPMT"}
     supported_types = credit_types | debit_types | {"XFER", "OTHER"}
     def value(block, tag):
-        match = re.search(r"<" + tag + r">\\s*([^<\\r\\n]+)", block, flags=re.IGNORECASE)
+        match = re.search(r"<" + tag + r">\s*([^<\r\n]+)", block, flags=re.IGNORECASE)
         return match.group(1).strip() if match else ""
     for index, block in enumerate(blocks, start=1):
         posted = value(block, "DTPOSTED")

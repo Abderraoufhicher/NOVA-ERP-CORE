@@ -157,6 +157,7 @@ def get_company_historical_prices(
         )
         .where(
             ProcurementRFQ.company_id == company_id,
+            ProcurementRFQSupplier.company_id == company_id,
             ProcurementRFQSupplier.rfq_id == ProcurementRFQ.id,
         )
     )

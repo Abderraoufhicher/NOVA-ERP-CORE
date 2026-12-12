@@ -1760,3 +1760,30 @@ def test_purchase_order_model_binds_every_source_field_to_award_decision():
         "company_id", "id", "rfq_id", "quotation_id", "supplier_id",
     )
 
+def test_read_only_member_cannot_submit_external_agent_task(
+    procurement_client, monkeypatch,
+):
+    from fastapi import HTTPException
+    from app.procurement import agent_control
+
+    client, active_user, user_one, _ = procurement_client
+    company = create_company(client)
+    set_membership_role(
+        active_user, company["id"], user_one.id, "viewer",
+    )
+    monkeypatch.setenv("NOVA_AGENT_BRIDGE_URL", "https://bridge.invalid")
+    monkeypatch.setenv("NOVA_AGENT_BRIDGE_TOKEN", "x" * 48)
+
+    with active_user["session_factory"]() as db:
+        with pytest.raises(HTTPException) as denied:
+            agent_control.submit_agent_task(
+                company["id"],
+                "rfq_team_start",
+                agent_control.AgentTaskRequest(
+                    payload={"request_id": "READ-ONLY-AGENT-TASK"},
+                ),
+                db,
+                user_one,
+            )
+    assert denied.value.status_code == 403
+

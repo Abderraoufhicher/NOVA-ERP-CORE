@@ -343,7 +343,7 @@ def create_rfq(
         ]
 
         invitations = [
-            ProcurementRFQSupplier(rfq_id=rfq.id, supplier_id=supplier.id, invitation_status="pending", communication_channel=channel)
+            ProcurementRFQSupplier(company_id=company_id, rfq_id=rfq.id, supplier_id=supplier.id, invitation_status="pending", communication_channel=channel)
             for supplier in suppliers for channel in payload.channels
         ]
         db.add_all(rfq_items)

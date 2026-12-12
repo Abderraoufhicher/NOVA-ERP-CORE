@@ -436,6 +436,7 @@ def list_quotations(
         )
         .where(
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
             ProcurementSupplier.company_id == company_id,
         )
         .order_by(ProcurementQuotation.received_at.asc())
@@ -476,6 +477,7 @@ def get_quotation(
         .where(
             ProcurementQuotation.id == quotation_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
             ProcurementSupplier.company_id == company_id,
         )
     )
@@ -536,6 +538,7 @@ def compare_quotations(
         )
         .where(
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
             ProcurementSupplier.company_id == company_id,
             ProcurementQuotation.status == "submitted",
         )

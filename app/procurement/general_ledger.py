@@ -387,7 +387,7 @@ def _count_supplier_installments_awaiting_ledger(db: Session, company_id: str, s
                     or reversal_posted_by_cutoff or reversal_draft_by_cutoff):
                 partial_pending += 1
         elif payment.status == "reversed":
-            reversal = db.get(JournalEntry, payment.reversal_entry_id) if payment.reversal_entry_id else None
+            reversal = db.scalar(select(JournalEntry).where(JournalEntry.id == payment.reversal_entry_id, JournalEntry.company_id == company_id)) if payment.reversal_entry_id else None
             valid_reversal = (
                 valid_source_journal
                 and reversal is not None
@@ -983,7 +983,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
             ))
             ap_account_model = payment_account_map.get(ap_lines[0].account_id) if len(ap_lines) == 1 else None
             cash_account_model = payment_account_map.get(source_payment.cash_account_id)
-            bank_account_model = db.get(BankAccount, source_payment.bank_account_id) if source_payment.bank_account_id else None
+            bank_account_model = db.scalar(select(BankAccount).where(BankAccount.id == source_payment.bank_account_id, BankAccount.company_id == company_id)) if source_payment.bank_account_id else None
             bank_link_invalid = (
                 ap_account_model is None
                 or ap_account_model.account_type != "liability"
@@ -1433,6 +1433,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                 else:
                     installment = db.scalar(select(AccountsInstallment).where(
                         AccountsInstallment.id == row.reference_id,
+                        AccountsInstallment.company_id == company_id,
                     ).with_for_update())
                     invoice = db.scalar(select(AccountsInvoice).where(
                         AccountsInvoice.company_id == company_id,
@@ -1450,11 +1451,11 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                     expected_cash_account_id = None
                 payable_line = next((x for x in normal_lines if Decimal(str(x.debit)) == amount and Decimal(str(x.credit)) == 0), None)
                 cash_line = next((x for x in normal_lines if Decimal(str(x.credit)) == amount and Decimal(str(x.debit)) == 0), None)
-                payable_account = db.get(LedgerAccount, payable_line.account_id) if payable_line else None
-                cash_account = db.get(LedgerAccount, cash_line.account_id) if cash_line else None
+                payable_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == payable_line.account_id, LedgerAccount.company_id == company_id)) if payable_line else None
+                cash_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == cash_line.account_id, LedgerAccount.company_id == company_id)) if cash_line else None
                 delta = cash_value - invoice_value
                 expected_key = "fx_loss" if delta > 0 else "fx_gain"
-                fx_account = db.get(LedgerAccount, fx_line.account_id)
+                fx_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == fx_line.account_id, LedgerAccount.company_id == company_id))
                 if (payable_account is None or payable_account.system_key != "accounts_payable"
                         or payable_account.account_type != "liability" or payable_account.normal_balance != "credit"
                         or cash_account is None or cash_account.system_key not in ("cash", "bank")
@@ -1496,8 +1497,8 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                 cash_value = (Decimal(str(payment.amount)) * Decimal(str(payment.exchange_rate))).quantize(Q4, rounding=ROUND_HALF_UP) if payment else Decimal("0")
                 bank_line = next((x for x in normal_lines if Decimal(str(x.debit)) == Decimal(str(payment.amount)) and Decimal(str(x.credit)) == 0), None) if payment else None
                 ar_line = next((x for x in normal_lines if Decimal(str(x.credit)) == Decimal(str(payment.amount)) and Decimal(str(x.debit)) == 0), None) if payment else None
-                bank_account = db.get(LedgerAccount, bank_line.account_id) if bank_line else None
-                ar_account = db.get(LedgerAccount, ar_line.account_id) if ar_line else None
+                bank_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == bank_line.account_id, LedgerAccount.company_id == company_id)) if bank_line else None
+                ar_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == ar_line.account_id, LedgerAccount.company_id == company_id)) if ar_line else None
                 delta = cash_value - carrying
                 expected_key = "fx_gain" if delta > 0 else "fx_loss"
                 fx_account = db.get(LedgerAccount, fx_line.account_id)

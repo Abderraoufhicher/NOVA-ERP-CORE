@@ -1449,3 +1449,9 @@ def test_quotation_reads_exclude_foreign_supplier_links(procurement_client):
     assert listing.json() == []
     assert detail.status_code == 404
 
+    comparison = client.post(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq.json()['id']}/quotations/compare",
+        json={},
+    )
+    assert comparison.status_code == 409
+

@@ -50,7 +50,7 @@ def ap_tax_context(monkeypatch):
     db.add_all([input_account,payable,cost]);db.flush()
     today=date.today()
     profile=CompanyTaxProfile(company_id=company.id,country_code="AE",filing_currency="AED",
-        status="active",effective_from=today,created_by=maker.id,updated_by=maker.id)
+        status="active",effective_from=today-timedelta(days=30),created_by=maker.id,updated_by=maker.id)
     db.add(profile);db.flush()
     code=CompanyTaxCode(company_id=company.id,code="VAT-PUR-5",name="Purchase VAT test",
         regime_type="vat_gst",treatment="standard",supply_direction="purchase",
@@ -58,7 +58,7 @@ def ap_tax_context(monkeypatch):
         tax_point_basis="invoice_date",input_tax_account_id=input_account.id,created_by=maker.id)
     db.add(code);db.flush()
     rule=CompanyTaxRuleVersion(company_id=company.id,tax_code_id=code.id,version_number=1,
-        effective_from=today,rate=Decimal("5"),calculation_method="percentage",
+        effective_from=today-timedelta(days=30),rate=Decimal("5"),calculation_method="percentage",
         rounding_mode="half_up",rounding_precision=2,price_inclusive=False,compound=False,
         status="active",created_by=maker.id,approved_by=approver.id,approved_at=datetime.now(timezone.utc))
     db.add(rule)

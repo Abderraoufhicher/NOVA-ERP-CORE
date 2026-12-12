@@ -23,7 +23,7 @@ from app.procurement.accounting_ai_audit import (
 
 
 @pytest.fixture
-def audit_db():
+def audit_db(monkeypatch):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -38,6 +38,8 @@ def audit_db():
     company = Company(name="Accounting Audit Test", country="AE", currency="AED")
     db.add_all([user, company])
     db.flush()
+    # Batch-6: external accounting AI requires per-company opt-in.
+    monkeypatch.setenv("ACCOUNTING_AI_COMPANY_IDS", company.id)
     period = FiscalPeriod(
         company_id=company.id, name="FY Audit",
         start_date=date.today() - timedelta(days=60),

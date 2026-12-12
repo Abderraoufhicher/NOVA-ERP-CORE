@@ -61,6 +61,17 @@ class CompanyMembership(Base):
             name="uq_company_membership_user",
         ),
         UniqueConstraint("company_id", "id", name="uq_company_membership_company_id"),
+        CheckConstraint(
+            "invite_status IN ('pending', 'accepted', 'declined', 'revoked')",
+            name="ck_company_membership_invite_status",
+        ),
+        # Batch-6: role allowlist at DB level. First nine = KNOWN_ROLES
+        # (member_schemas, assignable via API); last four are legacy /
+        # Copilot-recognized roles present in existing data/fixtures.
+        CheckConstraint(
+            "role IN ('company_admin', 'company_admin_limited', 'procurement_manager', 'procurement_user', 'requester', 'viewer', 'accounts_manager', 'accounts_clerk', 'hr_manager', 'employee', 'warehouse_manager', 'warehouse_user', 'operations_manager')",
+            name="ck_company_membership_role",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -73,13 +84,26 @@ class CompanyMembership(Base):
         ForeignKey("users.id"), nullable=False
     )
     role: Mapped[str] = mapped_column(
-        String(40), default="procurement_user", nullable=False
+        String(40), default="viewer", server_default="viewer", nullable=False
     )
     can_approve_awards: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
     is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    # Invite consent state. Existing/founder/directly-created rows are
+    # 'accepted'; invited members start 'pending' with is_active=False
+    # (no company access) until they accept with the emailed token.
+    # Declined/revoked rows are kept (audit FK references them) and can
+    # be re-invited. Only the SHA-256 hash of the token is stored.
+    invite_status: Mapped[str] = mapped_column(
+        String(20), default="accepted", server_default="accepted",
+        nullable=False,
+    )
+    invite_token_hash: Mapped[str | None] = mapped_column(String(64))
+    invite_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
@@ -175,8 +199,14 @@ class ProcurementSupplier(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
     )
+    # Attribution: which staff member entered/last changed this record.
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
 
 
@@ -204,8 +234,13 @@ class SupplierContact(Base):
     is_primary: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
 
 
@@ -331,6 +366,8 @@ class ProcurementRFQ(Base):
     created_by: Mapped[int] = mapped_column(
         ForeignKey("users.id"), nullable=False
     )
+    # Last staff member to issue/close/modify the RFQ.
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
@@ -510,6 +547,8 @@ class ProcurementQuotation(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+    # Staff member who entered this supplier quotation into the system.
+    entered_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
@@ -582,6 +621,7 @@ class SupplierCategory(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
@@ -606,6 +646,7 @@ class SupplierCategoryLink(Base):
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     category_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
 
 
 class RFQAgentRun(Base):

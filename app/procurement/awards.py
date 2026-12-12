@@ -20,6 +20,8 @@ from app.procurement.award_models import (
 from app.procurement.models import (
     CompanyMembership,
     ProcurementQuotation,
+    ProcurementQuotationItem,
+    ProcurementRFQItem,
     ProcurementRFQSupplier,
     ProcurementSupplier,
 )
@@ -328,6 +330,27 @@ def validate_award_quotation(
         raise HTTPException(
             status_code=409,
             detail="The selected quotation currency does not match the RFQ",
+        )
+
+    # Legacy quotations entered before quantity enforcement must not be
+    # awarded at a misleading quantity/total (batch-6).
+    mismatched = db.scalar(
+        select(ProcurementQuotationItem.id)
+        .join(
+            ProcurementRFQItem,
+            ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+        )
+        .where(
+            ProcurementQuotationItem.quotation_id == quotation.id,
+            ProcurementRFQItem.rfq_id == rfq_id,
+            (ProcurementQuotationItem.quantity != ProcurementRFQItem.quantity)
+            | (ProcurementQuotationItem.unit != ProcurementRFQItem.unit),
+        )
+    )
+    if mismatched is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="The selected quotation quantity/unit does not match the RFQ; request a revised quotation",
         )
 
     validity_until = normalize_datetime(quotation.validity_until)

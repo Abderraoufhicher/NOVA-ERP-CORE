@@ -37,7 +37,9 @@ ROLES = {
     "hr": "hr_manager",
     "viewer": "viewer",
     "requester": "requester",
-    "unknown": "some_future_role",
+    # DB role CHECK now rejects unknown roles; employee is a known role
+    # outside READ_ROLES and must still be denied commercial reads.
+    "unknown": "employee",
 }
 DENIED = ["hr", "viewer", "requester", "unknown"]
 ALLOWED = ["admin", "limited", "procurement_user", "accounts_clerk"]

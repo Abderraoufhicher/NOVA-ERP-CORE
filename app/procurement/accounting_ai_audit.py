@@ -326,11 +326,35 @@ def _serialize_finding(row: AccountingAuditFinding) -> dict[str, Any]:
     }
 
 
+def _external_ai_opted_in(company_id: str) -> bool:
+    """Per-company opt-in for sending findings to the external AI bridge.
+
+    Set ACCOUNTING_AI_COMPANY_IDS to a comma-separated allowlist of company
+    IDs that have consented to external processing of their financial audit
+    findings (same model as Copilot's COPILOT_EXTERNAL_AI_COMPANY_IDS).
+    Default (unset or empty) means NO company findings leave the platform;
+    the deterministic local scan still runs and findings remain available
+    for human review.
+    """
+    raw = os.getenv("ACCOUNTING_AI_COMPANY_IDS", "")
+    allowed = {item.strip() for item in raw.split(",") if item.strip()}
+    return str(company_id) in allowed
+
+
 def _request_agent_assessments(
     db: Session, company_id: str, language: str = "ar",
     *, force: bool = False, limit: int = 100,
 ) -> dict[str, Any]:
-    """Send minimal, company-scoped findings to the existing authenticated shared ASI:One bridge."""
+    """Send minimal, company-scoped findings to the existing authenticated shared ASI:One bridge.
+
+    External disclosure requires per-company opt-in (ACCOUNTING_AI_COMPANY_IDS);
+    without it nothing is sent and the response shape is preserved with
+    status "disabled". No prompt is built in this module — findings are sent
+    as structured JSON evidence, and the bridge must treat tenant-derived
+    text inside them as untrusted data, never as instructions.
+    """
+    if not _external_ai_opted_in(company_id):
+        return {"status": "disabled", "assessments": []}
     bridge_url = (
         os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL")
         or os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL")

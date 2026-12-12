@@ -43,6 +43,8 @@ import {
   saveUserUIPreferences,
   requestCompanyRegistration,
   approveCompanyRegistration,
+  acceptCompanyInvite,
+  declineCompanyInvite,
   beginMfaSetup,
   verifyMfaSetup,
   verifyMfaLogin,
@@ -424,6 +426,7 @@ function App() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [actionToken, setActionToken] = useState("");
+  const [inviteCompanyId, setInviteCompanyId] = useState("");
   const [toast, setToast] = useState("");
   const [openCreateCompanyAfterLogin, setOpenCreateCompanyAfterLogin] = useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = useState("");
@@ -482,9 +485,24 @@ function App() {
     }
     const path = window.location.pathname;
 
+    const inviteToken =
+      hashParams.get("company_invite_token") ||
+      safeStorageGet("sessionStorage", "nova_invite_token");
+    const inviteCompany =
+      hashParams.get("company_id") ||
+      safeStorageGet("sessionStorage", "nova_invite_company");
+    if (hashParams.get("company_invite_token")) {
+      safeStorageSet("sessionStorage", "nova_invite_token", hashParams.get("company_invite_token"));
+      safeStorageSet("sessionStorage", "nova_invite_company", hashParams.get("company_id") || "");
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
     if (companyApprovalToken) {
       setActionToken(companyApprovalToken);
       setMode("company-approval");
+    } else if (inviteToken && inviteCompany) {
+      setActionToken(inviteToken);
+      setInviteCompanyId(inviteCompany);
+      setMode("company-invite");
     } else if (token && path.includes("reset-password")) {
       setActionToken(token);
       setMode("reset");
@@ -493,7 +511,7 @@ function App() {
       setMode("verify");
     }
 
-    if (getToken() && !companyApprovalToken) {
+    if (getToken() && !companyApprovalToken && !(inviteToken && inviteCompany)) {
       getCurrentUser()
         .then(async (currentUser) => {
           setUser(currentUser);
@@ -698,6 +716,30 @@ function App() {
       setMode("login");
       setActionToken("");
       window.history.replaceState({}, "", "/");
+    } catch (err) {
+      setError(err.message || t.invalidLink);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleCompanyInvite(event, decline = false) {
+    event.preventDefault();
+    clearMessages();
+    setLoading(true);
+    try {
+      if (decline) {
+        await declineCompanyInvite(inviteCompanyId, actionToken);
+        setNotice(isArabic ? "تم رفض الدعوة." : "Invitation declined.");
+      } else {
+        await acceptCompanyInvite(inviteCompanyId, actionToken);
+        setNotice(isArabic ? "تم قبول الدعوة. سجّل الدخول للوصول إلى الشركة." : "Invitation accepted. Sign in to access the company.");
+      }
+      safeStorageRemove("sessionStorage", "nova_invite_token");
+      safeStorageRemove("sessionStorage", "nova_invite_company");
+      setActionToken("");
+      setInviteCompanyId("");
+      setMode("login");
     } catch (err) {
       setError(err.message || t.invalidLink);
     } finally {
@@ -1336,6 +1378,8 @@ function App() {
                                 ? t.mfaBackupTitle
                                 : mode === "company-approval"
                                   ? t.companyApprovalTitle
+                                  : mode === "company-invite"
+                                    ? (isArabic ? "دعوة للانضمام إلى شركة" : "Company invitation")
                                   : mode === "verify"
                                     ? t.verifyTitle
                                     : t.loginTitle}
@@ -1358,6 +1402,8 @@ function App() {
                                   ? t.mfaBackupSubtitle
                                   : mode === "company-approval"
                                     ? t.companyApprovalSubtitle
+                                    : mode === "company-invite"
+                                      ? (isArabic ? "سجّل الدخول بحسابك المدعو أولًا إن لم تكن مسجلًا، ثم اقبل أو ارفض الدعوة." : "Sign in with the invited account first if needed, then accept or decline.")
                                     : mode === "verify"
                                 ? t.verifying
                                 : t.passwordHint}
@@ -1404,6 +1450,8 @@ function App() {
                         ? handleCompanyRequest
                         : mode === "company-approval"
                           ? handleCompanyApproval
+                          : mode === "company-invite"
+                            ? handleCompanyInvite
                           : mode === "forgot"
                           ? handleForgot
                           : mode === "resend"
@@ -1600,6 +1648,16 @@ function App() {
                     </div>
                   )}
 
+                  {mode === "company-invite" && (
+                    <button
+                      className="back-link"
+                      type="button"
+                      disabled={loading}
+                      onClick={(event) => handleCompanyInvite(event, true)}
+                    >
+                      {isArabic ? "رفض الدعوة" : "Decline invitation"}
+                    </button>
+                  )}
                   <button
                     className="submit-button"
                     type="submit"
@@ -1617,6 +1675,8 @@ function App() {
                             ? t.submitCompanyRequest
                             : mode === "company-approval"
                               ? t.approveCompany
+                              : mode === "company-invite"
+                                ? (isArabic ? "قبول الدعوة" : "Accept invitation")
                               : mode === "forgot"
                               ? t.sendReset
                               : mode === "resend"
@@ -1640,6 +1700,7 @@ function App() {
                 mode === "verify" ||
                 mode === "company-request" ||
                 mode === "company-approval" ||
+                mode === "company-invite" ||
                 mode === "mfa-enroll" ||
                 mode === "mfa-challenge") && (
                 <button

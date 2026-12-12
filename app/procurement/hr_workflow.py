@@ -132,8 +132,16 @@ class LeaveCreate(BaseModel):
     leave_type: str = Field(min_length=2, max_length=30, pattern=r"^(Annual|Sick|Unpaid|Emergency)$")
     start_date: date
     end_date: date
-    days: float = Field(gt=0, le=365)
+    # Accepted for backward compatibility but ignored: the server always
+    # computes days from start/end (inclusive) so a client cannot claim
+    # e.g. 30 calendar days while deducting 1 from the balance.
+    days: float | None = Field(default=None, gt=0, le=365)
     reason: str | None = Field(default=None, max_length=2000)
+
+
+def computed_leave_days(start_date: date, end_date: date) -> float:
+    """Inclusive calendar days: same-day leave = 1, Dec 10-12 = 3."""
+    return float((end_date - start_date).days + 1)
 
 
 class Decision(BaseModel):
@@ -185,7 +193,10 @@ def out(row: LeaveWorkflowRequest, db: Session):
         "manager_name": manager_user.full_name if manager_user else None,
         "hr_manager_name": hr_user.full_name if hr_user else None,
         "leave_type": row.leave_type, "start_date": row.start_date,
-        "end_date": row.end_date, "days": row.days, "reason": row.reason,
+        "end_date": row.end_date,
+        "days": computed_leave_days(row.start_date, row.end_date)
+        if row.end_date >= row.start_date else row.days,
+        "reason": row.reason,
         "status": row.status, "manager_decision": row.manager_decision,
         "manager_note": row.manager_note, "manager_decided_at": row.manager_decided_at,
         "hr_decision": row.hr_decision, "hr_note": row.hr_note,
@@ -306,6 +317,9 @@ def create_leave_request(company_id: str, payload: LeaveCreate,
     member = active_member(db, company_id, user)
     if payload.end_date < payload.start_date:
         raise HTTPException(422, "End date cannot be earlier than start date")
+    days = computed_leave_days(payload.start_date, payload.end_date)
+    if days > 365:
+        raise HTTPException(422, "Leave request cannot exceed 365 days")
     profile = db.scalar(select(EmployeeProfile).where(
         EmployeeProfile.company_id == company_id, EmployeeProfile.membership_id == member.id))
     if profile is None or not profile.direct_manager_membership_id:
@@ -322,7 +336,7 @@ def create_leave_request(company_id: str, payload: LeaveCreate,
         raise HTTPException(409, "The company has not assigned an active HR manager yet.")
     row = LeaveWorkflowRequest(company_id=company_id, requester_membership_id=member.id,
         manager_membership_id=manager.id, leave_type=payload.leave_type.strip(),
-        start_date=payload.start_date, end_date=payload.end_date, days=payload.days,
+        start_date=payload.start_date, end_date=payload.end_date, days=days,
         reason=payload.reason, status="pending_manager")
     db.add(row)
     db.flush()
@@ -382,9 +396,11 @@ def hr_decision(company_id: str, request_id: str, payload: Decision,
             EmployeeProfile.membership_id == row.requester_membership_id).with_for_update())
         if employee_profile is None:
             raise HTTPException(409, "The employee HR profile is missing. Ask HR to complete the employee profile first.")
-        if row.days > employee_profile.annual_leave_balance:
+        days = computed_leave_days(row.start_date, row.end_date)
+        if days > employee_profile.annual_leave_balance:
             raise HTTPException(422, f"Insufficient annual leave balance. Available: {employee_profile.annual_leave_balance:g} days.")
-        employee_profile.annual_leave_balance -= row.days
+        row.days = days
+        employee_profile.annual_leave_balance -= days
         employee_profile.updated_at = utcnow()
         # Keep the generated HR employee register in sync when its employee
         # record is linked by the authenticated company email address.

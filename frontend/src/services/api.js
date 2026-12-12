@@ -171,6 +171,14 @@ export async function approveCompanyRegistration(token) {
   return postJson("/auth/company-registration-approval", { token });
 }
 
+export async function acceptCompanyInvite(companyId, token) {
+  return postJson(`/procurement/companies/${companyId}/members/invite/accept`, { token });
+}
+
+export async function declineCompanyInvite(companyId, token) {
+  return postJson(`/procurement/companies/${companyId}/members/invite/decline`, { token });
+}
+
 export async function register(data) {
   return postJson("/auth/register", {
     email: data.email.trim().toLowerCase(),

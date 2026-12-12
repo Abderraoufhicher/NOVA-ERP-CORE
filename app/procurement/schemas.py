@@ -127,7 +127,10 @@ class SupplierOut(BaseModel):
     address: str | None
     notes: str | None
     is_active: bool
+    created_by: int | None = None
+    updated_by: int | None = None
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 class SupplierContactCreate(BaseModel):
@@ -189,7 +192,10 @@ class SupplierContactOut(BaseModel):
     phone: str | None
     whatsapp: str | None = None
     is_primary: bool
+    created_by: int | None = None
+    updated_by: int | None = None
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 class PurchaseRequestItemCreate(BaseModel):
@@ -542,6 +548,7 @@ class ProcurementQuotationOut(BaseModel):
     validity_until: datetime | None
     supplier_notes: str | None
     received_at: datetime
+    entered_by: int | None = None
     created_at: datetime
     items: list[ProcurementQuotationItemOut] = Field(default_factory=list)
 
@@ -566,6 +573,7 @@ class SupplierCategoryOut(BaseModel):
     name: str
     description: str | None
     is_active: bool
+    created_by: int | None = None
     created_at: datetime
 
 

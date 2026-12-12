@@ -209,6 +209,51 @@ def _posted_receipt_allocations(db, company_id, invoice_id, as_of=None):
         query = query.where(receipt_journal.entry_date <= as_of)
     return Decimal(str(db.scalar(query.where(~reversal_exists.exists())) or 0))
 
+def _assert_credit_limit(db, company_id, row):
+    """Block issuing an invoice that would exceed the customer's credit limit.
+
+    Enforced at issue (the commitment point; drafts are harmless). A limit
+    of 0 means unlimited. Exposure is the customer's outstanding balance on
+    posted and pending-post invoices in the SAME currency as this invoice
+    (total less posted receipts and posted credit notes, floored per
+    invoice) plus this invoice's total. Other-currency exposure is not
+    counted: the limit carries no currency of its own and no FX conversion
+    is applied, so multi-currency customers need a limit per the currency
+    they are billed in. There is no admin override; collect payment, issue
+    a credit note, or raise the customer's limit first.
+    """
+    customer = db.scalar(select(ARCustomer).where(
+        ARCustomer.company_id == company_id, ARCustomer.id == row.customer_id
+    ).with_for_update())
+    if customer is None:
+        raise HTTPException(404, "Customer not found")
+    limit = Decimal(str(customer.credit_limit or 0))
+    if limit <= 0:
+        return
+    outstanding = Decimal("0")
+    others = db.scalars(select(ARInvoice).where(
+        ARInvoice.company_id == company_id,
+        ARInvoice.customer_id == row.customer_id,
+        ARInvoice.currency == row.currency,
+        ARInvoice.status.in_(("posted", "pending_post")),
+        ARInvoice.id != row.id,
+    )).all()
+    for other in others:
+        paid = _posted_receipt_allocations(db, company_id, other.id)
+        credited = Decimal(str(db.scalar(select(func.coalesce(func.sum(ARCreditNote.total_amount), 0)).where(
+            ARCreditNote.company_id == company_id, ARCreditNote.invoice_id == other.id,
+            ARCreditNote.status == "posted")) or 0))
+        outstanding += max(Decimal("0"), Decimal(str(other.total_amount)) - paid - credited)
+    total = Decimal(str(row.total_amount))
+    if outstanding + total > limit:
+        raise HTTPException(
+            409,
+            f"Credit limit exceeded for customer {customer.customer_code}: "
+            f"outstanding {outstanding} {row.currency} plus this invoice {total} "
+            f"{row.currency} exceeds the credit limit of {limit} {row.currency}. "
+            "Collect payment, issue a credit note, or raise the customer's credit limit first.",
+        )
+
 def _invoice_out(db, row):
     lines = db.scalars(select(ARInvoiceLine).where(
         ARInvoiceLine.company_id == row.company_id, ARInvoiceLine.invoice_id == row.id
@@ -521,6 +566,7 @@ def issue_invoice(company_id: str, invoice_id: str,
     if row.status != "draft":
         raise HTTPException(409, "Only draft invoices can be issued")
     _assert_invoice_issue_sod(db, company_id, user, row)
+    _assert_credit_limit(db, company_id, row)
     base = _base_currency(db, company_id)
     rate = Decimal(str(row.exchange_rate))
     ar_account = _system_account(db, company_id, "accounts_receivable")
@@ -1035,7 +1081,7 @@ def receivables_gl_reconciliation(
     db: Session = Depends(get_db),
 ):
     """Reconcile the AR control-account GL balance to posted customer source journals."""
-    _member(db, company_id)
+    _member(db, company_id, user)
     cutoff = as_of or date.today()
     ar_account = db.scalar(select(LedgerAccount).where(
         LedgerAccount.company_id == company_id,

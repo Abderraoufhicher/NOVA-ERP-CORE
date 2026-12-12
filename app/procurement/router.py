@@ -136,6 +136,7 @@ def get_supplier_contact_or_404(
 def clear_primary_contact(
     db: Session,
     supplier_id: str,
+    actor_id: int | None = None,
 ) -> None:
     """Lock the supplier and clear its current primary contact."""
 
@@ -160,6 +161,7 @@ def clear_primary_contact(
 
     for contact in contacts:
         contact.is_primary = False
+        contact.updated_by = actor_id
 
 
 @router.post(
@@ -183,6 +185,7 @@ def create_company(
         legal_name=payload.legal_name,
         country=payload.country,
         currency=payload.currency,
+        is_active=True,
     )
     db.add(company)
 
@@ -288,6 +291,8 @@ def create_supplier(
         whatsapp=payload.whatsapp,
         address=payload.address,
         notes=payload.notes,
+        created_by=user.id,
+        updated_by=user.id,
     )
     db.add(supplier)
 
@@ -361,6 +366,7 @@ def update_supplier(
 
     for field, value in changes.items():
         setattr(supplier, field, value)
+    supplier.updated_by = user.id
 
     try:
         db.commit()
@@ -394,6 +400,7 @@ def deactivate_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     supplier.is_active = False
+    supplier.updated_by = user.id
     db.commit()
     db.refresh(supplier)
 
@@ -419,6 +426,7 @@ def reactivate_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     supplier.is_active = True
+    supplier.updated_by = user.id
     db.commit()
     db.refresh(supplier)
 
@@ -476,7 +484,7 @@ def create_supplier_contact(
         )
 
     if payload.is_primary:
-        clear_primary_contact(db, supplier_id)
+        clear_primary_contact(db, supplier_id, actor_id=user.id)
 
     contact = SupplierContact(
         supplier_id=supplier_id,
@@ -486,6 +494,8 @@ def create_supplier_contact(
         phone=payload.phone,
         whatsapp=payload.whatsapp,
         is_primary=payload.is_primary,
+        created_by=user.id,
+        updated_by=user.id,
     )
     db.add(contact)
 
@@ -549,10 +559,11 @@ def update_supplier_contact(
         )
 
     if changes.get("is_primary") is True:
-        clear_primary_contact(db, supplier_id)
+        clear_primary_contact(db, supplier_id, actor_id=user.id)
 
     for field, value in changes.items():
         setattr(contact, field, value)
+    contact.updated_by = user.id
 
     try:
         db.commit()
@@ -734,7 +745,7 @@ def list_supplier_categories(company_id: str, db: Session = Depends(get_db), use
 @router.post("/companies/{company_id}/supplier-categories", response_model=SupplierCategoryOut, status_code=status.HTTP_201_CREATED)
 def create_supplier_category(company_id: str, payload: SupplierCategoryCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
-    category = SupplierCategory(company_id=company_id, name=payload.name, description=payload.description)
+    category = SupplierCategory(company_id=company_id, name=payload.name, description=payload.description, created_by=user.id)
     db.add(category)
     try:
         db.commit()
@@ -787,6 +798,7 @@ def assign_supplier_categories(company_id: str, supplier_id: str, payload: Suppl
             company_id=company_id,
             supplier_id=supplier.id,
             category_id=item.id,
+            created_by=user.id,
         )
         for item in categories
     ])

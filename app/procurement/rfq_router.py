@@ -335,6 +335,7 @@ def create_rfq(
         payment_terms=payload.payment_terms,
         closing_at=payload.closing_at,
         created_by=user.id,
+        updated_by=user.id,
     )
 
     try:
@@ -546,9 +547,10 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
             db.commit(); failures.append(str(exc))
     if failures:
         rfq.status = "partially_issued"
+        rfq.updated_by = user.id
         db.commit()
         raise HTTPException(status_code=503, detail="Some invitations were not sent. Successful deliveries are recorded and will not be duplicated. Resolve configuration/contact issues and retry the RFQ. " + "; ".join(failures[:4]))
-    rfq.status = "issued"; rfq.issued_at = utc_now(); db.commit(); db.refresh(rfq)
+    rfq.status = "issued"; rfq.issued_at = utc_now(); rfq.updated_by = user.id; db.commit(); db.refresh(rfq)
     return build_rfq_response(db, rfq)
 
 @router.get("/companies/{company_id}/rfqs/{rfq_id}/agent-status")
@@ -637,6 +639,7 @@ def close_rfq(
         )
 
     rfq.status = "closed"
+    rfq.updated_by = user.id
 
     db.commit()
     db.refresh(rfq)

@@ -301,7 +301,7 @@ def test_privileged_roles_require_full_admin(members):
         "email": "outsider@example.com", "role": "hr_manager",
     })
     assert invite.status_code == 201
-    assert "member_added" in audit_actions(engine)
+    assert "member_invited" in audit_actions(engine)
 
 
 def test_pm_and_limited_cannot_modify_privileged_members(members):
@@ -349,7 +349,7 @@ def test_role_change_deactivate_reactivate_audited(members):
     assert "member_reactivated" in actions
 
 
-def test_reinvite_reactivates_deactivated_member(members):
+def test_reinvite_requires_consent_again(members):
     client, engine, ids = members
     worker = ids["people"]["worker"]["membership_id"]
     auth(client, ids, "admin")
@@ -360,9 +360,11 @@ def test_reinvite_reactivates_deactivated_member(members):
         "email": "worker@example.com", "role": "requester",
     })
     assert reinvite.status_code == 201
-    assert reinvite.json()["membership"]["is_active"] is True
+    # Batch-6: re-invite is pending until the member accepts again.
+    assert reinvite.json()["membership"]["is_active"] is False
+    assert reinvite.json()["membership"]["invite_status"] == "pending"
     assert reinvite.json()["membership"]["role"] == "requester"
-    # Active member still conflicts.
+    # Pending member still conflicts.
     again = client.post(members_url(ids, "/invite"), json={
         "email": "worker@example.com", "role": "requester",
     })

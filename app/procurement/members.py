@@ -1,7 +1,12 @@
 
 """Company membership administration and employee permissions."""
 
-from datetime import datetime
+import hashlib
+import hmac
+import html
+import logging
+import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,12 +14,15 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
+from app.email_service import send_email
 from app.models import User
 from app.procurement.award_models import MembershipPermissionAudit
 from app.procurement.member_schemas import (
     KNOWN_ROLES,
     MembershipInvite,
+    MembershipInviteAction,
     MembershipInviteOut,
     MembershipOut,
     MembershipPermissionUpdate,
@@ -29,6 +37,10 @@ router = APIRouter(
     prefix="/procurement/companies/{company_id}/members",
     tags=["Company Members"],
 )
+
+logger = logging.getLogger(__name__)
+
+INVITE_TTL_DAYS = 7
 
 
 class MembershipPermissionAuditOut(BaseModel):
@@ -64,6 +76,8 @@ def membership_data(
             membership.can_approve_awards
         ),
         "is_active": membership.is_active,
+        "invite_status": getattr(membership, "invite_status", None) or "accepted",
+        "invite_expires_at": getattr(membership, "invite_expires_at", None),
         "created_at": membership.created_at,
     }
 
@@ -221,6 +235,108 @@ def record_permission_change(
     )
 
 
+def _invite_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _issue_invite_token(membership: CompanyMembership) -> str:
+    """Rotate the pending invite token; returns the raw token once,
+    for the invite email only. Only its hash is stored."""
+    token = secrets.token_urlsafe(32)
+    membership.invite_status = "pending"
+    membership.invite_token_hash = _invite_token_hash(token)
+    membership.invite_expires_at = datetime.now(timezone.utc) + timedelta(
+        days=INVITE_TTL_DAYS
+    )
+    membership.is_active = False
+    return token
+
+
+def _send_invite_email(
+    db: Session,
+    company_id: str,
+    employee: User,
+    role: str,
+    token: str,
+) -> bool:
+    """Email the accept link (token in URL fragment, never sent to a
+    server). Returns False instead of raising when delivery is not
+    configured/fails: the pending invite is kept and an admin can
+    resend; the token is never exposed in an API response."""
+    company = db.get(Company, company_id)
+    company_name = company.name if company else "a NOVA company"
+    invite_url = (
+        f"{settings.frontend_base_url}/#company_invite_token={token}"
+        f"&company_id={company_id}"
+    )
+    try:
+        send_email(
+            recipient=employee.email,
+            subject=f"You are invited to join {company_name} on NOVA",
+            text_body=(
+                f"You have been invited to join {company_name} on NOVA "
+                f"with the role {role}.\n\n"
+                f"Review and accept or decline: {invite_url}\n\n"
+                f"This one-time link expires in {INVITE_TTL_DAYS} days. "
+                "You have no access to the company until you accept."
+            ),
+            html_body=(
+                f"<p>You have been invited to join "
+                f"<b>{html.escape(company_name)}</b> on NOVA with the "
+                f"role <b>{html.escape(role)}</b>.</p>"
+                f'<p><a href="{invite_url}">Review invitation</a></p>'
+                f"<p>This one-time link expires in {INVITE_TTL_DAYS} "
+                "days. You have no access to the company until you "
+                "accept.</p>"
+            ),
+        )
+    except Exception:
+        logger.exception("Could not send member invite email")
+        return False
+    return True
+
+
+def _pending_invite_for_user(
+    db: Session,
+    company_id: str,
+    user: User,
+    token: str,
+) -> CompanyMembership:
+    """Resolve + validate a pending invite for accept/decline.
+
+    The authenticated account must be the invited user and present
+    the one-time token; wrong user/token are indistinguishable.
+    """
+    membership = db.scalar(
+        select(CompanyMembership).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.user_id == user.id,
+            CompanyMembership.invite_status == "pending",
+        )
+    )
+    if (
+        membership is None
+        or not membership.invite_token_hash
+        or not hmac.compare_digest(
+            membership.invite_token_hash, _invite_token_hash(token)
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This invitation is not valid for your account",
+        )
+    expires_at = membership.invite_expires_at
+    if expires_at is not None:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE,
+                detail="This invitation has expired; ask an admin to resend it",
+            )
+    return membership
+
+
 @router.get("", response_model=list[MembershipOut])
 def list_members(
     company_id: str,
@@ -322,75 +438,221 @@ def add_registered_employee(
             ),
         )
 
+    if existing is not None and existing.invite_status == "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An invitation is already pending for this user; "
+                "resend or revoke it instead."
+            ),
+        )
+
     if existing is not None:
-        # Deactivated member: re-inviting reactivates them with the
-        # requested role instead of leaving them permanently stuck
-        # behind a 409. The actor must also be allowed to modify the
-        # member's previous role.
+        # Re-inviting a deactivated/declined/revoked member goes
+        # through consent again: they stay inactive until they accept
+        # the new invite. The actor must also be allowed to modify
+        # the member's previous role.
         assert_can_modify(actor_membership.role, existing.role)
         before_state = {
             "role": existing.role,
             "can_approve_awards": bool(existing.can_approve_awards),
             "is_active": False,
+            "invite_status": existing.invite_status,
         }
         existing.role = payload.role
         existing.can_approve_awards = payload.can_approve_awards
-        existing.is_active = True
         membership = existing
-        db.flush()
-        record_permission_change(
-            db=db,
-            company_id=company_id,
-            target=membership,
-            actor=user,
-            action="member_reactivated",
-            before_state=before_state,
-            after_state={
-                "role": payload.role,
-                "can_approve_awards": payload.can_approve_awards,
-                "is_active": True,
-            },
-        )
     else:
-        # NOTE (residual): there is no pending-invite/consent state in
-        # the schema, so a verified registered user becomes an active
-        # member immediately. Mitigations: company_admin cannot be
-        # granted by invite at all, privileged roles require a full
-        # company_admin actor, and every addition is audited below.
+        before_state = {}
         membership = CompanyMembership(
             company_id=company_id,
             user_id=employee.id,
             role=payload.role,
             can_approve_awards=payload.can_approve_awards,
-            is_active=True,
+            is_active=False,
         )
         db.add(membership)
-        db.flush()
-        record_permission_change(
-            db=db,
-            company_id=company_id,
-            target=membership,
-            actor=user,
-            action="member_added",
-            before_state={},
-            after_state={
-                "role": payload.role,
-                "can_approve_awards": payload.can_approve_awards,
-                "is_active": True,
-            },
-        )
 
+    # Pending until the invitee accepts: no company access meanwhile
+    # (every membership guard requires is_active).
+    token = _issue_invite_token(membership)
+    db.flush()
+    record_permission_change(
+        db=db,
+        company_id=company_id,
+        target=membership,
+        actor=user,
+        action="member_invited",
+        before_state=before_state,
+        after_state={
+            "role": payload.role,
+            "can_approve_awards": payload.can_approve_awards,
+            "is_active": False,
+            "invite_status": "pending",
+        },
+    )
     db.commit()
     db.refresh(membership)
+
+    invitation_sent = _send_invite_email(
+        db, company_id, employee, payload.role, token
+    )
 
     return {
         "membership": membership_data(db, membership),
         "message": (
-            "The registered employee has been added "
-            "to the company successfully."
+            "Invitation sent. The employee must accept it before "
+            "they can access the company."
+            if invitation_sent
+            else "Invitation created but the email could not be "
+            "delivered; resend it once email is configured."
         ),
-        "invitation_sent": False,
+        "invitation_sent": invitation_sent,
     }
+
+
+@router.post("/invite/accept", response_model=MembershipOut)
+def accept_invite(
+    company_id: str,
+    payload: MembershipInviteAction,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Invitee consent: only the invited account, with the one-time
+    emailed token, can activate the membership."""
+    membership = _pending_invite_for_user(db, company_id, user, payload.token)
+    membership.invite_status = "accepted"
+    membership.invite_token_hash = None
+    membership.invite_expires_at = None
+    membership.is_active = True
+    record_permission_change(
+        db=db,
+        company_id=company_id,
+        target=membership,
+        actor=user,
+        action="invite_accepted",
+        before_state={"role": membership.role, "is_active": False,
+                      "invite_status": "pending"},
+        after_state={"role": membership.role, "is_active": True,
+                     "invite_status": "accepted"},
+    )
+    db.commit()
+    db.refresh(membership)
+    return membership_data(db, membership)
+
+
+@router.post("/invite/decline", response_model=MembershipOut)
+def decline_invite(
+    company_id: str,
+    payload: MembershipInviteAction,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Invitee declines. The row is kept as 'declined' (the audit
+    trail references it); an admin may re-invite later."""
+    membership = _pending_invite_for_user(db, company_id, user, payload.token)
+    membership.invite_status = "declined"
+    membership.invite_token_hash = None
+    membership.invite_expires_at = None
+    membership.is_active = False
+    membership.can_approve_awards = False
+    record_permission_change(
+        db=db,
+        company_id=company_id,
+        target=membership,
+        actor=user,
+        action="invite_declined",
+        before_state={"role": membership.role, "is_active": False,
+                      "invite_status": "pending"},
+        after_state={"role": membership.role, "is_active": False,
+                     "invite_status": "declined"},
+    )
+    db.commit()
+    db.refresh(membership)
+    return membership_data(db, membership)
+
+
+@router.post(
+    "/{membership_id}/invite/resend",
+    response_model=MembershipInviteOut,
+)
+def resend_invite(
+    company_id: str,
+    membership_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Rotate a pending invite token (old token dies) and re-email."""
+    actor = require_membership_manager(company_id, db, user)
+    target = get_membership_or_404(db, company_id, membership_id)
+    assert_can_modify(actor.role, target.role)
+    if target.invite_status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a pending invitation can be resent",
+        )
+    employee = db.get(User, target.user_id)
+    token = _issue_invite_token(target)
+    record_permission_change(
+        db=db,
+        company_id=company_id,
+        target=target,
+        actor=user,
+        action="invite_resent",
+        before_state={"role": target.role, "invite_status": "pending"},
+        after_state={"role": target.role, "invite_status": "pending"},
+    )
+    db.commit()
+    db.refresh(target)
+    invitation_sent = bool(employee and employee.email) and _send_invite_email(
+        db, company_id, employee, target.role, token
+    )
+    return {
+        "membership": membership_data(db, target),
+        "message": (
+            "Invitation resent."
+            if invitation_sent
+            else "Invitation token rotated but the email could not be delivered."
+        ),
+        "invitation_sent": invitation_sent,
+    }
+
+
+@router.post(
+    "/{membership_id}/invite/revoke",
+    response_model=MembershipOut,
+)
+def revoke_invite(
+    company_id: str,
+    membership_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership_manager(company_id, db, user)
+    target = get_membership_or_404(db, company_id, membership_id)
+    assert_can_modify(actor.role, target.role)
+    if target.invite_status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a pending invitation can be revoked",
+        )
+    target.invite_status = "revoked"
+    target.invite_token_hash = None
+    target.invite_expires_at = None
+    target.is_active = False
+    target.can_approve_awards = False
+    record_permission_change(
+        db=db,
+        company_id=company_id,
+        target=target,
+        actor=user,
+        action="invite_revoked",
+        before_state={"role": target.role, "invite_status": "pending"},
+        after_state={"role": target.role, "invite_status": "revoked"},
+    )
+    db.commit()
+    db.refresh(target)
+    return membership_data(db, target)
 
 
 @router.patch(
@@ -419,6 +681,15 @@ def update_member_role(
     )
 
     assert_can_modify(actor.role, target.role)
+
+    if target.invite_status != "accepted":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Role can only change after the invitation is "
+                "accepted; revoke and re-invite to change it"
+            ),
+        )
 
     if target.user_id == user.id:
         raise HTTPException(
@@ -634,6 +905,12 @@ def deactivate_member(
 
     assert_can_modify(actor.role, target.role)
 
+    if target.invite_status == "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Revoke the pending invitation instead of deactivating",
+        )
+
     if target.is_active:
         ensure_another_active_admin(
             db,
@@ -714,6 +991,15 @@ def reactivate_member(
     )
 
     assert_can_modify(actor.role, target.role)
+
+    if target.invite_status != "accepted":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Only a member who accepted their invitation can be "
+                "reactivated; send a new invitation instead"
+            ),
+        )
 
     if not target.is_active:
         target.is_active = True

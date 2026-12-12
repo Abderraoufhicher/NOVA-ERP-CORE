@@ -92,6 +92,10 @@ class MembershipOut(BaseModel):
     role: str
     can_approve_awards: bool = False
     is_active: bool
+    # Invite consent state shown to membership managers; pending
+    # members have is_active=False and no company access.
+    invite_status: str = "accepted"
+    invite_expires_at: datetime | None = None
     created_at: datetime
 
 
@@ -99,3 +103,13 @@ class MembershipInviteOut(BaseModel):
     membership: MembershipOut
     message: str
     invitation_sent: bool = False
+
+
+class MembershipInviteAction(BaseModel):
+    """Accept/decline payload: the one-time token from the invite email.
+
+    The token is never returned by any API response; only its SHA-256
+    hash is stored.
+    """
+
+    token: str = Field(min_length=10, max_length=200)

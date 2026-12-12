@@ -874,3 +874,23 @@ def test_non_finite_or_boolean_confidence_is_rejected(audit_db, monkeypatch, con
     assert report.status == "partial"
     assert report.assessments == []
 
+def test_recurring_finding_clears_previous_resolution_note(audit_db):
+    db, company, user, period = audit_db
+    entry = add_posted_entry(db, company, user, period, debit=100, credit=90)
+    _run_and_persist(db, company.id)
+    finding = db.scalar(select(AccountingAuditFinding).where(
+        AccountingAuditFinding.company_id == company.id,
+    ))
+    finding.status = "resolved"
+    finding.resolved_at = datetime.now(timezone.utc)
+    finding.resolution_note = "The previous occurrence was corrected."
+    db.commit()
+
+    result = _run_and_persist(db, company.id)
+    db.refresh(finding)
+
+    assert result["findings_count"] == 1
+    assert finding.status == "open"
+    assert finding.resolved_at is None
+    assert finding.resolution_note is None
+

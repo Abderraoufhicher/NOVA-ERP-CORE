@@ -105,6 +105,8 @@ class ManualPurchaseOrder(Base):
 class ManualPurchaseOrderItem(Base):
     __tablename__ = "procurement_manual_purchase_order_items"
     __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_manual_po_item_company_id"),
+    __table_args__ = (
         ForeignKeyConstraint(
             ["company_id", "purchase_order_id"],
             ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],

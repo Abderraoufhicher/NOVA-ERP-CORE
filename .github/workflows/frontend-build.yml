@@ -8,6 +8,7 @@ on:
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211
       - fix/accounts-asi-one-audit
+      - security/critical-audit-remediation-20261212-pr43
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"
@@ -17,6 +18,7 @@ on:
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211
+      - security/critical-audit-remediation-20261212-pr43
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"
@@ -52,3 +54,10 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+      - name: Verify production bundle contains no source maps
+        run: |
+          if find dist -type f -name '*.map' -print -quit | grep -q .; then
+            echo "::error::Production build unexpectedly contains source maps."
+            exit 1
+          fi

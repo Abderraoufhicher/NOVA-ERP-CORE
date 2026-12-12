@@ -201,12 +201,6 @@ class InventoryReceipt(Base):
             name="fk_inventory_receipt_company_warehouse",
             ondelete="RESTRICT",
         ),
-        ForeignKeyConstraint(
-            ["company_id", "purchase_order_id"],
-            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
-            name="fk_inventory_receipt_company_purchase_order",
-            ondelete="RESTRICT",
-        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -245,12 +239,6 @@ class InventoryReceiptLine(Base):
             ["company_id", "receipt_id"],
             ["inventory_receipts.company_id", "inventory_receipts.id"],
             name="fk_inventory_receipt_line_company_receipt",
-            ondelete="RESTRICT",
-        ),
-        ForeignKeyConstraint(
-            ["company_id", "purchase_order_item_id"],
-            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.id"],
-            name="fk_inventory_receipt_line_company_po_item",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -358,12 +346,6 @@ class ManualInventoryReceipt(Base):
             name="fk_manual_inventory_receipt_company_warehouse",
             ondelete="RESTRICT",
         ),
-        ForeignKeyConstraint(
-            ["company_id", "purchase_order_id"],
-            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
-            name="fk_manual_inventory_receipt_company_purchase_order",
-            ondelete="RESTRICT",
-        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -402,12 +384,6 @@ class ManualInventoryReceiptLine(Base):
             ["company_id", "receipt_id"],
             ["manual_inventory_receipts.company_id", "manual_inventory_receipts.id"],
             name="fk_manual_inventory_receipt_line_company_receipt",
-            ondelete="RESTRICT",
-        ),
-        ForeignKeyConstraint(
-            ["company_id", "purchase_order_item_id"],
-            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.id"],
-            name="fk_manual_inventory_receipt_line_company_po_item",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(

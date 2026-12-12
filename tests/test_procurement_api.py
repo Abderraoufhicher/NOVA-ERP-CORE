@@ -10,7 +10,13 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.main import app
 from app.models import User
-from app.procurement.models import CompanyMembership, SupplierContact
+from app.procurement.models import (
+    CompanyMembership,
+    SupplierContact,
+    ProcurementRFQItem,
+    ProcurementRFQSupplier,
+    PurchaseRequestItem,
+)
 from app.security import get_current_user
 
 
@@ -1239,3 +1245,73 @@ def test_inventory_item_update_rejects_duplicate_sku_and_cross_company_item(
         json={"sku": "ITEM-1", "name": "Cross-tenant attempt", "unit": "pcs"},
     )
     assert foreign.status_code == 404
+
+def test_rfq_response_hides_cross_company_source_items_and_supplier_links(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id = company_a["id"]
+    company_b_id = company_b["id"]
+
+    supplier_a = create_supplier(client, company_a_id, "RFQ-A-001").json()
+    supplier_b = create_supplier(client, company_b_id, "RFQ-B-001").json()
+
+    request_a = client.post(
+        f"/procurement/companies/{company_a_id}/purchase-requests",
+        json=purchase_request_payload("Company A RFQ request"),
+    )
+    request_b = client.post(
+        f"/procurement/companies/{company_b_id}/purchase-requests",
+        json=purchase_request_payload("Company B private request"),
+    )
+    assert request_a.status_code == 201, request_a.text
+    assert request_b.status_code == 201, request_b.text
+
+    for company_id, request in ((company_a_id, request_a), (company_b_id, request_b)):
+        approved = client.post(
+            f"/procurement/companies/{company_id}/purchase-requests/{request.json()['id']}/approve",
+            json={},
+        )
+        assert approved.status_code == 200, approved.text
+
+    created = client.post(
+        f"/procurement/companies/{company_a_id}/rfqs",
+        json={
+            "purchase_request_id": request_a.json()["id"],
+            "title": "Company A RFQ",
+            "supplier_ids": [supplier_a["id"]],
+            "currency": "AED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    rfq_id = created.json()["id"]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        foreign_item = db.scalar(
+            select(PurchaseRequestItem).where(
+                PurchaseRequestItem.purchase_request_id == request_b.json()["id"]
+            )
+        )
+        rfq_item = db.scalar(
+            select(ProcurementRFQItem).where(ProcurementRFQItem.rfq_id == rfq_id)
+        )
+        rfq_supplier = db.scalar(
+            select(ProcurementRFQSupplier).where(ProcurementRFQSupplier.rfq_id == rfq_id)
+        )
+        assert foreign_item is not None
+        assert rfq_item is not None
+        assert rfq_supplier is not None
+        # Simulate inconsistent legacy links that must never cross tenant boundaries.
+        rfq_item.source_purchase_request_item_id = foreign_item.id
+        rfq_supplier.supplier_id = supplier_b["id"]
+        db.commit()
+
+    response = client.get(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq_id}"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["items"] == []
+    assert response.json()["suppliers"] == []
+

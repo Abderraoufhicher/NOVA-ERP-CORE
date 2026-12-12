@@ -854,7 +854,7 @@ def _validate_bank_transfer_journal_source(db: Session, company_id: str, journal
             raise HTTPException(409, "The bank transfer expense debit does not reconcile to the source-bank fee")
         fee_account = db.scalar(select(LedgerAccount).where(
             LedgerAccount.company_id == company_id,
-            LedgerAccount.id == fee_debits[0].account_id,
+            LedgerAccount.id == fee_debit.account_id,
             LedgerAccount.account_type == "expense",
         ))
         if fee_account is None:

@@ -398,6 +398,16 @@ class ProcurementQuotation(Base):
             "rfq_supplier_id",
             name="uq_procurement_quotation_rfq_supplier",
         ),
+        UniqueConstraint(
+            "id", "rfq_id",
+            name="uq_procurement_quotation_id_rfq",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "rfq_supplier_id"],
+            ["procurement_rfq_suppliers.rfq_id", "procurement_rfq_suppliers.id"],
+            name="fk_procurement_quotation_matching_invitation_rfq",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -407,6 +417,9 @@ class ProcurementQuotation(Base):
         ForeignKey("procurement_rfq_suppliers.id"),
         nullable=False,
         index=True,
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
     )
     quotation_number: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(
@@ -438,6 +451,24 @@ class ProcurementQuotation(Base):
 
 class ProcurementQuotationItem(Base):
     __tablename__ = "procurement_quotation_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "rfq_id",
+            name="uq_procurement_quotation_item_id_rfq",
+        ),
+        ForeignKeyConstraint(
+            ["quotation_id", "rfq_id"],
+            ["procurement_quotations.id", "procurement_quotations.rfq_id"],
+            name="fk_procurement_quotation_item_matching_quotation_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_item_id", "rfq_id"],
+            ["procurement_rfq_items.id", "procurement_rfq_items.rfq_id"],
+            name="fk_procurement_quotation_item_matching_rfq_item",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
@@ -447,6 +478,9 @@ class ProcurementQuotationItem(Base):
     )
     rfq_item_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_rfq_items.id"), nullable=False, index=True
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
     )
     quoted_description: Mapped[str | None] = mapped_column(Text)
     quoted_specification: Mapped[str | None] = mapped_column(Text)

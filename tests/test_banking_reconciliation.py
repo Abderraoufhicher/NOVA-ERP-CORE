@@ -1559,3 +1559,71 @@ def test_auto_match_and_candidates_exclude_journals_with_posted_reversals(bank_c
     assert persisted.status == "unmatched"
     assert persisted.matched_journal_line_id is None
 
+
+
+def test_bank_statement_rejects_duplicate_external_reference_across_periods(bank_context):
+    from datetime import timedelta
+
+    c = bank_context
+    today = date.today()
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-DUP-FITID",
+            bank_name="Example Bank",
+            display_name="Duplicate reference guard",
+            currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"],
+        c["db"],
+    )
+    first = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"],
+            statement_number="ST-DUP-1",
+            period_start=today,
+            period_end=today,
+            opening_balance=Decimal("0"),
+            closing_balance=Decimal("10"),
+            lines=[
+                banking.StatementLineInput(
+                    transaction_date=today,
+                    description="First import",
+                    external_reference="FITID-DUP-001",
+                    direction="inflow",
+                    amount=Decimal("10"),
+                )
+            ],
+        ),
+        c["user"],
+        c["db"],
+    )
+    assert first["lines"][0]["external_reference"] == "FITID-DUP-001"
+
+    with pytest.raises(HTTPException) as exc:
+        banking.create_statement(
+            c["company"].id,
+            banking.BankStatementCreate(
+                bank_account_id=account["id"],
+                statement_number="ST-DUP-2",
+                period_start=today + timedelta(days=1),
+                period_end=today + timedelta(days=1),
+                opening_balance=Decimal("10"),
+                closing_balance=Decimal("20"),
+                lines=[
+                    banking.StatementLineInput(
+                        transaction_date=today + timedelta(days=1),
+                        description="Repeated import",
+                        external_reference="FITID-DUP-001",
+                        direction="inflow",
+                        amount=Decimal("10"),
+                    )
+                ],
+            ),
+            c["user"],
+            c["db"],
+        )
+    assert exc.value.status_code == 409
+    assert "already been imported" in exc.value.detail

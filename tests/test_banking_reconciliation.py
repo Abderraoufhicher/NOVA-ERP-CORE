@@ -1174,3 +1174,46 @@ def test_posting_reversal_rejects_balanced_but_non_inverse_lines(bank_context):
     assert error.value.status_code == 409
     assert "exactly and completely invert" in error.value.detail
     assert db.get(JournalEntry, reversal.id).status == "draft"
+
+
+def test_fee_transfer_rejects_credit_split_across_two_bank_accounts(bank_context, monkeypatch):
+    c = bank_context
+    today = date.today()
+    destination_gl = LedgerAccount(
+        company_id=c["company"].id, code="1014", name="Fee transfer destination",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(destination_gl)
+    c["db"].flush()
+    source = banking.create_bank_account(c["company"].id, banking.BankAccountCreate(
+        account_code="FEE-TRANSFER-SRC", bank_name="Bank A",
+        display_name="Fee transfer source", currency="AED", ledger_account_id=c["bank_gl"].id,
+    ), c["user"], c["db"])
+    destination = banking.create_bank_account(c["company"].id, banking.BankAccountCreate(
+        account_code="FEE-TRANSFER-DST", bank_name="Bank B",
+        display_name="Fee transfer destination", currency="AED", ledger_account_id=destination_gl.id,
+    ), c["user"], c["db"])
+    prepared = banking.prepare_bank_transfer(c["company"].id, banking.BankTransferInput(
+        source_bank_account_id=source["id"], destination_bank_account_id=destination["id"],
+        period_id=c["period"].id, transfer_date=today, reference="FEE-TRANSFER-TAMPER",
+        amount=Decimal("25"), fee=Decimal("2"), fee_account_id=c["expense"].id,
+        exchange_rate=Decimal("1"),
+    ), c["user"], c["db"])
+    journal = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id, JournalEntry.id == prepared["journal_entry_id"],
+    ))
+    fee_credit = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id, JournalLine.entry_id == journal.id,
+        JournalLine.account_id == c["bank_gl"].id, JournalLine.credit == Decimal("2"),
+    ))
+    assert fee_credit is not None
+    # A forged journal splits source-bank credits between the source and destination banks.
+    fee_credit.account_id = destination_gl.id
+    c["db"].commit()
+    monkeypatch.setattr(general_ledger, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, journal.id, c["user"], c["db"])
+    assert error.value.status_code == 409
+    assert "one source bank" in error.value.detail
+    assert c["db"].get(JournalEntry, journal.id).status == "draft"

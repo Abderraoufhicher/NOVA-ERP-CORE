@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, aliased
 from app.db import get_db
 from app.models import User
 from app.procurement.accounts_models import AccountsInvoice, AccountsInstallment, AccountsInstallmentPayment
-from app.procurement.bank_models import BankAccount, BankStatement
+from app.procurement.bank_models import BankAccount, BankStatement, BankStatementLine
 from app.procurement.models import Company
 from app.procurement.quotations import require_company_access
 from app.procurement.general_ledger_models import (
@@ -873,6 +873,10 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
     ).with_for_update())
     if row is None:
         raise HTTPException(404, "Journal entry not found")
+    if row.reference_type == "reversal" and row.reference_id:
+        _assert_reversal_not_locked_by_reconciled_bank_statement(
+            db, company_id, row.reference_id,
+        )
     if row.reference_type == "inventory_cost":
         _validate_inventory_cost_journal_source(
             db, company_id=company_id, journal=row,
@@ -2203,6 +2207,39 @@ def delete_draft_entry(company_id: str, entry_id: str, user: User = Depends(get_
 
 
 @router.post("/entries/{entry_id}/reverse", status_code=201)
+
+
+def _assert_reversal_not_locked_by_reconciled_bank_statement(
+    db: Session, company_id: str, original_entry_id: str,
+) -> None:
+    """A reconciled bank statement is an immutable ledger snapshot."""
+    reconciled_match = db.scalar(
+        select(BankStatementLine.id)
+        .join(
+            BankStatement,
+            and_(
+                BankStatement.company_id == BankStatementLine.company_id,
+                BankStatement.id == BankStatementLine.statement_id,
+            ),
+        )
+        .where(
+            BankStatementLine.company_id == company_id,
+            BankStatementLine.matched_journal_line_id.in_(
+                select(JournalLine.id).where(
+                    JournalLine.company_id == company_id,
+                    JournalLine.entry_id == original_entry_id,
+                )
+            ),
+            BankStatement.status == "reconciled",
+        )
+        .limit(1)
+    )
+    if reconciled_match is not None:
+        raise HTTPException(
+            409,
+            "This journal is matched to a reconciled bank statement; use an authorized statement correction workflow before reversing it",
+        )
+
 def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user, write=True)
     original = db.scalar(select(JournalEntry).where(

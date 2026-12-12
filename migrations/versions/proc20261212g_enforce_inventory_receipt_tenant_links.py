@@ -5,7 +5,7 @@ import sqlalchemy as sa
 
 
 revision = "proc20261212g"
-down_revision = "auth20261212a"
+down_revision = ("auth20261212a", "proc20261212f")
 branch_labels = None
 depends_on = None
 

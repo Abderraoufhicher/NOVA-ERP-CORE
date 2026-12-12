@@ -1324,7 +1324,9 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
     paid_amount = Decimal("0")
     pending_amount = Decimal("0")
     if db is not None:
+        company_id = db.scalar(select(AccountsInvoice.company_id).where(AccountsInvoice.id == row.invoice_id))
         payment_rows = db.scalars(select(AccountsInstallmentPayment).where(
+            AccountsInstallmentPayment.company_id == company_id,
             AccountsInstallmentPayment.installment_id == row.id,
         ).order_by(AccountsInstallmentPayment.payment_date, AccountsInstallmentPayment.created_at, AccountsInstallmentPayment.id)).all()
         if payment_rows:
@@ -1528,13 +1530,19 @@ def supplier_ap_aging(
                     pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "posted":
-                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
+                    payment_journal = db.scalar(select(JournalEntry).where(
+                        JournalEntry.id == payment.journal_entry_id,
+                        JournalEntry.company_id == company_id,
+                    )) if payment.journal_entry_id else None
                     if payment_journal is None or payment_journal.status != "posted" or payment_journal.entry_date > cutoff:
                         pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "reversed":
                     payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
-                    reversal_journal = db.get(JournalEntry, payment.reversal_entry_id) if payment.reversal_entry_id else None
+                    reversal_journal = db.scalar(select(JournalEntry).where(
+                        JournalEntry.id == payment.reversal_entry_id,
+                        JournalEntry.company_id == company_id,
+                    )) if payment.reversal_entry_id else None
                     if payment_journal is None or payment_journal.entry_date > cutoff:
                         if reversal_journal is None or reversal_journal.entry_date > cutoff:
                             pending_partial += Decimal(str(payment.amount))
@@ -3714,8 +3722,11 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
     if already_requested + payload.amount > net_payable:
         raise HTTPException(422, "Cheque requests cannot exceed the supplier net payable after withholding")
 
-    supplier = db.get(ProcurementSupplier, invoice.supplier_id)
-    if supplier is None or supplier.company_id != company_id:
+    supplier = db.scalar(select(ProcurementSupplier).where(
+        ProcurementSupplier.id == invoice.supplier_id,
+        ProcurementSupplier.company_id == company_id,
+    ))
+    if supplier is None:
         raise HTTPException(404, "Invoice supplier not found")
     po_number = None
     if invoice.purchase_order_id:

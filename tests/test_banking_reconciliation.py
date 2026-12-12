@@ -470,6 +470,29 @@ def test_bank_matching_rejects_amount_mismatch_and_cross_company(bank_context):
     assert missing.value.status_code==404
 
 
+def test_manual_bank_match_rejects_journal_line_with_both_sides_positive(bank_context):
+    c=bank_context
+    today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-MALFORMED",bank_name="Example Bank",display_name="Malformed posting account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-MALFORMED",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Deposit",
+            direction="inflow",amount=Decimal("100"))]),c["user"],c["db"])
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    journal_line.debit=Decimal("100")
+    journal_line.credit=Decimal("1")
+    c["db"].flush()
+    with pytest.raises(HTTPException) as exc:
+        banking.match_statement_line(c["company"].id,statement["id"],statement["lines"][0]["id"],
+            banking.MatchInput(journal_line_id=journal_line.id),c["user"],c["db"])
+    assert exc.value.status_code==422
+    assert "exactly one positive debit or credit" in exc.value.detail
+
+
 def test_bank_reconciliation_cannot_close_with_unmatched_transactions(bank_context):
     c=bank_context;today=date.today()
     account=BankAccount(company_id=c["company"].id,account_code="BANK-03",bank_name="Bank",

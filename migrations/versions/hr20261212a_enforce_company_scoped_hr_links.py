@@ -92,6 +92,49 @@ def _preflight_company_links(bind, tables):
                   OR r.company_id <> d.company_id
                   OR s.company_id <> d.company_id""",
         ),
+        "procurement_purchase_orders.references": (
+            "procurement_purchase_orders" in tables
+            and "procurement_award_decisions" in tables
+            and "procurement_rfqs" in tables
+            and "procurement_suppliers" in tables,
+            """SELECT COUNT(*) FROM procurement_purchase_orders p
+               LEFT JOIN procurement_award_decisions a ON a.id = p.award_decision_id
+               LEFT JOIN procurement_rfqs r ON r.id = p.rfq_id
+               LEFT JOIN procurement_suppliers s ON s.id = p.supplier_id
+               WHERE a.id IS NULL OR r.id IS NULL OR s.id IS NULL
+                  OR a.company_id <> p.company_id
+                  OR r.company_id <> p.company_id
+                  OR s.company_id <> p.company_id""",
+        ),
+        "procurement_manual_purchase_orders.supplier_id": (
+            "procurement_manual_purchase_orders" in tables and "procurement_suppliers" in tables,
+            """SELECT COUNT(*) FROM procurement_manual_purchase_orders p
+               LEFT JOIN procurement_suppliers s ON s.id = p.supplier_id
+               WHERE s.id IS NULL OR s.company_id <> p.company_id""",
+        ),
+        "accounts_invoices.references": (
+            "accounts_invoices" in tables
+            and "procurement_suppliers" in tables
+            and "procurement_purchase_orders" in tables
+            and "procurement_manual_purchase_orders" in tables,
+            """SELECT COUNT(*) FROM accounts_invoices i
+               LEFT JOIN procurement_suppliers s ON s.id = i.supplier_id
+               LEFT JOIN procurement_purchase_orders p ON p.id = i.purchase_order_id
+               LEFT JOIN procurement_manual_purchase_orders mp ON mp.id = i.manual_purchase_order_id
+               WHERE s.id IS NULL OR s.company_id <> i.company_id
+                  OR (i.purchase_order_id IS NOT NULL AND (p.id IS NULL OR p.company_id <> i.company_id))
+                  OR (i.manual_purchase_order_id IS NOT NULL AND (mp.id IS NULL OR mp.company_id <> i.company_id))""",
+        ),
+        "accounts_cheque_requests.references": (
+            "accounts_cheque_requests" in tables
+            and "accounts_invoices" in tables
+            and "accounts_installments" in tables,
+            """SELECT COUNT(*) FROM accounts_cheque_requests c
+               LEFT JOIN accounts_invoices i ON i.id = c.invoice_id
+               LEFT JOIN accounts_installments ins ON ins.id = c.installment_id
+               WHERE i.id IS NULL OR i.company_id <> c.company_id
+                  OR (c.installment_id IS NOT NULL AND (ins.id IS NULL OR ins.invoice_id <> c.invoice_id))""",
+        ),
     }
     violations = {}
     for label, (available, statement) in checks.items():
@@ -157,6 +200,24 @@ def upgrade():
         ("company_id", "id"),
         "uq_supplier_company_id",
     )
+    _ensure_unique(
+        bind,
+        "procurement_purchase_orders",
+        ("company_id", "id"),
+        "uq_po_company_id",
+    )
+    _ensure_unique(
+        bind,
+        "accounts_invoices",
+        ("company_id", "id"),
+        "uq_accounts_invoice_company_id",
+    )
+    _ensure_unique(
+        bind,
+        "accounts_installments",
+        ("invoice_id", "id"),
+        "uq_accounts_installment_invoice_id",
+    )
 
     _ensure_fk(
         bind, "company_employee_profiles", "fk_employee_profile_company_membership",
@@ -195,6 +256,51 @@ def upgrade():
     )
 
     _ensure_fk(
+        bind, "procurement_purchase_orders", "fk_po_company_award_decision",
+        ("company_id", "award_decision_id"), "procurement_award_decisions",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "procurement_purchase_orders", "fk_po_company_rfq",
+        ("company_id", "rfq_id"), "procurement_rfqs",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "procurement_purchase_orders", "fk_po_company_supplier",
+        ("company_id", "supplier_id"), "procurement_suppliers",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "procurement_manual_purchase_orders", "fk_manual_po_company_supplier",
+        ("company_id", "supplier_id"), "procurement_suppliers",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "accounts_invoices", "fk_ap_invoice_company_supplier",
+        ("company_id", "supplier_id"), "procurement_suppliers",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "accounts_invoices", "fk_ap_invoice_company_purchase_order",
+        ("company_id", "purchase_order_id"), "procurement_purchase_orders",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "accounts_invoices", "fk_ap_invoice_company_manual_purchase_order",
+        ("company_id", "manual_purchase_order_id"), "procurement_manual_purchase_orders",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "accounts_cheque_requests", "fk_cheque_request_company_invoice",
+        ("company_id", "invoice_id"), "accounts_invoices",
+        ("company_id", "id"),
+    )
+    _ensure_fk(
+        bind, "accounts_cheque_requests", "fk_cheque_request_invoice_installment",
+        ("invoice_id", "installment_id"), "accounts_installments",
+        ("invoice_id", "id"),
+    )
+    _ensure_fk(
         bind, "procurement_award_decisions", "fk_award_decision_company_rfq",
         ("company_id", "rfq_id"), "procurement_rfqs",
         ("company_id", "id"),
@@ -229,6 +335,15 @@ def downgrade():
         ("membership_permission_audits", "fk_membership_permission_audit_company_membership"),
         ("procurement_award_audits", "fk_award_audit_company_decision"),
         ("procurement_award_decisions", "fk_award_decision_company_supplier"),
+        ("accounts_cheque_requests", "fk_cheque_request_invoice_installment"),
+        ("accounts_cheque_requests", "fk_cheque_request_company_invoice"),
+        ("accounts_invoices", "fk_ap_invoice_company_manual_purchase_order"),
+        ("accounts_invoices", "fk_ap_invoice_company_purchase_order"),
+        ("accounts_invoices", "fk_ap_invoice_company_supplier"),
+        ("procurement_manual_purchase_orders", "fk_manual_po_company_supplier"),
+        ("procurement_purchase_orders", "fk_po_company_supplier"),
+        ("procurement_purchase_orders", "fk_po_company_rfq"),
+        ("procurement_purchase_orders", "fk_po_company_award_decision"),
         ("procurement_award_decisions", "fk_award_decision_company_rfq"),
     ):
         if table in _tables(bind) and _has_fk(bind, table, name):
@@ -269,3 +384,10 @@ def downgrade():
             "procurement_suppliers",
             type_="unique",
         )
+    for table, columns, name in (
+        ("accounts_installments", ("invoice_id", "id"), "uq_accounts_installment_invoice_id"),
+        ("accounts_invoices", ("company_id", "id"), "uq_accounts_invoice_company_id"),
+        ("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id"),
+    ):
+        if table in _tables(bind) and _has_unique(bind, table, columns):
+            op.drop_constraint(name, table, type_="unique")

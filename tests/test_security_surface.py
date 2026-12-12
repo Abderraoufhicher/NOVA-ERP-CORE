@@ -54,13 +54,33 @@ def catalog_client():
             stock_qty=37,
         )
         db.add(product)
+        unapproved_store = Store(
+            owner_id=owner.id,
+            name="Pending Shop",
+            description="Must not appear in the public catalogue",
+            city="Dubai",
+            phone="+971500000003",
+            is_approved=False,
+        )
+        db.add(unapproved_store)
+        db.flush()
+        db.add(Product(
+            store_id=unapproved_store.id,
+            name="Pending Item",
+            description="Must not appear publicly",
+            category="General",
+            unit="piece",
+            price=Decimal("29.95"),
+            stock_qty=12,
+        ))
         db.commit()
         store_id = store.id
+        unapproved_store_id = unapproved_store.id
 
     app.dependency_overrides[get_db] = override_get_db
     try:
         with TestClient(app) as client:
-            yield client, store_id
+            yield client, store_id, unapproved_store_id
     finally:
         app.dependency_overrides.pop(get_db, None)
         Base.metadata.drop_all(bind=engine)
@@ -68,7 +88,7 @@ def catalog_client():
 
 
 def test_public_store_catalogue_uses_an_allowlist(catalog_client):
-    client, store_id = catalog_client
+    client, store_id, unapproved_store_id = catalog_client
 
     listing = client.get("/stores")
     detail = client.get(f"/stores/{store_id}")
@@ -76,6 +96,7 @@ def test_public_store_catalogue_uses_an_allowlist(catalog_client):
     assert listing.status_code == 200
     assert detail.status_code == 200
     assert len(listing.json()) == 1
+    assert client.get(f"/stores/{unapproved_store_id}").status_code == 404
 
     for store in [listing.json()[0], detail.json()]:
         assert set(store) == {"id", "name", "description", "city", "phone"}
@@ -84,7 +105,7 @@ def test_public_store_catalogue_uses_an_allowlist(catalog_client):
 
 
 def test_public_product_catalogue_does_not_disclose_exact_stock(catalog_client):
-    client, store_id = catalog_client
+    client, store_id, unapproved_store_id = catalog_client
 
     listing = client.get("/products")
     nested = client.get(f"/stores/{store_id}/products")
@@ -92,6 +113,8 @@ def test_public_product_catalogue_does_not_disclose_exact_stock(catalog_client):
     assert listing.status_code == 200
     assert nested.status_code == 200
     assert len(listing.json()) == 1
+    assert client.get(f"/stores/{unapproved_store_id}/products").status_code == 404
+    assert all(item["name"] != "Pending Item" for item in listing.json())
 
     for product in [listing.json()[0], nested.json()[0]]:
         assert set(product) == {
@@ -102,7 +125,7 @@ def test_public_product_catalogue_does_not_disclose_exact_stock(catalog_client):
 
 
 def test_api_documentation_is_disabled_by_default(catalog_client):
-    client, _ = catalog_client
+    client, _, _ = catalog_client
 
     for path in ("/docs", "/redoc", "/openapi.json"):
         response = client.get(path)
@@ -110,7 +133,7 @@ def test_api_documentation_is_disabled_by_default(catalog_client):
 
 
 def test_frontend_origin_cors_preflight_is_allowed(catalog_client):
-    client, _ = catalog_client
+    client, _, _ = catalog_client
 
     response = client.options(
         "/auth/login",

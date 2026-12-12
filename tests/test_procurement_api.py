@@ -1769,7 +1769,7 @@ def test_read_only_member_cannot_submit_external_agent_task(
     client, active_user, user_one, _ = procurement_client
     company = create_company(client)
     set_membership_role(
-        active_user, company["id"], user_one.id, "viewer",
+        active_user, company["id"], user_one.id, "procurement_user",
     )
     monkeypatch.setenv("NOVA_AGENT_BRIDGE_URL", "https://bridge.invalid")
     monkeypatch.setenv("NOVA_AGENT_BRIDGE_TOKEN", "x" * 48)

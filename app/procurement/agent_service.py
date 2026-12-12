@@ -159,6 +159,8 @@ def get_company_historical_prices(
             ProcurementRFQ.company_id == company_id,
             ProcurementRFQSupplier.company_id == company_id,
             ProcurementRFQSupplier.rfq_id == ProcurementRFQ.id,
+            ProcurementQuotation.rfq_id == ProcurementRFQ.id,
+            ProcurementQuotationItem.rfq_id == ProcurementRFQ.id,
         )
     )
     if material:

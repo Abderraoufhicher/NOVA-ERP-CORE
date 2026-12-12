@@ -368,11 +368,13 @@ def build_decision_snapshot(
 
 def latest_resubmission_actor(
     db: Session,
+    company_id: str,
     decision_id: str,
 ) -> int | None:
     event = db.scalar(
         select(ProcurementAwardAudit)
         .where(
+            ProcurementAwardAudit.company_id == company_id,
             ProcurementAwardAudit.decision_id == decision_id,
             ProcurementAwardAudit.action == "decision_resubmitted",
         )
@@ -416,7 +418,8 @@ def create_award_decision(
 
     existing = db.scalar(
         select(ProcurementAwardDecision).where(
-            ProcurementAwardDecision.rfq_id == rfq_id
+            ProcurementAwardDecision.company_id == company_id,
+            ProcurementAwardDecision.rfq_id == rfq_id,
         )
     )
 
@@ -659,6 +662,7 @@ def review_award_decision(
 
     resubmitter_id = latest_resubmission_actor(
         db,
+        company_id,
         decision.id,
     )
 

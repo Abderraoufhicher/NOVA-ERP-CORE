@@ -6,6 +6,7 @@ import re
 from hashlib import sha256
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from io import BytesIO
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -46,6 +47,19 @@ router = APIRouter(prefix="/procurement/companies/{company_id}/accounts", tags=[
 
 class InventoryTaxReplayPreviewInput(BaseModel):
     exchange_rate: Decimal = Field(gt=0, max_digits=18, decimal_places=8)
+
+def _safe_attachment_filename(value: str | None) -> str:
+    name = (value or "attachment").replace("\\", "/").split("/")[-1]
+    name = "".join(char for char in name if ord(char) >= 32 and ord(char) != 127)
+    name = name.replace('"', "").strip()[:255]
+    return name or "attachment"
+
+
+def _attachment_content_disposition(value: str | None) -> str:
+    name = _safe_attachment_filename(value)
+    fallback = name.encode("ascii", "ignore").decode("ascii")
+    fallback = re.sub(r"[^A-Za-z0-9._ -]", "_", fallback).strip(" .") or "attachment"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 CLERK_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
@@ -1032,7 +1046,7 @@ async def upload_invoice(
     user: User = Depends(get_current_user),
 ):
     _member(db, company_id, user)
-    name = (file.filename or "invoice").replace("\\", "/").split("/")[-1].replace(chr(34), "").replace("\r", "").replace("\n", "")[:255]
+    name = _safe_attachment_filename(file.filename or "invoice")
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
         raise HTTPException(415, "Upload a PDF, JPG, PNG or WEBP invoice")
@@ -2931,7 +2945,7 @@ def download_invoice(company_id: str, invoice_id: str, db: Session = Depends(get
     if row is None:
         raise HTTPException(404, "Invoice not found")
     return StreamingResponse(BytesIO(row.file_data), media_type=row.content_type,
-        headers={"Content-Disposition": f'attachment; filename="{row.original_filename}"'})
+        headers={"Content-Disposition": _attachment_content_disposition(row.original_filename)})
 
 
 def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Session, user: User, decision: str):
@@ -3604,7 +3618,7 @@ async def upload_cheque_request_attachment(company_id: str, request_id: str, fil
         ChequeRequestAttachment.cheque_request_id == row.id,
     )) is not None:
         raise HTTPException(409, "A file is already attached to this cheque request")
-    filename = (file.filename or "attachment").replace(chr(92), "/").split("/")[-1].replace(chr(34), "")[:255]
+    filename = _safe_attachment_filename(file.filename)
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
         raise HTTPException(415, "Upload a PDF, JPG, PNG or WEBP file")
@@ -3632,8 +3646,7 @@ def download_cheque_request_attachment(company_id: str, request_id: str, db: Ses
     ))
     if attachment is None:
         raise HTTPException(404, "No file is attached to this cheque request")
-    safe_name = attachment.original_filename.replace(chr(34), "")
-    return StreamingResponse(BytesIO(attachment.file_data), media_type=attachment.content_type, headers={"Content-Disposition": "attachment; filename=" + chr(34) + safe_name + chr(34)})
+    return StreamingResponse(BytesIO(attachment.file_data), media_type=attachment.content_type, headers={"Content-Disposition": _attachment_content_disposition(attachment.original_filename)})
 
 
 @router.get("/cheque-requests/eligible-invoices")

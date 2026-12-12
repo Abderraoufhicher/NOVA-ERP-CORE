@@ -90,7 +90,7 @@ def _preflight_company_links(bind, tables):
                 violations[label] = count
     if violations:
         raise RuntimeError(
-            "HR tenant-integrity migration blocked: inconsistent legacy references "
+            "Tenant-integrity migration blocked: inconsistent legacy references "
             f"must be reviewed and repaired before applying constraints: {violations}"
         )
 

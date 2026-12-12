@@ -262,7 +262,7 @@ def prepare_bank_transfer(company_id: str, payload: BankTransferInput,
             currency=source.currency, exchange_rate=rate, reference_type="bank_transfer",
             reference_id=payload.reference.strip(), idempotency_key=f"bank-transfer:{key}",
             lines=[general_ledger.JournalLineInput(**item) for item in lines],
-        ), user, db,
+        ), user, db, allow_bank_transfer=True,
     )
     return {"journal_entry_id": journal["id"], "entry_number": journal["entry_number"],
             "status": journal["status"], "currency": source.currency,

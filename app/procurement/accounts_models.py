@@ -90,6 +90,7 @@ class AccountsInvoiceLine(Base):
         ),
         UniqueConstraint("invoice_id", "purchase_order_item_id", name="uq_invoice_line_award_po_line"),
         UniqueConstraint("invoice_id", "manual_purchase_order_item_id", name="uq_invoice_line_manual_po_line"),
+        UniqueConstraint("company_id", "invoice_id", "id", name="uq_accounts_invoice_line_company_invoice_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

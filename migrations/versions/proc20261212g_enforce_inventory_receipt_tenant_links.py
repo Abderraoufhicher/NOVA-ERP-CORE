@@ -159,11 +159,11 @@ def upgrade():
            OR (m.bin_id IS NOT NULL AND
                (b.id IS NULL OR m.company_id <> b.company_id OR m.warehouse_id <> b.warehouse_id))
            OR (m.receipt_line_id IS NOT NULL AND
-               (rl.id IS NULL OR m.company_id <> rl.company_id OR m.item_id <> rl.item_id
-                OR r.id IS NULL OR m.warehouse_id <> r.warehouse_id))
+               (rl.id IS NULL OR r.id IS NULL OR m.company_id <> r.company_id
+                OR m.item_id <> rl.item_id OR m.warehouse_id <> r.warehouse_id))
            OR (m.source_receipt_line_id IS NOT NULL AND
-               (mrl.id IS NULL OR m.company_id <> mrl.company_id OR m.item_id <> mrl.item_id
-                OR mr.id IS NULL OR m.warehouse_id <> mr.warehouse_id))
+               (mrl.id IS NULL OR mr.id IS NULL OR m.company_id <> mr.company_id
+                OR m.item_id <> mrl.item_id OR m.warehouse_id <> mr.warehouse_id))
            OR (m.receipt_line_id IS NOT NULL AND m.source_receipt_line_id IS NOT NULL)
         """)
 

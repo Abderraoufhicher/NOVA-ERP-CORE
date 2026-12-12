@@ -24,7 +24,7 @@ const COPY = {
     source: "المصدر", recommendation: "الإجراء المقترح",
     acknowledge: "استلام للمراجعة", resolve: "تأكيد المعالجة", reopen: "إعادة فتح",
     error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص", assessmentDone: "اكتمل تحليل ASI:One", assessmentPartial: "اكتمل التحليل جزئياً؛ راجع التقارير الناقصة.", assessmentUnavailable: "تعذر إكمال تحليل ASI:One؛ تحقق من الاتصال والإعدادات.",
-    assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء ASI:One", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء ASI:One", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات", assessmentUnavailable: "لم يتوفر شرح إضافي لهذا الفحص. راجع سجل الخطأ والمستند المصدر.",
+    assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء ASI:One", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء ASI:One", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات", noAssessmentDetail: "لم يتوفر شرح إضافي لهذا الفحص. راجع سجل الخطأ والمستند المصدر.",
   },
   en: {
     title: "Accounting AI monitoring",
@@ -41,7 +41,7 @@ const COPY = {
     source: "Source", recommendation: "Recommended action",
     acknowledge: "Acknowledge", resolve: "Mark resolved", reopen: "Reopen",
     error: "Could not load audit reports.", runDone: "Audit completed", assessmentDone: "ASI:One assessment completed", assessmentPartial: "Assessment partially completed; review incomplete reports.", assessmentUnavailable: "ASI:One assessment could not be completed; check connectivity and configuration.",
-    assign: "Assigned to staff", details: "Details", agentReport: "ASI:One agent report", agentNextAction: "Next review step", askAgents: "Ask ASI:One", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments", assessmentUnavailable: "No additional explanation is available. Review the finding and its source record.",
+    assign: "Assigned to staff", details: "Details", agentReport: "ASI:One agent report", agentNextAction: "Next review step", askAgents: "Ask ASI:One", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments", noAssessmentDetail: "No additional explanation is available. Review the finding and its source record.",
   },
   fr: {
     title: "Surveillance comptable par IA",
@@ -58,7 +58,7 @@ const COPY = {
     source: "Source", recommendation: "Action recommandée",
     acknowledge: "Prendre en charge", resolve: "Marquer comme résolue", reopen: "Rouvrir",
     error: "Impossible de charger les rapports.", runDone: "Audit terminé", assessmentDone: "Analyse ASI:One terminée", assessmentPartial: "Analyse partielle ; vérifiez les rapports incomplets.", assessmentUnavailable: "L’analyse ASI:One n’a pas abouti ; vérifiez la connexion et la configuration.",
-    assign: "Assigné", details: "Détails", agentReport: "Rapport ASI:One", agentNextAction: "Étape suivante", askAgents: "Interroger ASI:One", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables", assessmentUnavailable: "Aucune explication supplémentaire. Vérifiez l’anomalie et son document source.",
+    assign: "Assigné", details: "Détails", agentReport: "Rapport ASI:One", agentNextAction: "Étape suivante", askAgents: "Interroger ASI:One", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables", noAssessmentDetail: "Aucune explication supplémentaire. Vérifiez l’anomalie et son document source.",
   },
 };
 
@@ -195,7 +195,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
             <p>{report.summary}</p>
             {(report.assessments || []).map((item, index) => <div className="naia-recommend" key={item.finding_id || index}>
               <strong>{item.title || item.finding_title || t.details}</strong>
-              <p>{item.summary || item.explanation || t.assessmentUnavailable}</p>
+              <p>{item.summary || item.explanation || t.noAssessmentDetail}</p>
               {(item.next_action || item.action) && <p><strong>{t.agentNextAction}: </strong>{item.next_action || item.action}</p>}
             </div>)}
             {(report.caveats || []).map((item, index) => <small key={index} style={{color:"var(--muted,#888)"}}>{String(item)}</small>)}

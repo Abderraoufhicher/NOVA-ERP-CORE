@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
-    DateTime, ForeignKey, JSON, Numeric, String, Text,
+    DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
     UniqueConstraint, select,
 )
 from sqlalchemy.exc import IntegrityError
@@ -51,6 +51,25 @@ class PurchaseOrder(Base):
     __table_args__ = (
         UniqueConstraint("award_decision_id", name="uq_po_award_decision"),
         UniqueConstraint("company_id", "po_number", name="uq_po_company_number"),
+        UniqueConstraint("company_id", "id", name="uq_po_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "award_decision_id"],
+            ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
+            name="fk_po_company_award_decision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_po_company_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_po_company_supplier",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)

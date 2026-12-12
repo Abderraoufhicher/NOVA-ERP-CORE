@@ -426,7 +426,7 @@ def test_inventory_cost_journal_cannot_post_without_valuation_source(bank_contex
 
 
 
-def test_bank_transfer_is_company_scoped_balanced_and_idempotent(bank_context):
+def test_bank_transfer_is_company_scoped_balanced_and_idempotent(bank_context, monkeypatch):
     c = bank_context
     today = date.today()
     destination_gl = LedgerAccount(
@@ -487,6 +487,13 @@ def test_bank_transfer_is_company_scoped_balanced_and_idempotent(bank_context):
         JournalEntry.company_id == c["company"].id,
         JournalEntry.reference_type == "bank_transfer",
     )) == 1
+
+    monkeypatch.setattr(general_ledger, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
+    posted = general_ledger.post_entry(
+        c["company"].id, journal.id, c["user"], c["db"],
+    )
+    assert posted["status"] == "posted"
 
 
 

@@ -128,6 +128,7 @@ class InventoryBin(Base):
     __table_args__ = (
         UniqueConstraint("warehouse_id", "bin_code", name="uq_inventory_bin_warehouse_code"),
         UniqueConstraint("company_id", "id", name="uq_inventory_bin_company_id"),
+        UniqueConstraint("company_id", "warehouse_id", "id", name="uq_inventory_bin_company_warehouse_id"),
         ForeignKeyConstraint(
             ["company_id", "warehouse_id"],
             ["inventory_warehouses.company_id", "inventory_warehouses.id"],
@@ -158,6 +159,24 @@ class InventoryBalance(Base):
             "warehouse_id", "item_id", "bin_id",
             name="uq_inventory_balance_warehouse_item_bin",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_balance_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_balance_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id", "bin_id"],
+            ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+            name="fk_inventory_balance_company_warehouse_bin",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "quantity >= 0",
             name="ck_inventory_balance_quantity_nonnegative",
@@ -170,13 +189,9 @@ class InventoryBalance(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
-    bin_id: Mapped[str] = mapped_column(ForeignKey("inventory_bins.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    bin_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), default=Decimal("0"), nullable=False
     )
@@ -490,6 +505,7 @@ class InventoryLot(Base):
         UniqueConstraint("company_id", "item_id", "lot_number", name="uq_inventory_lot_company_item_number"),
         Index("uq_inventory_lot_company_item_number_ci", "company_id", "item_id", text("lower(lot_number)"), unique=True),
         UniqueConstraint("company_id", "id", name="uq_inventory_lot_company_id"),
+        UniqueConstraint("company_id", "item_id", "id", name="uq_inventory_lot_company_item_id"),
         CheckConstraint("expiry_date IS NULL OR manufacture_date IS NULL OR expiry_date >= manufacture_date",
                         name="ck_inventory_lot_dates_order"),
         ForeignKeyConstraint(["company_id", "item_id"], ["inventory_items.company_id", "inventory_items.id"],
@@ -511,14 +527,20 @@ class InventoryLotBalance(Base):
     __table_args__ = (
         UniqueConstraint("warehouse_id", "item_id", "bin_id", "lot_id", name="uq_inventory_lot_balance_location"),
         CheckConstraint("quantity >= 0", name="ck_inventory_lot_balance_nonnegative"),
-        ForeignKeyConstraint(["company_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.id"],
-                             name="fk_inventory_lot_balance_company_lot", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "warehouse_id"], ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+                             name="fk_inventory_lot_balance_company_warehouse", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "item_id"], ["inventory_items.company_id", "inventory_items.id"],
+                             name="fk_inventory_lot_balance_company_item", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "warehouse_id", "bin_id"], ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+                             name="fk_inventory_lot_balance_company_warehouse_bin", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "item_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.item_id", "inventory_lots.id"],
+                             name="fk_inventory_lot_balance_company_item_lot", ondelete="RESTRICT"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
-    item_id: Mapped[str] = mapped_column(ForeignKey("inventory_items.id"), nullable=False, index=True)
-    bin_id: Mapped[str] = mapped_column(ForeignKey("inventory_bins.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    bin_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     lot_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, onupdate=inventory_now, nullable=False)
@@ -536,16 +558,26 @@ class InventorySerial(Base):
                              name="fk_inventory_serial_company_item", ondelete="RESTRICT"),
         ForeignKeyConstraint(["company_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.id"],
                              name="fk_inventory_serial_company_lot", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "item_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.item_id", "inventory_lots.id"],
+                             name="fk_inventory_serial_company_item_lot", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "current_warehouse_id"], ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+                             name="fk_inventory_serial_company_current_warehouse", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "current_warehouse_id", "current_bin_id"], ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+                             name="fk_inventory_serial_company_current_warehouse_bin", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "last_movement_id"], ["inventory_movements.company_id", "inventory_movements.id"],
+                             name="fk_inventory_serial_company_last_movement", ondelete="RESTRICT"),
+        CheckConstraint("current_bin_id IS NULL OR current_warehouse_id IS NOT NULL",
+                        name="ck_inventory_serial_bin_requires_warehouse"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     serial_number: Mapped[str] = mapped_column(String(120), nullable=False)
     lot_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    current_warehouse_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=True, index=True)
-    current_bin_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_bins.id"), nullable=True, index=True)
+    current_warehouse_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    current_bin_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="in_stock", nullable=False, index=True)
-    last_movement_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_movements.id"), nullable=True)
+    last_movement_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)
 

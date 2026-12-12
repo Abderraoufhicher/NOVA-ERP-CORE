@@ -142,7 +142,17 @@ def build_rfq_response(
     items = list(
         db.scalars(
             select(ProcurementRFQItem)
-            .where(ProcurementRFQItem.rfq_id == rfq.id)
+            .outerjoin(
+                PurchaseRequestItem,
+                PurchaseRequestItem.id == ProcurementRFQItem.source_purchase_request_item_id,
+            )
+            .where(
+                ProcurementRFQItem.rfq_id == rfq.id,
+                (
+                    ProcurementRFQItem.source_purchase_request_item_id.is_(None)
+                    | (PurchaseRequestItem.purchase_request_id == rfq.purchase_request_id)
+                ),
+            )
             .order_by(ProcurementRFQItem.id)
         ).all()
     )
@@ -150,7 +160,14 @@ def build_rfq_response(
     suppliers = list(
         db.scalars(
             select(ProcurementRFQSupplier)
-            .where(ProcurementRFQSupplier.rfq_id == rfq.id)
+            .join(
+                ProcurementSupplier,
+                ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+            )
+            .where(
+                ProcurementRFQSupplier.rfq_id == rfq.id,
+                ProcurementSupplier.company_id == rfq.company_id,
+            )
             .order_by(ProcurementRFQSupplier.created_at)
         ).all()
     )
@@ -417,7 +434,14 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
     rfq = get_rfq_or_404(db, company_id, rfq_id, for_update=True)
     if rfq.status not in ("draft", "partially_issued"): raise HTTPException(status_code=409, detail="Only draft or partially issued RFQs can be issued or retried")
     items = list(db.scalars(select(ProcurementRFQItem).where(ProcurementRFQItem.rfq_id == rfq.id)).all())
-    invitations = list(db.scalars(select(ProcurementRFQSupplier).where(ProcurementRFQSupplier.rfq_id == rfq.id)).all())
+    invitations = list(db.scalars(
+        select(ProcurementRFQSupplier)
+        .join(ProcurementSupplier, ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id)
+        .where(
+            ProcurementRFQSupplier.rfq_id == rfq.id,
+            ProcurementSupplier.company_id == company_id,
+        )
+    ).all())
     if not items or not invitations: raise HTTPException(status_code=409, detail="RFQ must contain at least one item and one supplier")
     validate_closing_date(rfq.closing_at)
     failures = []
@@ -487,8 +511,26 @@ def get_rfq_agent_status(company_id: str, rfq_id: str, db: Session = Depends(get
 @router.get("/companies/{company_id}/rfqs/{rfq_id}/communications")
 def get_rfq_communications(company_id: str, rfq_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_company_access(db, company_id, user); rfq = get_rfq_or_404(db, company_id, rfq_id)
-    logs = list(db.scalars(select(RFQCommunicationLog).where(RFQCommunicationLog.rfq_id == rfq.id).order_by(RFQCommunicationLog.created_at.desc())).all())
-    audits = list(db.scalars(select(EmailSenderAudit).where(EmailSenderAudit.rfq_id == rfq.id).order_by(EmailSenderAudit.created_at.desc())).all())
+    logs = list(db.scalars(
+        select(RFQCommunicationLog)
+        .join(
+            ProcurementRFQSupplier,
+            ProcurementRFQSupplier.id == RFQCommunicationLog.rfq_supplier_id,
+        )
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
+        .where(
+            RFQCommunicationLog.rfq_id == rfq.id,
+            ProcurementSupplier.company_id == company_id,
+        )
+        .order_by(RFQCommunicationLog.created_at.desc())
+    ).all())
+    audits = list(db.scalars(select(EmailSenderAudit).where(
+        EmailSenderAudit.rfq_id == rfq.id,
+        EmailSenderAudit.company_id == company_id,
+    ).order_by(EmailSenderAudit.created_at.desc())).all())
     sender_by_recipient = {}
     for audit in audits:
         sender_by_recipient.setdefault(audit.recipient_email, {

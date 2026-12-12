@@ -21,7 +21,8 @@ from app.schemas import OrderCreate, OrderItemIn
 
 
 @pytest.fixture
-def db():
+def db(monkeypatch):
+    monkeypatch.setenv("NOVA_PLATFORM_OWNER_EMAIL", "owner@example.com")
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -56,6 +57,7 @@ def db():
                 role="store_owner",
             )
             admin = User(
+                email="owner@example.com",
                 phone="+44444444",
                 full_name="Admin",
                 hashed_password="x",

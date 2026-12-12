@@ -12,6 +12,10 @@ os.environ.setdefault("ALLOW_OPEN_REGISTRATION", "true")
 # (mandatory MFA for privileged roles) stays on. MFA policy tests opt back in
 # explicitly via monkeypatch.
 os.environ.setdefault("REQUIRE_MFA_FOR_PRIVILEGED_ROLES", "false")
+# Legacy store + developer runner are opt-in in production (default off);
+# existing fixtures exercise them, gate tests opt back out via monkeypatch.
+os.environ.setdefault("LEGACY_STORE_ENABLED", "true")
+os.environ.setdefault("DEVELOPER_RUNNER_ENABLED", "true")
 
 # PostgreSQL integration tests require an explicit opt-in.
 # Without it, a previously exported database URL is ignored.

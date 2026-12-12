@@ -462,6 +462,22 @@ def approve_development_request(company_id: str, request_id: str, payload: Devel
         raise HTTPException(status_code=404, detail="Development request not found")
     if item.status not in ("submitted", "changes_requested"):
         raise HTTPException(status_code=409, detail="This request is not awaiting approval")
+    # Maker-checker (batch 4, H11): approval unlocks arbitrary-Python source
+    # tests on the shared runner, so the author may not approve their own
+    # request when another company_admin could. Sole-admin companies keep
+    # the batch-3 waiver so single-operator tenants are not deadlocked.
+    if item.created_by == user.id:
+        other_admin = db.scalar(select(CompanyMembership).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.role == "company_admin",
+            CompanyMembership.is_active.is_(True),
+            CompanyMembership.user_id != user.id,
+        ))
+        if other_admin is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="The request author cannot approve their own development request; another company admin must approve it",
+            )
     item.status = "approved_for_sandbox"
     item.approved_by = user.id
     item.approved_at = datetime.now(timezone.utc)

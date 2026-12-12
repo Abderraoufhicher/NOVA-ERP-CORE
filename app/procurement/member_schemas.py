@@ -7,6 +7,25 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+# Canonical allowlist of company roles. Input schemas use the Literal
+# below so unknown/free-form roles are rejected with 422; members.py
+# re-checks against KNOWN_ROLES as defense in depth. The DB column is
+# still a free-form String(40) with a write-role default
+# ("procurement_user", is_active=True) -- tightening that needs a
+# migration (CHECK constraint + least-privilege defaults), out of
+# scope here.
+KNOWN_ROLES = (
+    "company_admin",
+    "company_admin_limited",
+    "procurement_manager",
+    "procurement_user",
+    "requester",
+    "viewer",
+    "accounts_manager",
+    "accounts_clerk",
+    "hr_manager",
+)
+
 MembershipRole = Literal[
     "company_admin",
     "company_admin_limited",
@@ -68,7 +87,9 @@ class MembershipOut(BaseModel):
     user_id: int
     email: str | None = None
     full_name: str | None = None
-    role: MembershipRole
+    # Output is plain str: a legacy row with an unknown role must not
+    # break listing (inputs remain Literal-restricted).
+    role: str
     can_approve_awards: bool = False
     is_active: bool
     created_at: datetime

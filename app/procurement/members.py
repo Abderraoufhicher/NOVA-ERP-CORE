@@ -13,6 +13,7 @@ from app.db import get_db
 from app.models import User
 from app.procurement.award_models import MembershipPermissionAudit
 from app.procurement.member_schemas import (
+    KNOWN_ROLES,
     MembershipInvite,
     MembershipInviteOut,
     MembershipOut,
@@ -147,6 +148,57 @@ def require_membership_manager(
     )
 
 
+# Roles a non-full-admin manager may assign or modify. Previously the
+# checks disagreed with each other (e.g. procurement_manager's allowlist
+# contained accounts roles that an earlier check always blocked, and a
+# limited admin could deactivate HR/accounts/procurement managers whose
+# roles they were forbidden to modify). One table now governs invite,
+# role change, deactivation, and reactivation.
+MANAGEABLE_ROLES = ("procurement_user", "requester", "viewer")
+
+
+def assert_known_role(role: str) -> None:
+    # Schemas already restrict roles to a Literal allowlist; this is
+    # defense in depth so a future schema change cannot reintroduce
+    # free-form role strings.
+    if role not in KNOWN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unknown company role: {role}",
+        )
+
+
+def assert_can_assign(actor_role: str, new_role: str) -> None:
+    """Who may grant a role. company_admin (and limited/HR/accounts)
+    can only be granted by a full company_admin; note invites cannot
+    grant company_admin at all (schema), only role promotion can."""
+    assert_known_role(new_role)
+    if actor_role == "company_admin":
+        return
+    if new_role not in MANAGEABLE_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Only the full company admin can assign administrator, "
+                "HR, accounting, or procurement manager roles"
+            ),
+        )
+
+
+def assert_can_modify(actor_role: str, target_role: str) -> None:
+    """Who may change/deactivate/reactivate a member with this role."""
+    if actor_role == "company_admin":
+        return
+    if target_role not in MANAGEABLE_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Only the full company admin can modify administrator, "
+                "HR, accounting, or procurement manager members"
+            ),
+        )
+
+
 def record_permission_change(
     db: Session,
     company_id: str,
@@ -210,28 +262,7 @@ def add_registered_employee(
         user,
     )
 
-    if payload.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor_membership.role != "company_admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can assign administrator, HR or accounting roles")
-    if actor_membership.role == "company_admin_limited" and payload.role not in ("procurement_user", "requester", "viewer"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Limited company admins can add procurement users, requesters or viewers only")
-
-    if (
-        actor_membership.role == "procurement_manager"
-        and payload.role not in (
-            "procurement_user",
-            "requester",
-            "viewer",
-            "accounts_manager",
-            "accounts_clerk",
-        )
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Procurement managers can add procurement users, "
-                "requesters or viewers only"
-            ),
-        )
+    assert_can_assign(actor_membership.role, payload.role)
 
     if (
         payload.can_approve_awards
@@ -282,7 +313,7 @@ def add_registered_employee(
         )
     )
 
-    if existing is not None:
+    if existing is not None and existing.is_active:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -291,31 +322,61 @@ def add_registered_employee(
             ),
         )
 
-    membership = CompanyMembership(
-        company_id=company_id,
-        user_id=employee.id,
-        role=payload.role,
-        can_approve_awards=payload.can_approve_awards,
-        is_active=True,
-    )
-
-    db.add(membership)
-    db.flush()
-
-    if payload.can_approve_awards:
+    if existing is not None:
+        # Deactivated member: re-inviting reactivates them with the
+        # requested role instead of leaving them permanently stuck
+        # behind a 409. The actor must also be allowed to modify the
+        # member's previous role.
+        assert_can_modify(actor_membership.role, existing.role)
+        before_state = {
+            "role": existing.role,
+            "can_approve_awards": bool(existing.can_approve_awards),
+            "is_active": False,
+        }
+        existing.role = payload.role
+        existing.can_approve_awards = payload.can_approve_awards
+        existing.is_active = True
+        membership = existing
+        db.flush()
         record_permission_change(
             db=db,
             company_id=company_id,
             target=membership,
             actor=user,
-            action="award_approval_granted",
-            before_state={
-                "role": payload.role,
-                "can_approve_awards": False,
-            },
+            action="member_reactivated",
+            before_state=before_state,
             after_state={
                 "role": payload.role,
-                "can_approve_awards": True,
+                "can_approve_awards": payload.can_approve_awards,
+                "is_active": True,
+            },
+        )
+    else:
+        # NOTE (residual): there is no pending-invite/consent state in
+        # the schema, so a verified registered user becomes an active
+        # member immediately. Mitigations: company_admin cannot be
+        # granted by invite at all, privileged roles require a full
+        # company_admin actor, and every addition is audited below.
+        membership = CompanyMembership(
+            company_id=company_id,
+            user_id=employee.id,
+            role=payload.role,
+            can_approve_awards=payload.can_approve_awards,
+            is_active=True,
+        )
+        db.add(membership)
+        db.flush()
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=membership,
+            actor=user,
+            action="member_added",
+            before_state={},
+            after_state={
+                "role": payload.role,
+                "can_approve_awards": payload.can_approve_awards,
+                "is_active": True,
             },
         )
 
@@ -349,10 +410,7 @@ def update_member_role(
         user,
     )
 
-    if payload.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor.role != "company_admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can assign administrator, HR or accounting roles")
-    if actor.role == "company_admin_limited" and payload.role not in ("procurement_user", "requester", "viewer"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Limited company admins can assign procurement users, requesters or viewers only")
+    assert_can_assign(actor.role, payload.role)
 
     target = get_membership_or_404(
         db,
@@ -360,38 +418,13 @@ def update_member_role(
         membership_id,
     )
 
-    if target.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor.role != "company_admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can modify administrator, HR or accounting roles")
-    if actor.role == "company_admin_limited" and target.role not in ("procurement_user", "requester", "viewer"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Limited company admins cannot modify privileged company roles")
+    assert_can_modify(actor.role, target.role)
 
     if target.user_id == user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot change your own company role",
         )
-
-    if actor.role in ("procurement_manager", "company_admin_limited"):
-        if target.role in ("company_admin", "company_admin_limited"):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Procurement managers cannot modify company admins",
-            )
-
-        if payload.role not in (
-            "procurement_user",
-            "requester",
-            "viewer",
-            "accounts_manager",
-            "accounts_clerk",
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Procurement managers cannot assign "
-                    "administrator or manager roles"
-                ),
-            )
 
     if target.role == "company_admin" and payload.role != "company_admin":
         if actor.role != "company_admin":
@@ -431,6 +464,22 @@ def update_member_role(
             },
         )
 
+    if target.role != payload.role:
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=target,
+            actor=user,
+            action="role_changed",
+            before_state={
+                "role": target.role,
+                "can_approve_awards": bool(target.can_approve_awards),
+            },
+            after_state={
+                "role": payload.role,
+                "can_approve_awards": bool(target.can_approve_awards),
+            },
+        )
     target.role = payload.role
 
     db.commit()
@@ -583,11 +632,7 @@ def deactivate_member(
             detail="You cannot deactivate your own membership",
         )
 
-    if target.role in ("company_admin", "company_admin_limited") and actor.role != "company_admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the full company admin can deactivate company administrators",
-        )
+    assert_can_modify(actor.role, target.role)
 
     if target.is_active:
         ensure_another_active_admin(
@@ -596,6 +641,23 @@ def deactivate_member(
             target,
         )
         target.is_active = False
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=target,
+            actor=user,
+            action="member_deactivated",
+            before_state={
+                "role": target.role,
+                "can_approve_awards": bool(target.can_approve_awards),
+                "is_active": True,
+            },
+            after_state={
+                "role": target.role,
+                "can_approve_awards": False,
+                "is_active": False,
+            },
+        )
 
     # Remove delegated approval as soon as the membership is deactivated.
     if target.can_approve_awards:
@@ -621,5 +683,58 @@ def deactivate_member(
 
     db.commit()
     db.refresh(target)
+
+    return membership_data(db, target)
+
+
+@router.patch(
+    "/{membership_id}/reactivate",
+    response_model=MembershipOut,
+)
+def reactivate_member(
+    company_id: str,
+    membership_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Reactivate a deactivated member (previously impossible: invite
+    returned 409 for the existing record and no endpoint flipped
+    is_active back). Same guards as deactivation; audited."""
+    actor = require_membership(
+        company_id,
+        db,
+        user,
+        allowed_roles=("company_admin", "company_admin_limited"),
+    )
+
+    target = get_membership_or_404(
+        db,
+        company_id,
+        membership_id,
+    )
+
+    assert_can_modify(actor.role, target.role)
+
+    if not target.is_active:
+        target.is_active = True
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=target,
+            actor=user,
+            action="member_reactivated",
+            before_state={
+                "role": target.role,
+                "can_approve_awards": bool(target.can_approve_awards),
+                "is_active": False,
+            },
+            after_state={
+                "role": target.role,
+                "can_approve_awards": bool(target.can_approve_awards),
+                "is_active": True,
+            },
+        )
+        db.commit()
+        db.refresh(target)
 
     return membership_data(db, target)

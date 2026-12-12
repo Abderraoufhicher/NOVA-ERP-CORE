@@ -100,7 +100,7 @@ def test_public_store_catalogue_uses_an_allowlist(catalog_client):
     assert client.get(f"/stores/{unapproved_store_id}").status_code == 404
 
     for store in [listing.json()[0], detail.json()]:
-        assert set(store) == {"id", "name", "description", "city", "phone"}
+        assert set(store) == {"id", "name", "description", "city"}
         assert "owner_id" not in store
         assert "is_approved" not in store
 

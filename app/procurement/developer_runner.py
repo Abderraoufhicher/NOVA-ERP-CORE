@@ -11,7 +11,8 @@ from app.models import User
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit
 from app.procurement.developer_extensions import ADMIN_ROLES, membership, now
 from app.procurement.developer_runner_queue import (
-    enqueue_source_test, read_source_test_result, validate_source_bundle,
+    enqueue_source_test, read_source_test_result, source_bundle_hash,
+    validate_source_bundle,
 )
 from app.security import get_current_user
 
@@ -65,7 +66,7 @@ def run_source_tests(
     db.add(CompanyDevelopmentAudit(
         company_id=company_id, request_id=request_item.id, actor_id=user.id,
         action="isolated_source_test_queued",
-        details={"job_id": job_id, "file_count": len(files), "scope": "company_only"},
+        details={"job_id": job_id, "file_count": len(files), "source_sha256": source_bundle_hash(files), "scope": "company_only"},
     ))
     db.commit()
     return {

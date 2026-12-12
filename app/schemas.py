@@ -123,7 +123,6 @@ class PublicStoreOut(BaseModel):
     name: str
     description: str | None
     city: str
-    phone: str
 
 
 class ProductCreate(BaseModel):

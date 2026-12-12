@@ -66,12 +66,16 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal
+from app.db import Base, RLSCompanyContextMiddleware, engine, get_db, SessionLocal
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership, ProcurementRFQ
 from app.order_service import (
     OrderServiceError,
+    PublicStoreOut,
+    assert_legacy_store_admin,
     create_order_transaction,
+    is_legacy_store_admin,
+    require_legacy_store_enabled,
     update_order_status_transaction,
 )
 from app.schemas import (
@@ -81,7 +85,6 @@ from app.schemas import (
     ProductCreate,
     ProductOut,
     PublicProductOut,
-    PublicStoreOut,
     StoreCreate,
     StoreOut,
     AgentEventCreate,
@@ -195,6 +198,9 @@ app.include_router(manual_purchase_orders_router)
 # Purchase order audit history
 app.include_router(purchase_order_audit_router)
 
+
+# Opt-in PostgreSQL RLS company context (no-op unless RLS_ENABLED).
+app.add_middleware(RLSCompanyContextMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -377,18 +383,18 @@ def health():
 # STORES
 # =========================================================
 
-@app.post("/stores", response_model=StoreOut)
+@app.post("/stores", response_model=StoreOut, dependencies=[Depends(require_legacy_store_enabled)])
 def create_store(
     data: StoreCreate,
-    user: User = Depends(
-        require_roles("store_owner", "admin")
-    ),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if user.role != "store_owner" and not is_legacy_store_admin(user):
+        raise HTTPException(status_code=403, detail="Store owner access required")
     store = Store(
         **data.model_dump(),
         owner_id=user.id,
-        is_approved=user.role == "admin",
+        is_approved=is_legacy_store_admin(user),
     )
 
     db.add(store)
@@ -398,7 +404,7 @@ def create_store(
     return store
 
 
-@app.get("/stores", response_model=list[PublicStoreOut])
+@app.get("/stores", response_model=list[PublicStoreOut], dependencies=[Depends(require_legacy_store_enabled)])
 def list_stores(
     city: str | None = None,
     db: Session = Depends(get_db),
@@ -413,7 +419,7 @@ def list_stores(
     return list(db.scalars(query))
 
 
-@app.get("/stores/{store_id}", response_model=PublicStoreOut)
+@app.get("/stores/{store_id}", response_model=PublicStoreOut, dependencies=[Depends(require_legacy_store_enabled)])
 def get_store(
     store_id: int,
     db: Session = Depends(get_db),
@@ -436,15 +442,16 @@ def get_store(
 @app.post(
     "/stores/{store_id}/products",
     response_model=ProductOut,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def create_product(
     store_id: int,
     data: ProductCreate,
-    user: User = Depends(
-        require_roles("store_owner", "admin")
-    ),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if user.role != "store_owner" and not is_legacy_store_admin(user):
+        raise HTTPException(status_code=403, detail="Store owner access required")
     store = db.get(Store, store_id)
 
     if not store:
@@ -453,7 +460,7 @@ def create_product(
             detail="Store not found",
         )
 
-    if store.owner_id != user.id and user.role != "admin":
+    if store.owner_id != user.id and not is_legacy_store_admin(user):
         raise HTTPException(
             status_code=403,
             detail="Not your store",
@@ -474,6 +481,7 @@ def create_product(
 @app.get(
     "/stores/{store_id}/products",
     response_model=list[PublicProductOut],
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def list_products(
     store_id: int,
@@ -496,7 +504,7 @@ def list_products(
     )
 
 
-@app.get("/products", response_model=list[PublicProductOut])
+@app.get("/products", response_model=list[PublicProductOut], dependencies=[Depends(require_legacy_store_enabled)])
 def search_products(
     q: str | None = None,
     category: str | None = None,
@@ -529,6 +537,7 @@ def search_products(
     "/orders",
     response_model=OrderOut,
     status_code=201,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def create_order(
     data: OrderCreate,
@@ -562,7 +571,7 @@ def create_order(
         raise
 
 
-@app.get("/orders", response_model=list[OrderOut])
+@app.get("/orders", response_model=list[OrderOut], dependencies=[Depends(require_legacy_store_enabled)])
 def list_my_orders(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -578,7 +587,7 @@ def list_my_orders(
             )
         )
 
-    elif user.role != "admin":
+    elif not is_legacy_store_admin(user):
         query = query.where(
             Order.client_id == user.id
         )
@@ -596,6 +605,7 @@ def list_my_orders(
 @app.patch(
     "/orders/{order_id}/status",
     response_model=OrderOut,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def update_status(
     order_id: int,
@@ -636,11 +646,13 @@ def update_status(
 @app.get(
     "/admin/stores",
     response_model=list[StoreOut],
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def admin_pending(
-    user: User = Depends(require_roles("admin")),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_legacy_store_admin(user)
     return list(
         db.scalars(
             select(Store).where(
@@ -653,12 +665,14 @@ def admin_pending(
 @app.patch(
     "/admin/stores/{store_id}/approve",
     response_model=StoreOut,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def admin_approve_store(
     store_id: int,
-    user: User = Depends(require_roles("admin")),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_legacy_store_admin(user)
     store = db.get(Store, store_id)
 
     if not store:

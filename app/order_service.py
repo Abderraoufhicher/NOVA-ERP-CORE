@@ -1,11 +1,104 @@
 
+import os
 from collections import defaultdict
 from typing import Sequence
 
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models import Order, OrderItem, Product, Store, User
+
+
+# ---------------------------------------------------------------------------
+# Legacy store lockdown
+#
+# The public store/product/order system predates the tenant ERP and is not
+# part of it. It is disabled unless LEGACY_STORE_ENABLED=true is set
+# explicitly; when disabled every legacy endpoint must answer 404 (not 403)
+# so the surface is not advertised. The routes live in app/main.py, which
+# must attach ``Depends(require_legacy_store_enabled)`` to each legacy route
+# (POST/GET /stores, GET /stores/{id}, POST/GET /stores/{id}/products,
+# GET /products, POST/GET /orders, PATCH /orders/{id}/status,
+# GET /admin/stores, PATCH /admin/stores/{id}/approve). The order service
+# functions below enforce the same gate themselves as defense in depth.
+# ---------------------------------------------------------------------------
+
+LEGACY_STORE_ENABLED_ENV = "LEGACY_STORE_ENABLED"
+PLATFORM_OWNER_EMAIL_ENV = "NOVA_PLATFORM_OWNER_EMAIL"
+
+
+def legacy_store_enabled() -> bool:
+    """True only when the legacy store was explicitly opted in via env."""
+    return os.getenv(LEGACY_STORE_ENABLED_ENV, "").strip().lower() in (
+        "true",
+        "1",
+        "yes",
+        "on",
+    )
+
+
+def require_legacy_store_enabled() -> None:
+    """FastAPI dependency: 404 for every legacy store route when disabled."""
+    if not legacy_store_enabled():
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+def _platform_owner_email() -> str:
+    email = os.getenv(PLATFORM_OWNER_EMAIL_ENV, "").strip().lower()
+    if email:
+        return email
+    try:  # owner email may live only in the .env file loaded by settings
+        from app.config import settings
+
+        return (settings.nova_platform_owner_email or "").strip().lower()
+    except Exception:
+        return ""
+
+
+def is_legacy_store_admin(user: User) -> bool:
+    """Legacy-store administration is platform-owner only.
+
+    The global ``admin`` role alone is not sufficient, and delegated
+    platform-admin grants carry read-only scopes with no store scope, so
+    they do not qualify either. Fails closed when no owner email is set.
+    """
+    owner_email = _platform_owner_email()
+    return bool(
+        owner_email
+        and (getattr(user, "email", None) or "").strip().lower() == owner_email
+    )
+
+
+def assert_legacy_store_admin(user: User) -> User:
+    """Gate (404) then platform-owner check (403) for admin store routes."""
+    require_legacy_store_enabled()
+    if not is_legacy_store_admin(user):
+        raise HTTPException(
+            status_code=403, detail="Platform owner access required"
+        )
+    return user
+
+
+class PublicStoreOut(BaseModel):
+    """Public catalogue serializer: never expose seller phone/email.
+
+    app/main.py should import this instead of app.schemas.PublicStoreOut
+    (which still carries ``phone``), or drop ``phone`` there.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str | None
+    city: str
+
+
+def public_store_dict(store: Store) -> dict:
+    """Allowlisted public view of a store (no phone, email, or owner)."""
+    return PublicStoreOut.model_validate(store).model_dump()
 
 
 class OrderServiceError(Exception):
@@ -43,6 +136,10 @@ def create_order_transaction(
     items: Sequence[object],
 ) -> Order:
     """Create an order and reserve stock inside the caller's transaction."""
+    if not legacy_store_enabled():
+        raise OrderServiceError(404, "Not found")
+    if user.role != "client":
+        raise OrderServiceError(403, "Only clients may place orders")
     _require_active_transaction(db)
 
     if not items:
@@ -91,6 +188,7 @@ def create_order_transaction(
             update(Product)
             .where(
                 Product.id == product_id,
+                Product.store_id == store_id,
                 Product.stock_qty >= qty,
             )
             .values(stock_qty=Product.stock_qty - qty)
@@ -135,6 +233,8 @@ def update_order_status_transaction(
     new_status: str,
 ) -> Order:
     """Update an order and restore reserved stock exactly once on cancellation."""
+    if not legacy_store_enabled():
+        raise OrderServiceError(404, "Not found")
     _require_active_transaction(db)
 
     order = db.scalar(
@@ -155,7 +255,9 @@ def update_order_status_transaction(
 
     store = db.get(Store, order.store_id)
 
-    if user.role == "admin":
+    if is_legacy_store_admin(user):
+        # Platform owner only; the legacy global "admin" role no longer
+        # grants cross-store access on its own.
         pass
 
     elif user.role == "store_owner":
@@ -194,7 +296,10 @@ def update_order_status_transaction(
             list(
                 db.scalars(
                     select(Product)
-                    .where(Product.id.in_(product_ids))
+                    .where(
+                        Product.id.in_(product_ids),
+                        Product.store_id == order.store_id,
+                    )
                     .order_by(Product.id)
                     .with_for_update()
                 )

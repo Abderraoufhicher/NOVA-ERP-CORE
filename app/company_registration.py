@@ -4,8 +4,9 @@
 
 import html
 import logging
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -15,10 +16,10 @@ from app.auth_tokens import create_action_token, consume_action_token
 from app.config import settings
 from app.db import get_db
 from app.email_service import send_email
-from app.models import User
+from app.models import AuthActionToken, User
 from app.procurement.models import Company, CompanyMembership, AgentInstructionProfile
 from app.schemas import validate_email_address, validate_password_strength
-from app.security import hash_password
+from app.security import check_login_rate_limit, hash_password
 
 router = APIRouter(prefix="/auth", tags=["Company registration"])
 logger = logging.getLogger(__name__)
@@ -68,9 +69,113 @@ class ApprovalRequest(BaseModel):
     token: str = Field(min_length=30, max_length=200)
 
 
+# Anti-enumeration: every submission that is not a fresh, deliverable
+# request returns this exact body/status, so the endpoint never reveals
+# whether an email already has an account or a pending request.
+GENERIC_RESPONSE = {
+    "message": "Company registration request submitted. It is awaiting NOVA platform owner approval.",
+    "status": "pending_approval",
+}
+
+
+def _rate_limit(keys: list[str]) -> None:
+    """Reuse the login limiter (Redis-coordinated when configured, else
+    in-process) with registration-specific keys: per-IP and per-email caps
+    of settings.login_rate_limit_attempts per window."""
+    try:
+        check_login_rate_limit(keys)
+    except HTTPException as error:
+        if error.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many registration attempts. Please try again later.",
+                headers=error.headers,
+            ) from error
+        raise
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _reclaim_stale_pending(db: Session, user: User) -> bool:
+    """Delete a dead pending registration so the email can re-register.
+
+    A pending registration is reclaimable only when it can never be
+    approved: the applicant never verified, their sole membership is the
+    inactive admin membership of an inactive company, and no unused,
+    unexpired approval token remains (expired, consumed, or the owner
+    let it lapse -- there is no explicit rejection state). A still-valid
+    pending request is NOT reclaimable, so a third party cannot hijack
+    or squat-replace someone else's in-flight registration.
+    """
+    if user.email_verified:
+        return False
+    memberships = db.scalars(
+        select(CompanyMembership).where(CompanyMembership.user_id == user.id)
+    ).all()
+    if len(memberships) != 1:
+        return False
+    membership = memberships[0]
+    if membership.is_active or membership.role != "company_admin":
+        return False
+    company = db.get(Company, membership.company_id)
+    if company is None or company.is_active:
+        return False
+    other_members = db.scalar(
+        select(CompanyMembership.id).where(
+            CompanyMembership.company_id == company.id,
+            CompanyMembership.user_id != user.id,
+        )
+    )
+    if other_members is not None:
+        return False
+    now = datetime.now(timezone.utc)
+    tokens = db.scalars(
+        select(AuthActionToken).where(
+            AuthActionToken.user_id == user.id,
+            AuthActionToken.purpose == "company_approval",
+            AuthActionToken.used_at.is_(None),
+        )
+    ).all()
+    for token in tokens:
+        expires_at = token.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at > now:
+            return False  # approval still possible; do not disturb
+    _delete_pending(db, user, company, membership)
+    logger.info("Reclaimed stale pending company registration for re-registration")
+    return True
+
+
+def _delete_pending(db: Session, user: User, company: Company, membership: CompanyMembership) -> None:
+    """Remove a pending registration and all its artifacts.
+
+    Agent profiles have no cascade from the company row in every
+    dialect, so they are deleted explicitly. Caller commits.
+    """
+    for profile in db.scalars(
+        select(AgentInstructionProfile).where(
+            AgentInstructionProfile.company_id == company.id
+        )
+    ).all():
+        db.delete(profile)
+    for token in db.scalars(
+        select(AuthActionToken).where(AuthActionToken.user_id == user.id)
+    ).all():
+        db.delete(token)
+    db.delete(membership)
+    db.flush()
+    db.delete(company)
+    db.delete(user)
+    db.flush()
+
+
 @router.post("/company-registration-requests", status_code=status.HTTP_202_ACCEPTED)
 def submit_company_registration(
     data: CompanyRegistrationRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     owner_email = (settings.nova_platform_owner_email or "").strip()
@@ -81,12 +186,18 @@ def submit_company_registration(
         )
 
     email = data.email.strip().lower()
+    _rate_limit([
+        f"company-reg-ip:{_client_ip(request)}",
+        f"company-reg-email:{email}",
+    ])
     existing = db.scalar(select(User).where(User.email == email))
-    if existing is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This email is already registered. Sign in or use another email address.",
-        )
+    if existing is not None and not _reclaim_stale_pending(db, existing):
+        # Account exists or a valid request is already pending: respond
+        # exactly like a fresh submission (and spend similar hashing
+        # time) instead of leaking that fact with a 409.
+        hash_password(data.password)
+        db.rollback()
+        return dict(GENERIC_RESPONSE)
 
     user = User(
         email=email,
@@ -135,7 +246,7 @@ def submit_company_registration(
             expires_minutes=7 * 24 * 60,
         )
         approval_url = (
-            f"{settings.frontend_base_url}/?company_approval_token={approval_token}"
+            f"{settings.frontend_base_url}/#company_approval_token={approval_token}"
         )
         safe_company = html.escape(data.company_name)
         safe_legal = html.escape(data.legal_name or "Not provided")
@@ -171,11 +282,10 @@ def submit_company_registration(
         )
         db.commit()
     except IntegrityError:
+        # Email/phone uniqueness conflict: same generic response as a
+        # fresh submission so identifiers cannot be enumerated.
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This email or phone number is already registered.",
-        )
+        return dict(GENERIC_RESPONSE)
     except RuntimeError as error:
         db.rollback()
         logger.exception("Could not send company approval request email")
@@ -187,17 +297,19 @@ def submit_company_registration(
         db.rollback()
         raise
 
-    return {
-        "message": "Company registration request submitted. It is awaiting NOVA platform owner approval.",
-        "status": "pending_approval",
-    }
+    return dict(GENERIC_RESPONSE)
 
 
 @router.post("/company-registration-approval")
 def approve_company_registration(
     data: ApprovalRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    # Approval is a POST-only mutation (the emailed link only opens the
+    # frontend confirmation screen); the token is hashed at rest,
+    # single-use, and expires in 7 days. Rate-limit guessing attempts.
+    _rate_limit([f"company-approval-ip:{_client_ip(request)}"])
     action_token = consume_action_token(
         db=db,
         raw_token=data.token,
@@ -239,6 +351,15 @@ def approve_company_registration(
 
     company.is_active = True
     membership.is_active = True
+    # No other approval link for this applicant may remain usable.
+    for token in db.scalars(
+        select(AuthActionToken).where(
+            AuthActionToken.user_id == user.id,
+            AuthActionToken.purpose == "company_approval",
+            AuthActionToken.used_at.is_(None),
+        )
+    ).all():
+        token.used_at = datetime.now(timezone.utc)
     db.commit()
 
     try:
@@ -276,4 +397,57 @@ def approve_company_registration(
     return {
         "message": "Company approved. The applicant must verify their email before signing in.",
         "status": "approved",
+    }
+
+
+@router.post("/company-registration-rejection")
+def reject_company_registration(
+    data: ApprovalRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Owner rejects a pending request via the same one-time token.
+
+    Previously rejection meant ignoring the email, which left the
+    applicant's email squatted by a dead pending account until the
+    token expired. Rejecting deletes the pending company/applicant so
+    the email can register again immediately. POST-only, like approval.
+    """
+    _rate_limit([f"company-approval-ip:{_client_ip(request)}"])
+    action_token = consume_action_token(
+        db=db,
+        raw_token=data.token,
+        purpose="company_approval",
+    )
+    if action_token is None:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This approval link is invalid, expired, or already used.",
+        )
+    membership = db.scalar(
+        select(CompanyMembership)
+        .where(
+            CompanyMembership.user_id == action_token.user_id,
+            CompanyMembership.is_active.is_(False),
+        )
+        .order_by(CompanyMembership.created_at.desc())
+        .with_for_update()
+    )
+    user = db.get(User, action_token.user_id)
+    company = (
+        db.scalar(select(Company).where(Company.id == membership.company_id).with_for_update())
+        if membership is not None else None
+    )
+    if membership is None or user is None or company is None or company.is_active:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This company registration is no longer pending.",
+        )
+    _delete_pending(db, user, company, membership)
+    db.commit()
+    return {
+        "message": "Company registration rejected. The applicant may submit a new request.",
+        "status": "rejected",
     }

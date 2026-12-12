@@ -472,7 +472,14 @@ function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token");
-    const companyApprovalToken = params.get("company_approval_token");
+    // Approval token arrives in the URL fragment (never sent to servers);
+    // fall back to the legacy query parameter for old links.
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const companyApprovalToken =
+      hashParams.get("company_approval_token") || params.get("company_approval_token");
+    if (hashParams.get("company_approval_token")) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
     const path = window.location.pathname;
 
     if (companyApprovalToken) {

@@ -1,10 +1,14 @@
 -- =====================================================================
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
--- Branch rls-integration-completion @50138ce. Target head: fnpriv20261213a
+-- Branch rls-integration-completion (record `git rev-parse --short HEAD`
+-- of the checkout you run this from and include it with the output;
+-- no commit hash is hardcoded here). Target head: fnpriv20261213a
 --
--- HOW TO RUN (psql):
+-- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
+--   set -o pipefail
 --   psql "<connection>" -v ON_ERROR_STOP=1 -v app_role=<APP_DB_ROLE> \
---        -f docs/staging-operator-diagnostics.sql
+--        -f docs/staging-operator-diagnostics.sql 2>&1 | tee diagnostics-output.txt
+--   echo "psql exit status: ${PIPESTATUS[0]}"   # must be 0
 -- app_role MUST be the real application database role. If omitted/empty
 -- or nonexistent, role sections report BLOCKED (no role is assumed).
 -- Everything runs in BEGIN TRANSACTION READ ONLY ... ROLLBACK.
@@ -20,10 +24,22 @@
 \endif
 \echo === 0. Alembic version (target head fnpriv20261213a) ===
 BEGIN TRANSACTION READ ONLY;
-SELECT CASE WHEN to_regclass('public.alembic_version') IS NULL
-            THEN 'BLOCKED: alembic_version missing'
-            ELSE (SELECT string_agg(version_num, ',') FROM alembic_version)
-       END AS alembic_version;
+DO $diag$
+DECLARE v text;
+BEGIN
+  IF to_regclass('public.alembic_version') IS NULL THEN
+    RAISE NOTICE 'alembic_version | BLOCKED: alembic_version missing';
+  ELSIF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema='public'
+                      AND table_name='alembic_version'
+                      AND column_name='version_num') THEN
+    RAISE NOTICE 'alembic_version | BLOCKED: column alembic_version.version_num missing';
+  ELSE
+    EXECUTE 'SELECT string_agg(version_num, '','') FROM public.alembic_version' INTO v;
+    RAISE NOTICE 'alembic_version | %', coalesce(v, '(empty)');
+  END IF;
+END
+$diag$;
 
 \echo === 1. Preset tenant-context role/db settings (expect 0 rows) ===
 -- Only app.company_id / app.platform_access are shown; unrelated
@@ -374,29 +390,71 @@ pol AS (
   SELECT p.tablename, p.policyname, p.cmd, p.permissive, p.roles,
          p.qual, p.with_check,
          lower(regexp_replace(coalesce(p.qual,''), '\s', '', 'g')) AS qn,
-         lower(regexp_replace(coalesce(p.with_check,''), '\s', '', 'g')) AS wn
+         lower(regexp_replace(coalesce(p.with_check,''), '\s', '', 'g')) AS wn,
+         count(*) FILTER (WHERE p.policyname='tenant_isolation')
+           OVER (PARTITION BY p.tablename) AS tenant_isolation_count
   FROM pg_policies p JOIN expected e ON e.table_name = p.tablename
   WHERE p.schemaname = 'public'
+),
+eval AS (
+  SELECT *,
+    -- Command-applicable predicates: SELECT/DELETE use USING, INSERT
+    -- uses WITH CHECK (its USING is NULL by design, never "broad"),
+    -- UPDATE/ALL use both. A NULL in a non-applicable slot is ignored.
+    (cmd IN ('ALL','SELECT','UPDATE','DELETE')) AS using_applies,
+    (cmd IN ('ALL','INSERT','UPDATE')) AS check_applies,
+    -- Fail-closed shape: tenant column compared to nullif(GUC,'')
+    -- plus the explicit platform_access branch.
+    (qn LIKE '%nullif(current_setting(%app.company_id%'
+     AND qn LIKE '%app.platform_access%'
+     AND (qn LIKE '%company_id)::text=nullif%' OR qn LIKE '%id)::text=nullif%')) AS using_fail_closed,
+    (wn LIKE '%nullif(current_setting(%app.company_id%'
+     AND wn LIKE '%app.platform_access%'
+     AND (wn LIKE '%company_id)::text=nullif%' OR wn LIKE '%id)::text=nullif%')) AS check_fail_closed
+  FROM pol
 )
 SELECT tablename, policyname, cmd, permissive, roles,
        CASE
-         -- Broad/bypass verdicts first: a USING(true) policy must read as
-         -- BROAD even when it also has an unexpected name.
-         WHEN qn IN ('true','')
-              OR (cmd IN ('ALL','INSERT','UPDATE') AND wn IN ('true',''))
-           THEN 'BROAD_TRUE_OR_NULL'
-         WHEN qn LIKE '%isnull%' OR wn LIKE '%isnull%' THEN 'BYPASS_WHEN_UNSET'
-         WHEN policyname <> 'tenant_isolation' THEN 'UNEXPECTED_POLICY'
-         WHEN permissive <> 'PERMISSIVE' THEN 'RESTRICTIVE_REVIEW'
-         WHEN cmd <> 'ALL' THEN 'CMD_NOT_ALL'
-         WHEN qn NOT LIKE '%nullif(current_setting(%app.company_id%'
-              OR qn NOT LIKE '%app.platform_access%' THEN 'USING_NOT_FAIL_CLOSED'
-         WHEN wn NOT LIKE '%nullif(current_setting(%app.company_id%'
-              OR wn NOT LIKE '%app.platform_access%' THEN 'WITH_CHECK_NOT_FAIL_CLOSED'
-         WHEN qn <> wn THEN 'USING_WITH_CHECK_MISMATCH'
-         ELSE 'OK' END AS audit_result,
+         WHEN policyname='tenant_isolation' AND tenant_isolation_count > 1
+           THEN 'DUPLICATE_OR_CONFLICTING'
+         -- Explicitly broad applicable predicate (literal true only;
+         -- NULL in a non-applicable slot is not broad).
+         WHEN (using_applies AND qn = 'true')
+              OR (check_applies AND wn = 'true')
+           THEN 'BROAD_TRUE'
+         WHEN (using_applies AND qn LIKE '%isnull%')
+              OR (check_applies AND wn LIKE '%isnull%')
+           THEN 'BYPASS_WHEN_UNSET'
+         -- Role audit vs expected {public} for tenant_isolation.
+         WHEN policyname='tenant_isolation'
+              AND NOT ('public' = ANY(roles)) THEN 'MISSING_EXPECTED_ROLE'
+         WHEN policyname='tenant_isolation' AND roles <> ARRAY['public']::name[]
+           THEN 'UNEXPECTED_ROLES'
+         WHEN policyname='tenant_isolation' AND permissive <> 'PERMISSIVE'
+           THEN 'UNEXPECTED_RESTRICTIVE'
+         WHEN policyname='tenant_isolation' AND cmd <> 'ALL' THEN 'CMD_NOT_ALL'
+         WHEN policyname='tenant_isolation' AND using_applies
+              AND NOT using_fail_closed THEN 'USING_NOT_FAIL_CLOSED'
+         WHEN policyname='tenant_isolation' AND check_applies
+              AND NOT check_fail_closed THEN 'WITH_CHECK_NOT_FAIL_CLOSED'
+         WHEN policyname='tenant_isolation' AND qn <> wn
+           THEN 'USING_WITH_CHECK_MISMATCH'
+         WHEN policyname='tenant_isolation' THEN 'OK'
+         -- Non-tenant_isolation policies: safe only if every applicable
+         -- predicate is fail-closed. Restrictive extras are unexpected
+         -- configuration even though they can only narrow access.
+         WHEN permissive = 'RESTRICTIVE' THEN 'UNEXPECTED_RESTRICTIVE'
+         WHEN (NOT using_applies OR using_fail_closed)
+              AND (NOT check_applies OR check_fail_closed)
+              AND roles = ARRAY['public']::name[] THEN 'OK'
+         WHEN 'public' = ANY(roles) THEN 'PUBLIC_NOT_EXPECTED'
+         WHEN roles <> ARRAY['public']::name[]
+              AND (NOT using_applies OR using_fail_closed)
+              AND (NOT check_applies OR check_fail_closed)
+           THEN 'UNEXPECTED_ROLES'
+         ELSE 'UNEXPECTED_PERMISSIVE' END AS audit_result,
        qual, with_check
-FROM pol ORDER BY tablename, policyname;
+FROM eval ORDER BY tablename, policyname;
 
 \echo === 3b. Policy anomalies summary (expect all zero) ===
 WITH expected(table_name) AS (VALUES
@@ -498,23 +556,88 @@ WITH expected(table_name) AS (VALUES
     ('supplier_categories'),
     ('supplier_category_links'),
     ('companies')
+),
+pol AS (
+  SELECT p.tablename, p.policyname, p.cmd, p.permissive, p.roles,
+         lower(regexp_replace(coalesce(p.qual,''), '\s', '', 'g')) AS qn,
+         lower(regexp_replace(coalesce(p.with_check,''), '\s', '', 'g')) AS wn,
+         count(*) FILTER (WHERE p.policyname='tenant_isolation')
+           OVER (PARTITION BY p.tablename) AS tenant_isolation_count
+  FROM pg_policies p JOIN expected e ON e.table_name = p.tablename
+  WHERE p.schemaname = 'public'
+),
+eval AS (
+  SELECT *,
+    (cmd IN ('ALL','SELECT','UPDATE','DELETE')) AS using_applies,
+    (cmd IN ('ALL','INSERT','UPDATE')) AS check_applies,
+    (qn LIKE '%nullif(current_setting(%app.company_id%'
+     AND qn LIKE '%app.platform_access%'
+     AND (qn LIKE '%company_id)::text=nullif%' OR qn LIKE '%id)::text=nullif%'))
+      AS using_fail_closed,
+    (wn LIKE '%nullif(current_setting(%app.company_id%'
+     AND wn LIKE '%app.platform_access%'
+     AND (wn LIKE '%company_id)::text=nullif%' OR wn LIKE '%id)::text=nullif%'))
+      AS check_fail_closed
+  FROM pol
+),
+verdict AS (
+  SELECT CASE
+         WHEN policyname='tenant_isolation' AND tenant_isolation_count > 1
+           THEN 'DUPLICATE_OR_CONFLICTING'
+         WHEN (using_applies AND qn = 'true')
+              OR (check_applies AND wn = 'true') THEN 'BROAD_TRUE'
+         WHEN (using_applies AND qn LIKE '%isnull%')
+              OR (check_applies AND wn LIKE '%isnull%') THEN 'BYPASS_WHEN_UNSET'
+         WHEN policyname='tenant_isolation'
+              AND NOT ('public' = ANY(roles)) THEN 'MISSING_EXPECTED_ROLE'
+         WHEN policyname='tenant_isolation' AND roles <> ARRAY['public']::name[]
+           THEN 'UNEXPECTED_ROLES'
+         WHEN policyname='tenant_isolation' AND permissive <> 'PERMISSIVE'
+           THEN 'UNEXPECTED_RESTRICTIVE'
+         WHEN policyname='tenant_isolation' AND cmd <> 'ALL' THEN 'CMD_NOT_ALL'
+         WHEN policyname='tenant_isolation' AND using_applies
+              AND NOT using_fail_closed THEN 'USING_NOT_FAIL_CLOSED'
+         WHEN policyname='tenant_isolation' AND check_applies
+              AND NOT check_fail_closed THEN 'WITH_CHECK_NOT_FAIL_CLOSED'
+         WHEN policyname='tenant_isolation' AND qn <> wn
+           THEN 'USING_WITH_CHECK_MISMATCH'
+         WHEN policyname='tenant_isolation' THEN 'OK'
+         WHEN permissive = 'RESTRICTIVE' THEN 'UNEXPECTED_RESTRICTIVE'
+         WHEN (NOT using_applies OR using_fail_closed)
+              AND (NOT check_applies OR check_fail_closed)
+              AND roles = ARRAY['public']::name[] THEN 'OK'
+         WHEN 'public' = ANY(roles) THEN 'PUBLIC_NOT_EXPECTED'
+         WHEN roles <> ARRAY['public']::name[]
+              AND (NOT using_applies OR using_fail_closed)
+              AND (NOT check_applies OR check_fail_closed)
+           THEN 'UNEXPECTED_ROLES'
+         ELSE 'UNEXPECTED_PERMISSIVE' END AS audit_result,
+         using_applies, check_applies, qn, wn
+  FROM eval
 )
 SELECT
   (SELECT count(*) FROM expected e WHERE NOT EXISTS
      (SELECT 1 FROM pg_policies p WHERE p.schemaname='public'
         AND p.tablename=e.table_name AND p.policyname='tenant_isolation'))
     AS tables_missing_tenant_isolation,
-  (SELECT count(*) FROM (SELECT tablename FROM pg_policies
-     WHERE schemaname='public' AND policyname='tenant_isolation'
-     GROUP BY tablename HAVING count(*) > 1) d) AS duplicate_tenant_isolation,
-  (SELECT count(*) FROM pg_policies p JOIN expected e ON e.table_name=p.tablename
-     WHERE p.schemaname='public' AND p.policyname <> 'tenant_isolation')
-    AS unexpected_policies,
-  (SELECT count(*) FROM pg_policies p JOIN expected e ON e.table_name=p.tablename
-     WHERE p.schemaname='public' AND p.permissive='PERMISSIVE'
-       AND 'public' = ANY(p.roles)
-       AND (coalesce(p.qual,'true') = 'true'
-            OR lower(p.qual) LIKE '%is null%')) AS public_broad_policies;
+  count(*) FILTER (WHERE audit_result='DUPLICATE_OR_CONFLICTING')
+    AS duplicate_or_conflicting,
+  count(*) FILTER (WHERE audit_result='BROAD_TRUE') AS broad_true,
+  count(*) FILTER (WHERE using_applies AND qn='true') AS broad_using,
+  count(*) FILTER (WHERE check_applies AND wn='true') AS broad_with_check,
+  count(*) FILTER (WHERE audit_result='BYPASS_WHEN_UNSET') AS bypass_when_unset,
+  count(*) FILTER (WHERE audit_result='UNEXPECTED_ROLES') AS unexpected_roles,
+  count(*) FILTER (WHERE audit_result='MISSING_EXPECTED_ROLE')
+    AS missing_expected_role,
+  count(*) FILTER (WHERE audit_result='PUBLIC_NOT_EXPECTED')
+    AS public_not_expected,
+  count(*) FILTER (WHERE audit_result='UNEXPECTED_PERMISSIVE')
+    AS unexpected_permissive,
+  count(*) FILTER (WHERE audit_result='UNEXPECTED_RESTRICTIVE')
+    AS unexpected_restrictive,
+  count(*) FILTER (WHERE audit_result NOT IN ('OK')) AS non_ok_policies,
+  count(*) FILTER (WHERE audit_result='OK') AS ok_policies
+FROM verdict;
 
 \echo === 4. Application role (BLOCKED if app_role unset/nonexistent) ===
 SELECT CASE WHEN :'app_role' = '' THEN 'BLOCKED: app_role not set (-v app_role=<role>)'
@@ -660,9 +783,21 @@ WHERE s.schemaname='public'
   AND NOT has_sequence_privilege(:'app_role',
         quote_ident(s.schemaname)||'.'||quote_ident(s.sequencename), 'USAGE');
 
-\echo === 5. Email claim function privileges ===
+\echo === 5. Email claim function privileges (exact signature) ===
+-- Exact identity: public.nova_email_sender_claimed_by_other(text, text).
+-- Other overloads of the same name are reported, never silently used.
+SELECT CASE
+         WHEN count(*) FILTER (WHERE p.proargtypes = '25 25'::oidvector) = 0  -- (text,text); identity args include param names
+           THEN 'BLOCKED: exact function nova_email_sender_claimed_by_other(text, text) missing'
+         WHEN count(*) > 1
+           THEN 'AMBIGUOUS: ' || count(*) || ' overloads of nova_email_sender_claimed_by_other exist'
+         ELSE 'OK: exact signature present, no overloads' END AS function_status,
+       string_agg(pg_get_function_identity_arguments(p.oid), ' | ') AS overloads_found
+FROM pg_proc p
+WHERE p.pronamespace = 'public'::regnamespace
+  AND p.proname = 'nova_email_sender_claimed_by_other';
 SELECT p.proname,
-       pg_get_function_identity_arguments(p.oid) AS args,
+       pg_get_function_identity_arguments(p.oid) AS identity_arguments,
        o.rolname AS owner, p.prosecdef AS security_definer,
        p.proconfig, p.proacl,
        EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -674,11 +809,11 @@ SELECT p.proname,
          AS app_role_can_execute
 FROM pg_proc p JOIN pg_roles o ON o.oid = p.proowner
 WHERE p.pronamespace = 'public'::regnamespace
-  AND p.proname = 'nova_email_sender_claimed_by_other';
--- Expect exactly 1 row: args text,text; security_definer true;
+  AND p.proname = 'nova_email_sender_claimed_by_other'
+  AND p.proargtypes = '25 25'::oidvector;  -- (text,text)
+-- Expect status OK and exactly 1 detail row: security_definer true;
 -- proconfig contains search_path=pg_catalog, public;
 -- public_can_execute false; app_role_can_execute true.
--- 0 rows = function missing (pre-rlsfc schema): BLOCKED for fnpriv state.
 
 \echo === 6. Legacy data / migration-refusal checks ===
 -- Output via NOTICE: label | violations | expected.
@@ -686,28 +821,52 @@ WHERE p.pronamespace = 'public'::regnamespace
 -- so a missing table reports BLOCKED instead of aborting the pack;
 -- no libxml/query_to_xml dependency.
 DO $diag$
-DECLARE r record; v text;
+DECLARE r record; v text; dep text; dtbl text; dcols text; dcol text; missing text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('unknown_membership_roles', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE role NOT IN (''company_admin'',''company_admin_limited'',''procurement_manager'',''procurement_user'',''requester'',''viewer'',''accounts_manager'',''accounts_clerk'',''hr_manager'',''employee'',''warehouse_manager'',''warehouse_user'',''operations_manager'')', '0 (role20261213a refuses)'),
-    ('duplicate_manual_po_numbers', 'procurement_manual_purchase_orders', 'SELECT count(*)::text FROM public.procurement_manual_purchase_orders WHERE (company_id,po_number) IN (SELECT company_id,po_number FROM public.procurement_manual_purchase_orders GROUP BY 1,2 HAVING count(*)>1)', '0 (iso20261212a refuses)'),
-    ('cross_tenant_email_sender_audits', 'email_sender_audits', 'SELECT count(*)::text FROM public.email_sender_audits WHERE NOT EXISTS (SELECT 1 FROM public.procurement_rfqs r WHERE r.company_id=email_sender_audits.company_id AND r.id=email_sender_audits.rfq_id) OR (sender_profile_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.email_sender_profiles p WHERE p.company_id=email_sender_audits.company_id AND p.id=email_sender_audits.sender_profile_id))', '0 (iso20261212a refuses)'),
-    ('orphan_membership_company', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=company_memberships.company_id)', '0'),
-    ('orphan_membership_user', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id=company_memberships.user_id)', '0'),
-    ('duplicate_membership_company_user', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE (company_id,user_id) IN (SELECT company_id,user_id FROM public.company_memberships GROUP BY 1,2 HAVING count(*)>1)', '0'),
-    ('pending_invite_without_token_or_expiry', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE invite_status=''pending'' AND (invite_token_hash IS NULL OR invite_expires_at IS NULL)', '0'),
-    ('expired_pending_invites_info', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE invite_status=''pending'' AND invite_expires_at < now()', 'info only'),
-    ('active_pending_invite_anomaly', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE invite_status=''pending'' AND is_active', '0'),
-    ('orphan_supplier_company', 'procurement_suppliers', 'SELECT count(*)::text FROM public.procurement_suppliers WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=procurement_suppliers.company_id)', '0'),
-    ('orphan_ap_invoice_company', 'accounts_invoices', 'SELECT count(*)::text FROM public.accounts_invoices WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=accounts_invoices.company_id)', '0'),
-    ('orphan_ar_invoice_company', 'ar_invoices', 'SELECT count(*)::text FROM public.ar_invoices WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=ar_invoices.company_id)', '0'),
-    ('orphan_inventory_item_company', 'inventory_items', 'SELECT count(*)::text FROM public.inventory_items WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=inventory_items.company_id)', '0'),
-    ('orphan_journal_entry_company', 'ledger_journal_entries', 'SELECT count(*)::text FROM public.ledger_journal_entries WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=ledger_journal_entries.company_id)', '0'),
-    ('never_expiring_api_keys', 'api_keys', 'SELECT count(*)::text FROM public.api_keys WHERE expires_at IS NULL AND revoked_at IS NULL', '0 expected post-batch1 (legacy keys dead)'),
-    ('privileged_memberships_user_without_mfa', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE is_active AND role IN (''company_admin'',''company_admin_limited'',''hr_manager'',''accounts_manager'') AND NOT EXISTS (SELECT 1 FROM public.user_security s WHERE s.user_id=company_memberships.user_id AND s.totp_enabled)', 'info: enrollment forced at login')
-  ) AS t(label, tbl, q, expected) LOOP
-    IF to_regclass('public.' || r.tbl) IS NULL THEN
-      RAISE NOTICE '% | BLOCKED: table % missing | expected %', r.label, r.tbl, r.expected;
+    ('unknown_membership_roles', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE role NOT IN (''company_admin'',''company_admin_limited'',''procurement_manager'',''procurement_user'',''requester'',''viewer'',''accounts_manager'',''accounts_clerk'',''hr_manager'',''employee'',''warehouse_manager'',''warehouse_user'',''operations_manager'')', '0 (role20261213a refuses)', 'company_memberships:role'),
+    ('duplicate_manual_po_numbers', 'procurement_manual_purchase_orders', 'SELECT count(*)::text FROM public.procurement_manual_purchase_orders WHERE (company_id,po_number) IN (SELECT company_id,po_number FROM public.procurement_manual_purchase_orders GROUP BY 1,2 HAVING count(*)>1)', '0 (iso20261212a refuses)', 'procurement_manual_purchase_orders:company_id,po_number'),
+    ('cross_tenant_email_sender_audits', 'email_sender_audits', 'SELECT count(*)::text FROM public.email_sender_audits WHERE NOT EXISTS (SELECT 1 FROM public.procurement_rfqs r WHERE r.company_id=email_sender_audits.company_id AND r.id=email_sender_audits.rfq_id) OR (sender_profile_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.email_sender_profiles p WHERE p.company_id=email_sender_audits.company_id AND p.id=email_sender_audits.sender_profile_id))', '0 (iso20261212a refuses)', 'email_sender_audits:company_id,rfq_id,sender_profile_id;procurement_rfqs:company_id,id;email_sender_profiles:company_id,id'),
+    ('orphan_membership_company', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=company_memberships.company_id)', '0', 'company_memberships:company_id;companies:id'),
+    ('orphan_membership_user', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id=company_memberships.user_id)', '0', 'company_memberships:user_id;users:id'),
+    ('duplicate_membership_company_user', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE (company_id,user_id) IN (SELECT company_id,user_id FROM public.company_memberships GROUP BY 1,2 HAVING count(*)>1)', '0', 'company_memberships:company_id,user_id'),
+    ('pending_invite_without_token_or_expiry', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE invite_status=''pending'' AND (invite_token_hash IS NULL OR invite_expires_at IS NULL)', '0', 'company_memberships:invite_status,invite_token_hash,invite_expires_at'),
+    ('expired_pending_invites_info', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE invite_status=''pending'' AND invite_expires_at < now()', 'info only', 'company_memberships:invite_status,invite_expires_at'),
+    ('active_pending_invite_anomaly', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE invite_status=''pending'' AND is_active', '0', 'company_memberships:invite_status,is_active'),
+    ('orphan_supplier_company', 'procurement_suppliers', 'SELECT count(*)::text FROM public.procurement_suppliers WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=procurement_suppliers.company_id)', '0', 'procurement_suppliers:company_id;companies:id'),
+    ('orphan_ap_invoice_company', 'accounts_invoices', 'SELECT count(*)::text FROM public.accounts_invoices WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=accounts_invoices.company_id)', '0', 'accounts_invoices:company_id;companies:id'),
+    ('orphan_ar_invoice_company', 'ar_invoices', 'SELECT count(*)::text FROM public.ar_invoices WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=ar_invoices.company_id)', '0', 'ar_invoices:company_id;companies:id'),
+    ('orphan_inventory_item_company', 'inventory_items', 'SELECT count(*)::text FROM public.inventory_items WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=inventory_items.company_id)', '0', 'inventory_items:company_id;companies:id'),
+    ('orphan_journal_entry_company', 'ledger_journal_entries', 'SELECT count(*)::text FROM public.ledger_journal_entries WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=ledger_journal_entries.company_id)', '0', 'ledger_journal_entries:company_id;companies:id'),
+    ('never_expiring_api_keys', 'api_keys', 'SELECT count(*)::text FROM public.api_keys WHERE expires_at IS NULL AND revoked_at IS NULL', '0 expected post-batch1 (legacy keys dead)', 'api_keys:expires_at,revoked_at'),
+    ('privileged_memberships_user_without_mfa', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE is_active AND role IN (''company_admin'',''company_admin_limited'',''hr_manager'',''accounts_manager'') AND NOT EXISTS (SELECT 1 FROM public.user_security s WHERE s.user_id=company_memberships.user_id AND s.totp_enabled)', 'info: enrollment forced at login', 'company_memberships:is_active,role,user_id;user_security:user_id,totp_enabled')
+  ) AS t(label, tbl, q, expected, deps) LOOP
+    -- Verify EVERY referenced table and column before executing;
+    -- a missing dependency reports BLOCKED, never aborts the pack.
+    missing := NULL;
+    FOREACH dep IN ARRAY string_to_array(r.deps, ';') LOOP
+      dtbl := split_part(dep, ':', 1);
+      dcols := split_part(dep, ':', 2);
+      IF to_regclass('public.' || dtbl) IS NULL THEN
+        missing := coalesce(missing || ', ', '') || 'table ' || dtbl;
+        CONTINUE;
+      END IF;
+      IF dcols <> '' THEN
+        FOREACH dcol IN ARRAY string_to_array(dcols, ',') LOOP
+          IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                         JOIN pg_class c ON c.oid = a.attrelid
+                         WHERE c.relname = dtbl
+                           AND c.relnamespace = 'public'::regnamespace
+                           AND a.attname = dcol AND a.attnum > 0
+                           AND NOT a.attisdropped) THEN
+            missing := coalesce(missing || ', ', '')
+                       || 'column ' || dtbl || '.' || dcol;
+          END IF;
+        END LOOP;
+      END IF;
+    END LOOP;
+    IF missing IS NOT NULL THEN
+      RAISE NOTICE '% | BLOCKED: missing % | expected %', r.label, missing, r.expected;
     ELSE
       EXECUTE r.q INTO v;
       RAISE NOTICE '% | % | expected %', r.label, v, r.expected;
@@ -719,38 +878,62 @@ $diag$;
 \echo === 7a. Backup/restore row counts (compare source vs staging) ===
 -- Matching counts do NOT prove integrity; use 7b/7c as well.
 DO $diag$
-DECLARE r record; v text;
+DECLARE r record; v text; dep text; dtbl text; dcols text; dcol text; missing text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('companies', 'companies', 'SELECT count(*)::text FROM public.companies', 'compare source=staging'),
-    ('users', 'users', 'SELECT count(*)::text FROM public.users', 'compare source=staging'),
-    ('company_memberships', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships', 'compare source=staging'),
-    ('procurement_suppliers', 'procurement_suppliers', 'SELECT count(*)::text FROM public.procurement_suppliers', 'compare source=staging'),
-    ('procurement_rfqs', 'procurement_rfqs', 'SELECT count(*)::text FROM public.procurement_rfqs', 'compare source=staging'),
-    ('procurement_purchase_orders', 'procurement_purchase_orders', 'SELECT count(*)::text FROM public.procurement_purchase_orders', 'compare source=staging'),
-    ('procurement_manual_purchase_orders', 'procurement_manual_purchase_orders', 'SELECT count(*)::text FROM public.procurement_manual_purchase_orders', 'compare source=staging'),
-    ('purchase_requests', 'purchase_requests', 'SELECT count(*)::text FROM public.purchase_requests', 'compare source=staging'),
-    ('accounts_invoices', 'accounts_invoices', 'SELECT count(*)::text FROM public.accounts_invoices', 'compare source=staging'),
-    ('ar_invoices', 'ar_invoices', 'SELECT count(*)::text FROM public.ar_invoices', 'compare source=staging'),
-    ('ar_customers', 'ar_customers', 'SELECT count(*)::text FROM public.ar_customers', 'compare source=staging'),
-    ('ledger_accounts', 'ledger_accounts', 'SELECT count(*)::text FROM public.ledger_accounts', 'compare source=staging'),
-    ('ledger_journal_entries', 'ledger_journal_entries', 'SELECT count(*)::text FROM public.ledger_journal_entries', 'compare source=staging'),
-    ('ledger_journal_lines', 'ledger_journal_lines', 'SELECT count(*)::text FROM public.ledger_journal_lines', 'compare source=staging'),
-    ('bank_accounts', 'bank_accounts', 'SELECT count(*)::text FROM public.bank_accounts', 'compare source=staging'),
-    ('bank_statements', 'bank_statements', 'SELECT count(*)::text FROM public.bank_statements', 'compare source=staging'),
-    ('inventory_items', 'inventory_items', 'SELECT count(*)::text FROM public.inventory_items', 'compare source=staging'),
-    ('inventory_movements', 'inventory_movements', 'SELECT count(*)::text FROM public.inventory_movements', 'compare source=staging'),
-    ('inventory_warehouses', 'inventory_warehouses', 'SELECT count(*)::text FROM public.inventory_warehouses', 'compare source=staging'),
-    ('company_employee_profiles', 'company_employee_profiles', 'SELECT count(*)::text FROM public.company_employee_profiles', 'compare source=staging'),
-    ('payroll_runs', 'payroll_runs', 'SELECT count(*)::text FROM public.payroll_runs', 'compare source=staging'),
-    ('payroll_run_lines', 'payroll_run_lines', 'SELECT count(*)::text FROM public.payroll_run_lines', 'compare source=staging'),
-    ('company_hr_leave_requests', 'company_hr_leave_requests', 'SELECT count(*)::text FROM public.company_hr_leave_requests', 'compare source=staging'),
-    ('email_sender_profiles', 'email_sender_profiles', 'SELECT count(*)::text FROM public.email_sender_profiles', 'compare source=staging'),
-    ('api_keys', 'api_keys', 'SELECT count(*)::text FROM public.api_keys', 'compare source=staging'),
-    ('company_custom_modules', 'company_custom_modules', 'SELECT count(*)::text FROM public.company_custom_modules', 'compare source=staging')
-  ) AS t(label, tbl, q, expected) LOOP
-    IF to_regclass('public.' || r.tbl) IS NULL THEN
-      RAISE NOTICE '% | BLOCKED: table % missing | expected %', r.label, r.tbl, r.expected;
+    ('companies', 'companies', 'SELECT count(*)::text FROM public.companies', 'compare source=staging', 'companies:'),
+    ('users', 'users', 'SELECT count(*)::text FROM public.users', 'compare source=staging', 'users:'),
+    ('company_memberships', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships', 'compare source=staging', 'company_memberships:'),
+    ('procurement_suppliers', 'procurement_suppliers', 'SELECT count(*)::text FROM public.procurement_suppliers', 'compare source=staging', 'procurement_suppliers:'),
+    ('procurement_rfqs', 'procurement_rfqs', 'SELECT count(*)::text FROM public.procurement_rfqs', 'compare source=staging', 'procurement_rfqs:'),
+    ('procurement_purchase_orders', 'procurement_purchase_orders', 'SELECT count(*)::text FROM public.procurement_purchase_orders', 'compare source=staging', 'procurement_purchase_orders:'),
+    ('procurement_manual_purchase_orders', 'procurement_manual_purchase_orders', 'SELECT count(*)::text FROM public.procurement_manual_purchase_orders', 'compare source=staging', 'procurement_manual_purchase_orders:'),
+    ('purchase_requests', 'purchase_requests', 'SELECT count(*)::text FROM public.purchase_requests', 'compare source=staging', 'purchase_requests:'),
+    ('accounts_invoices', 'accounts_invoices', 'SELECT count(*)::text FROM public.accounts_invoices', 'compare source=staging', 'accounts_invoices:'),
+    ('ar_invoices', 'ar_invoices', 'SELECT count(*)::text FROM public.ar_invoices', 'compare source=staging', 'ar_invoices:'),
+    ('ar_customers', 'ar_customers', 'SELECT count(*)::text FROM public.ar_customers', 'compare source=staging', 'ar_customers:'),
+    ('ledger_accounts', 'ledger_accounts', 'SELECT count(*)::text FROM public.ledger_accounts', 'compare source=staging', 'ledger_accounts:'),
+    ('ledger_journal_entries', 'ledger_journal_entries', 'SELECT count(*)::text FROM public.ledger_journal_entries', 'compare source=staging', 'ledger_journal_entries:'),
+    ('ledger_journal_lines', 'ledger_journal_lines', 'SELECT count(*)::text FROM public.ledger_journal_lines', 'compare source=staging', 'ledger_journal_lines:'),
+    ('bank_accounts', 'bank_accounts', 'SELECT count(*)::text FROM public.bank_accounts', 'compare source=staging', 'bank_accounts:'),
+    ('bank_statements', 'bank_statements', 'SELECT count(*)::text FROM public.bank_statements', 'compare source=staging', 'bank_statements:'),
+    ('inventory_items', 'inventory_items', 'SELECT count(*)::text FROM public.inventory_items', 'compare source=staging', 'inventory_items:'),
+    ('inventory_movements', 'inventory_movements', 'SELECT count(*)::text FROM public.inventory_movements', 'compare source=staging', 'inventory_movements:'),
+    ('inventory_warehouses', 'inventory_warehouses', 'SELECT count(*)::text FROM public.inventory_warehouses', 'compare source=staging', 'inventory_warehouses:'),
+    ('company_employee_profiles', 'company_employee_profiles', 'SELECT count(*)::text FROM public.company_employee_profiles', 'compare source=staging', 'company_employee_profiles:'),
+    ('payroll_runs', 'payroll_runs', 'SELECT count(*)::text FROM public.payroll_runs', 'compare source=staging', 'payroll_runs:'),
+    ('payroll_run_lines', 'payroll_run_lines', 'SELECT count(*)::text FROM public.payroll_run_lines', 'compare source=staging', 'payroll_run_lines:'),
+    ('company_hr_leave_requests', 'company_hr_leave_requests', 'SELECT count(*)::text FROM public.company_hr_leave_requests', 'compare source=staging', 'company_hr_leave_requests:'),
+    ('email_sender_profiles', 'email_sender_profiles', 'SELECT count(*)::text FROM public.email_sender_profiles', 'compare source=staging', 'email_sender_profiles:'),
+    ('api_keys', 'api_keys', 'SELECT count(*)::text FROM public.api_keys', 'compare source=staging', 'api_keys:'),
+    ('company_custom_modules', 'company_custom_modules', 'SELECT count(*)::text FROM public.company_custom_modules', 'compare source=staging', 'company_custom_modules:')
+  ) AS t(label, tbl, q, expected, deps) LOOP
+    -- Verify EVERY referenced table and column before executing;
+    -- a missing dependency reports BLOCKED, never aborts the pack.
+    missing := NULL;
+    FOREACH dep IN ARRAY string_to_array(r.deps, ';') LOOP
+      dtbl := split_part(dep, ':', 1);
+      dcols := split_part(dep, ':', 2);
+      IF to_regclass('public.' || dtbl) IS NULL THEN
+        missing := coalesce(missing || ', ', '') || 'table ' || dtbl;
+        CONTINUE;
+      END IF;
+      IF dcols <> '' THEN
+        FOREACH dcol IN ARRAY string_to_array(dcols, ',') LOOP
+          IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                         JOIN pg_class c ON c.oid = a.attrelid
+                         WHERE c.relname = dtbl
+                           AND c.relnamespace = 'public'::regnamespace
+                           AND a.attname = dcol AND a.attnum > 0
+                           AND NOT a.attisdropped) THEN
+            missing := coalesce(missing || ', ', '')
+                       || 'column ' || dtbl || '.' || dcol;
+          END IF;
+        END LOOP;
+      END IF;
+    END LOOP;
+    IF missing IS NOT NULL THEN
+      RAISE NOTICE '% | BLOCKED: missing % | expected %', r.label, missing, r.expected;
     ELSE
       EXECUTE r.q INTO v;
       RAISE NOTICE '% | % | expected %', r.label, v, r.expected;
@@ -761,16 +944,40 @@ $diag$;
 
 \echo === 7b. Referential-integrity checks (expect 0) ===
 DO $diag$
-DECLARE r record; v text;
+DECLARE r record; v text; dep text; dtbl text; dcols text; dcol text; missing text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('journal_lines_orphan_entry', 'ledger_journal_lines', 'SELECT count(*)::text FROM public.ledger_journal_lines x WHERE NOT EXISTS (SELECT 1 FROM public.ledger_journal_entries e WHERE e.company_id=x.company_id AND e.id=x.entry_id)', '0'),
-    ('ap_lines_orphan_invoice', 'accounts_invoice_lines', 'SELECT count(*)::text FROM public.accounts_invoice_lines x WHERE NOT EXISTS (SELECT 1 FROM public.accounts_invoices i WHERE i.company_id=x.company_id AND i.id=x.invoice_id)', '0'),
-    ('po_items_orphan_po', 'procurement_purchase_order_items', 'SELECT count(*)::text FROM public.procurement_purchase_order_items x WHERE NOT EXISTS (SELECT 1 FROM public.procurement_purchase_orders po WHERE po.company_id=x.company_id AND po.id=x.purchase_order_id)', '0'),
-    ('payroll_lines_orphan_run', 'payroll_run_lines', 'SELECT count(*)::text FROM public.payroll_run_lines x WHERE NOT EXISTS (SELECT 1 FROM public.payroll_runs r WHERE r.company_id=x.company_id AND r.id=x.run_id)', '0')
-  ) AS t(label, tbl, q, expected) LOOP
-    IF to_regclass('public.' || r.tbl) IS NULL THEN
-      RAISE NOTICE '% | BLOCKED: table % missing | expected %', r.label, r.tbl, r.expected;
+    ('journal_lines_orphan_entry', 'ledger_journal_lines', 'SELECT count(*)::text FROM public.ledger_journal_lines x WHERE NOT EXISTS (SELECT 1 FROM public.ledger_journal_entries e WHERE e.company_id=x.company_id AND e.id=x.entry_id)', '0', 'ledger_journal_lines:company_id,entry_id;ledger_journal_entries:company_id,id'),
+    ('ap_lines_orphan_invoice', 'accounts_invoice_lines', 'SELECT count(*)::text FROM public.accounts_invoice_lines x WHERE NOT EXISTS (SELECT 1 FROM public.accounts_invoices i WHERE i.company_id=x.company_id AND i.id=x.invoice_id)', '0', 'accounts_invoice_lines:company_id,invoice_id;accounts_invoices:company_id,id'),
+    ('po_items_orphan_po', 'procurement_purchase_order_items', 'SELECT count(*)::text FROM public.procurement_purchase_order_items x WHERE NOT EXISTS (SELECT 1 FROM public.procurement_purchase_orders po WHERE po.company_id=x.company_id AND po.id=x.purchase_order_id)', '0', 'procurement_purchase_order_items:company_id,purchase_order_id;procurement_purchase_orders:company_id,id'),
+    ('payroll_lines_orphan_run', 'payroll_run_lines', 'SELECT count(*)::text FROM public.payroll_run_lines x WHERE NOT EXISTS (SELECT 1 FROM public.payroll_runs r WHERE r.company_id=x.company_id AND r.id=x.run_id)', '0', 'payroll_run_lines:company_id,run_id;payroll_runs:company_id,id')
+  ) AS t(label, tbl, q, expected, deps) LOOP
+    -- Verify EVERY referenced table and column before executing;
+    -- a missing dependency reports BLOCKED, never aborts the pack.
+    missing := NULL;
+    FOREACH dep IN ARRAY string_to_array(r.deps, ';') LOOP
+      dtbl := split_part(dep, ':', 1);
+      dcols := split_part(dep, ':', 2);
+      IF to_regclass('public.' || dtbl) IS NULL THEN
+        missing := coalesce(missing || ', ', '') || 'table ' || dtbl;
+        CONTINUE;
+      END IF;
+      IF dcols <> '' THEN
+        FOREACH dcol IN ARRAY string_to_array(dcols, ',') LOOP
+          IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                         JOIN pg_class c ON c.oid = a.attrelid
+                         WHERE c.relname = dtbl
+                           AND c.relnamespace = 'public'::regnamespace
+                           AND a.attname = dcol AND a.attnum > 0
+                           AND NOT a.attisdropped) THEN
+            missing := coalesce(missing || ', ', '')
+                       || 'column ' || dtbl || '.' || dcol;
+          END IF;
+        END LOOP;
+      END IF;
+    END LOOP;
+    IF missing IS NOT NULL THEN
+      RAISE NOTICE '% | BLOCKED: missing % | expected %', r.label, missing, r.expected;
     ELSE
       EXECUTE r.q INTO v;
       RAISE NOTICE '% | % | expected %', r.label, v, r.expected;
@@ -781,13 +988,37 @@ $diag$;
 
 \echo === 7c. Business consistency (expect 0 unbalanced) ===
 DO $diag$
-DECLARE r record; v text;
+DECLARE r record; v text; dep text; dtbl text; dcols text; dcol text; missing text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('posted_journals_unbalanced', 'ledger_journal_entries', 'SELECT count(*)::text FROM (SELECT e.id FROM public.ledger_journal_entries e JOIN public.ledger_journal_lines l ON l.company_id=e.company_id AND l.entry_id=e.id WHERE e.status=''posted'' GROUP BY e.id HAVING abs(sum(l.base_debit)-sum(l.base_credit)) > 0.005) u', '0')
-  ) AS t(label, tbl, q, expected) LOOP
-    IF to_regclass('public.' || r.tbl) IS NULL THEN
-      RAISE NOTICE '% | BLOCKED: table % missing | expected %', r.label, r.tbl, r.expected;
+    ('posted_journals_unbalanced', 'ledger_journal_entries', 'SELECT count(*)::text FROM (SELECT e.id FROM public.ledger_journal_entries e JOIN public.ledger_journal_lines l ON l.company_id=e.company_id AND l.entry_id=e.id WHERE e.status=''posted'' GROUP BY e.id HAVING abs(sum(l.base_debit)-sum(l.base_credit)) > 0.005) u', '0', 'ledger_journal_entries:id,company_id,status;ledger_journal_lines:company_id,entry_id,base_debit,base_credit')
+  ) AS t(label, tbl, q, expected, deps) LOOP
+    -- Verify EVERY referenced table and column before executing;
+    -- a missing dependency reports BLOCKED, never aborts the pack.
+    missing := NULL;
+    FOREACH dep IN ARRAY string_to_array(r.deps, ';') LOOP
+      dtbl := split_part(dep, ':', 1);
+      dcols := split_part(dep, ':', 2);
+      IF to_regclass('public.' || dtbl) IS NULL THEN
+        missing := coalesce(missing || ', ', '') || 'table ' || dtbl;
+        CONTINUE;
+      END IF;
+      IF dcols <> '' THEN
+        FOREACH dcol IN ARRAY string_to_array(dcols, ',') LOOP
+          IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                         JOIN pg_class c ON c.oid = a.attrelid
+                         WHERE c.relname = dtbl
+                           AND c.relnamespace = 'public'::regnamespace
+                           AND a.attname = dcol AND a.attnum > 0
+                           AND NOT a.attisdropped) THEN
+            missing := coalesce(missing || ', ', '')
+                       || 'column ' || dtbl || '.' || dcol;
+          END IF;
+        END LOOP;
+      END IF;
+    END LOOP;
+    IF missing IS NOT NULL THEN
+      RAISE NOTICE '% | BLOCKED: missing % | expected %', r.label, missing, r.expected;
     ELSE
       EXECUTE r.q INTO v;
       RAISE NOTICE '% | % | expected %', r.label, v, r.expected;
@@ -798,18 +1029,42 @@ $diag$;
 
 \echo === 7d. ID checksums for source/staging comparison ===
 DO $diag$
-DECLARE r record; v text;
+DECLARE r record; v text; dep text; dtbl text; dcols text; dcol text; missing text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('companies', 'companies', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.companies', 'compare source=staging'),
-    ('users', 'users', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.users', 'compare source=staging'),
-    ('company_memberships', 'company_memberships', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.company_memberships', 'compare source=staging'),
-    ('accounts_invoices', 'accounts_invoices', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.accounts_invoices', 'compare source=staging'),
-    ('ar_invoices', 'ar_invoices', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.ar_invoices', 'compare source=staging'),
-    ('ledger_journal_entries', 'ledger_journal_entries', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.ledger_journal_entries', 'compare source=staging')
-  ) AS t(label, tbl, q, expected) LOOP
-    IF to_regclass('public.' || r.tbl) IS NULL THEN
-      RAISE NOTICE '% | BLOCKED: table % missing | expected %', r.label, r.tbl, r.expected;
+    ('companies', 'companies', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.companies', 'compare source=staging', 'companies:id'),
+    ('users', 'users', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.users', 'compare source=staging', 'users:id'),
+    ('company_memberships', 'company_memberships', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.company_memberships', 'compare source=staging', 'company_memberships:id'),
+    ('accounts_invoices', 'accounts_invoices', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.accounts_invoices', 'compare source=staging', 'accounts_invoices:id'),
+    ('ar_invoices', 'ar_invoices', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.ar_invoices', 'compare source=staging', 'ar_invoices:id'),
+    ('ledger_journal_entries', 'ledger_journal_entries', 'SELECT md5(coalesce(string_agg(id::text, '','' ORDER BY id::text),'''')) FROM public.ledger_journal_entries', 'compare source=staging', 'ledger_journal_entries:id')
+  ) AS t(label, tbl, q, expected, deps) LOOP
+    -- Verify EVERY referenced table and column before executing;
+    -- a missing dependency reports BLOCKED, never aborts the pack.
+    missing := NULL;
+    FOREACH dep IN ARRAY string_to_array(r.deps, ';') LOOP
+      dtbl := split_part(dep, ':', 1);
+      dcols := split_part(dep, ':', 2);
+      IF to_regclass('public.' || dtbl) IS NULL THEN
+        missing := coalesce(missing || ', ', '') || 'table ' || dtbl;
+        CONTINUE;
+      END IF;
+      IF dcols <> '' THEN
+        FOREACH dcol IN ARRAY string_to_array(dcols, ',') LOOP
+          IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                         JOIN pg_class c ON c.oid = a.attrelid
+                         WHERE c.relname = dtbl
+                           AND c.relnamespace = 'public'::regnamespace
+                           AND a.attname = dcol AND a.attnum > 0
+                           AND NOT a.attisdropped) THEN
+            missing := coalesce(missing || ', ', '')
+                       || 'column ' || dtbl || '.' || dcol;
+          END IF;
+        END LOOP;
+      END IF;
+    END LOOP;
+    IF missing IS NOT NULL THEN
+      RAISE NOTICE '% | BLOCKED: missing % | expected %', r.label, missing, r.expected;
     ELSE
       EXECUTE r.q INTO v;
       RAISE NOTICE '% | % | expected %', r.label, v, r.expected;

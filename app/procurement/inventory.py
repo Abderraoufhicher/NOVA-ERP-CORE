@@ -1215,10 +1215,14 @@ def receive_purchase_order(
     # received quantity. Aggregate by each PO line to avoid stale subquery
     # results when multiple partial receipts are posted in one session.
     db.flush()
-    order_lines = db.execute(
-        select(item_model.id, item_model.quantity)
-        .where(item_model.purchase_order_id == order.id)
-    ).all()
+    order_lines_query = select(item_model.id, item_model.quantity).where(
+        item_model.purchase_order_id == order.id
+    )
+    if data.purchase_order_type == "manual":
+        order_lines_query = order_lines_query.where(
+            ManualPurchaseOrderItem.company_id == company_id
+        )
+    order_lines = db.execute(order_lines_query).all()
     fully_received = bool(order_lines)
     for po_item_id, ordered_qty in order_lines:
         received_qty = db.scalar(
@@ -1296,8 +1300,20 @@ def list_inventory_receipts(
     ):
         receipt_rows = db.execute(
             select(receipt_model, order_model, InventoryWarehouse)
-            .join(order_model, order_model.id == receipt_model.purchase_order_id)
-            .join(InventoryWarehouse, InventoryWarehouse.id == receipt_model.warehouse_id)
+            .join(
+                order_model,
+                and_(
+                    order_model.id == receipt_model.purchase_order_id,
+                    order_model.company_id == company_id,
+                ),
+            )
+            .join(
+                InventoryWarehouse,
+                and_(
+                    InventoryWarehouse.id == receipt_model.warehouse_id,
+                    InventoryWarehouse.company_id == company_id,
+                ),
+            )
             .where(receipt_model.company_id == company_id)
             .order_by(receipt_model.received_at.desc())
         ).all()

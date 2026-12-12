@@ -137,7 +137,7 @@ class InventoryBin(Base):
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     bin_code: Mapped[str] = mapped_column(String(60), nullable=False)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     zone: Mapped[str | None] = mapped_column(String(80))
@@ -215,13 +215,8 @@ class InventoryReceipt(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    purchase_order_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_purchase_orders.id"),
-        nullable=False, index=True
-    )
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     receipt_number: Mapped[str] = mapped_column(
         String(80), nullable=False
     )

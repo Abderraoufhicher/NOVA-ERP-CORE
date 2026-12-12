@@ -303,9 +303,9 @@ class InventoryMovement(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["company_id", "bin_id"],
-            ["inventory_bins.company_id", "inventory_bins.id"],
-            name="fk_inventory_movement_company_bin",
+            ["company_id", "warehouse_id", "bin_id"],
+            ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+            name="fk_inventory_movement_company_warehouse_bin",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(

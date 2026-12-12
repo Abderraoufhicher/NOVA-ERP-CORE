@@ -53,7 +53,7 @@ def upgrade():
     required = {
         "inventory_valuation_balances", "inventory_cost_transactions",
         "inventory_warehouses", "inventory_items", "inventory_movements",
-        "ledger_journal_entries",
+        "ledger_journal_entries", "accounts_invoices", "accounts_invoice_lines",
     }
     missing = required - tables
     if missing:
@@ -71,6 +71,39 @@ def upgrade():
         WHERE warehouse.id IS NULL OR item.id IS NULL
            OR warehouse.company_id <> balance.company_id
            OR item.company_id <> balance.company_id
+        """)
+    _assert_clean(bind, "inventory cost adjustment",
+        """
+        SELECT COUNT(*)
+        FROM inventory_cost_adjustments adjustment
+        LEFT JOIN inventory_warehouses warehouse ON warehouse.id = adjustment.warehouse_id
+        LEFT JOIN inventory_items item ON item.id = adjustment.item_id
+        LEFT JOIN accounts_invoices invoice ON invoice.id = adjustment.invoice_id
+        LEFT JOIN accounts_invoice_lines line ON line.id = adjustment.invoice_line_id
+        LEFT JOIN ledger_journal_entries journal ON journal.id = adjustment.journal_entry_id
+        WHERE warehouse.id IS NULL OR item.id IS NULL OR invoice.id IS NULL
+           OR line.id IS NULL OR journal.id IS NULL
+           OR warehouse.company_id <> adjustment.company_id
+           OR item.company_id <> adjustment.company_id
+           OR invoice.company_id <> adjustment.company_id
+           OR line.company_id <> adjustment.company_id
+           OR line.invoice_id <> adjustment.invoice_id
+           OR journal.company_id <> adjustment.company_id
+        """)
+    _assert_clean(bind, "WAC replay adjustment",
+        """
+        SELECT COUNT(*)
+        FROM inventory_wac_replay_adjustments replay
+        LEFT JOIN inventory_items item ON item.id = replay.item_id
+        LEFT JOIN accounts_invoices invoice ON invoice.id = replay.invoice_id
+        LEFT JOIN accounts_invoice_lines line ON line.id = replay.invoice_line_id
+        LEFT JOIN ledger_journal_entries journal ON journal.id = replay.journal_entry_id
+        WHERE item.id IS NULL OR invoice.id IS NULL OR line.id IS NULL OR journal.id IS NULL
+           OR item.company_id <> replay.company_id
+           OR invoice.company_id <> replay.company_id
+           OR line.company_id <> replay.company_id
+           OR line.invoice_id <> replay.invoice_id
+           OR journal.company_id <> replay.company_id
         """)
     _assert_clean(bind, "cost transaction",
         """
@@ -101,6 +134,8 @@ def upgrade():
                    "uq_inventory_movement_company_id")
     _ensure_unique(bind, "ledger_journal_entries", ("company_id", "id"),
                    "uq_ledger_entry_company_id")
+    _ensure_unique(bind, "accounts_invoice_lines", ("company_id", "invoice_id", "id"),
+                   "uq_accounts_invoice_line_company_invoice_id")
 
     _ensure_fk(bind, "inventory_valuation_balances",
                "fk_inventory_valuation_company_warehouse",
@@ -123,6 +158,31 @@ def upgrade():
                "ledger_journal_entries", ("company_id", "journal_entry_id"),
                ("company_id", "id"))
 
+    _ensure_fk(bind, "inventory_cost_adjustments",
+               "fk_inventory_cost_adjustment_company_warehouse",
+               "inventory_warehouses", ("company_id", "warehouse_id"), ("company_id", "id"))
+    _ensure_fk(bind, "inventory_cost_adjustments",
+               "fk_inventory_cost_adjustment_company_invoice",
+               "accounts_invoices", ("company_id", "invoice_id"), ("company_id", "id"))
+    _ensure_fk(bind, "inventory_cost_adjustments",
+               "fk_inventory_cost_adjustment_company_invoice_line",
+               "accounts_invoice_lines", ("company_id", "invoice_id", "invoice_line_id"),
+               ("company_id", "invoice_id", "id"))
+    _ensure_fk(bind, "inventory_cost_adjustments",
+               "fk_inventory_cost_adjustment_company_journal",
+               "ledger_journal_entries", ("company_id", "journal_entry_id"), ("company_id", "id"))
+
+    _ensure_fk(bind, "inventory_wac_replay_adjustments",
+               "fk_inventory_wac_replay_company_invoice",
+               "accounts_invoices", ("company_id", "invoice_id"), ("company_id", "id"))
+    _ensure_fk(bind, "inventory_wac_replay_adjustments",
+               "fk_inventory_wac_replay_company_invoice_line",
+               "accounts_invoice_lines", ("company_id", "invoice_id", "invoice_line_id"),
+               ("company_id", "invoice_id", "id"))
+    _ensure_fk(bind, "inventory_wac_replay_adjustments",
+               "fk_inventory_wac_replay_company_journal",
+               "ledger_journal_entries", ("company_id", "journal_entry_id"), ("company_id", "id"))
+
 
 def downgrade():
     bind = op.get_bind()
@@ -135,6 +195,17 @@ def downgrade():
             "fk_inventory_cost_company_movement",
             "fk_inventory_cost_company_reference_movement",
             "fk_inventory_cost_company_journal_entry",
+        ],
+        "inventory_cost_adjustments": [
+            "fk_inventory_cost_adjustment_company_warehouse",
+            "fk_inventory_cost_adjustment_company_invoice",
+            "fk_inventory_cost_adjustment_company_invoice_line",
+            "fk_inventory_cost_adjustment_company_journal",
+        ],
+        "inventory_wac_replay_adjustments": [
+            "fk_inventory_wac_replay_company_invoice",
+            "fk_inventory_wac_replay_company_invoice_line",
+            "fk_inventory_wac_replay_company_journal",
         ],
     }.items():
         existing = {item.get("name") for item in sa.inspect(bind).get_foreign_keys(table)}

@@ -67,6 +67,8 @@ jobs:
           SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
           DATABASE_URL: "postgresql+psycopg://nova_test_user:nova_test_password@localhost:5432/nova_test"
         run: |
+          echo "Alembic migration heads before upgrade:"
+          alembic heads
           alembic upgrade head
           alembic current
           alembic heads

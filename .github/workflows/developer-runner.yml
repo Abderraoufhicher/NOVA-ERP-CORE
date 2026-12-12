@@ -1,0 +1,67 @@
+name: NOVA Developer isolated runner
+
+on:
+  push:
+    branches:
+      - nova-isolated-code-runner
+  pull_request:
+    branches:
+      - nova-repair
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated runner image
+        run: docker build -t nova-developer-runner-ci deploy/developer-runner
+      - name: Build ACL queue initializer
+        run: docker build -t nova-developer-runner-queue-init-ci deploy/developer-runner-queue-init
+      - name: Execute a company-neutral smoke test without networking
+        shell: bash
+        run: |
+          set -euo pipefail
+          queue="$RUNNER_TEMP/nova-runner-jobs"
+          mkdir -p "$queue/inbox" "$queue/outbox"
+          cat > "$queue/inbox/0123456789abcdef0123456789abcdef.json" <<'JOB'
+          {
+            "job_id": "0123456789abcdef0123456789abcdef",
+            "company_id": "ci-company",
+            "request_id": "ci-request",
+            "files": {
+              "src/main.py": "answer = 42\n",
+              "tests/test_main.py": "import os, unittest\nfrom src.main import answer\nclass TestAnswer(unittest.TestCase):\n    def test_answer(self): self.assertEqual(answer, 42)\n    def test_no_queue_group(self): self.assertNotIn(10001, os.getgroups())\n    def test_cannot_read_private_queue(self):\n        with self.assertRaises(PermissionError): os.listdir('/developer-jobs')\n    def test_no_provider_secrets(self): self.assertNotIn('ASI_ONE_API_KEY', os.environ)\n"
+            }
+          }
+          JOB
+          docker run --rm --user 0:0 --mount "type=bind,src=$queue,dst=/jobs" nova-developer-runner-queue-init-ci
+          docker run --rm --user 10001:10001 --mount "type=bind,src=$queue,dst=/jobs" alpine:3.21 sh -c 'touch /jobs/inbox/acl-check && rm /jobs/inbox/acl-check'
+          docker run -d --name nova-runner-ci \
+            --network none --read-only --user 0:0 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+            --mount "type=bind,src=$queue,dst=/developer-jobs" \
+            --cap-drop ALL --cap-add SETUID --cap-add SETGID \
+            --security-opt no-new-privileges:true --pids-limit 32 --memory 256m --cpus 0.50 --ulimit nofile=64:64 --ulimit fsize=2097152:2097152 --ulimit core=0:0 \
+            nova-developer-runner-ci
+          trap 'docker logs nova-runner-ci || true; sudo ls -la "$queue" "$queue/inbox" "$queue/outbox" || true; docker rm -f nova-runner-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 25); do
+            if sudo test -f "$queue/outbox/0123456789abcdef0123456789abcdef.json"; then break; fi
+            sleep 1
+          done
+          docker inspect --format 'Runner state={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' nova-runner-ci
+          docker exec nova-runner-ci python -c "import os; print('uid/gid', os.getuid(), os.getgid()); print('queue', oct(os.stat('/developer-jobs').st_mode), os.listdir('/developer-jobs')); print('inbox', os.listdir('/developer-jobs/inbox'))" || true
+          sudo ls -la "$queue" "$queue/inbox" "$queue/outbox" || true
+          sudo test -f "$queue/outbox/0123456789abcdef0123456789abcdef.json"
+          sudo cat "$queue/outbox/0123456789abcdef0123456789abcdef.json"
+          sudo python - "$queue/outbox/0123456789abcdef0123456789abcdef.json" <<'PY'
+          import json, sys
+          result = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert result["status"] == "passed", result
+          assert result["phase"] == "tests", result
+          PY
+          docker stop nova-runner-ci
+          docker rm nova-runner-ci

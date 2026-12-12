@@ -1,0 +1,198 @@
+
+name: Generate NOVA Initial Migration
+
+on:
+  push:
+    branches:
+      - nova-repair
+    paths:
+      - ".github/workflows/generate-migration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    name: Generate and validate migration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repair branch
+        uses: actions/checkout@v5
+        with:
+          ref: nova-repair
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Prepare secure database connection
+        env:
+          NOVA_DATABASE_URL: ${{ secrets.NOVA_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          import secrets
+
+          url = os.environ.get("NOVA_DATABASE_URL", "").strip()
+          if not url:
+              raise SystemExit("NOVA_DATABASE_URL secret is missing.")
+
+          if url.startswith("postgres://"):
+              url = "postgresql+psycopg://" + url[len("postgres://"):]
+          elif url.startswith("postgresql://"):
+              url = "postgresql+psycopg://" + url[len("postgresql://"):]
+
+          if "sslmode=" not in url:
+              url += ("&" if "?" in url else "?") + "sslmode=require"
+
+          with open(os.environ["GITHUB_ENV"], "a") as env_file:
+              env_file.write("DATABASE_URL=" + url + "\n")
+              env_file.write("SECRET_KEY=" + secrets.token_urlsafe(48) + "\n")
+          PY
+
+      - name: Verify existing schema and generate migration
+        run: |
+          mkdir -p migrations/versions
+
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect
+          from app.db import Base
+          from app import models
+          from app.procurement import models as procurement_models
+          from app.procurement import award_models
+          from app.procurement import purchase_orders
+
+          engine = create_engine(
+              os.environ["DATABASE_URL"],
+              hide_parameters=True,
+          )
+
+          expected = {
+              "users",
+              "stores",
+              "products",
+              "orders",
+              "order_items",
+          }
+
+          with engine.connect() as connection:
+              inspector = inspect(connection)
+              existing = set(inspector.get_table_names())
+
+              missing_legacy = expected - existing
+              if missing_legacy:
+                  raise SystemExit(
+                      "Missing existing tables: "
+                      + ", ".join(sorted(missing_legacy))
+                  )
+
+              for name in sorted(expected):
+                  actual = {
+                      column["name"]
+                      for column in inspector.get_columns(name)
+                  }
+                  modeled = set(Base.metadata.tables[name].columns.keys())
+
+                  if actual != modeled:
+                      raise SystemExit(
+                          f"Schema mismatch in {name}. "
+                          f"Missing: {sorted(modeled - actual)}; "
+                          f"Unexpected: {sorted(actual - modeled)}"
+                      )
+
+              missing = set(Base.metadata.tables) - existing
+
+              print("Existing tables verified:", sorted(expected))
+              print("New tables to generate:", sorted(missing))
+
+              if len(missing) != 16:
+                  raise SystemExit(
+                      f"Expected 16 new tables, found {len(missing)}."
+                  )
+
+          engine.dispose()
+          PY
+
+          alembic revision --autogenerate -m "add procurement schema"
+
+      - name: Validate migration
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          files = sorted(Path("migrations/versions").glob("*.py"))
+
+          if len(files) != 1:
+              raise SystemExit(
+                  f"Expected one migration file, found {len(files)}."
+              )
+
+          source = files[0].read_text(encoding="utf-8")
+          tree = ast.parse(source)
+
+          upgrade = next(
+              (
+                  node for node in tree.body
+                  if isinstance(node, ast.FunctionDef)
+                  and node.name == "upgrade"
+              ),
+              None,
+          )
+
+          if upgrade is None:
+              raise SystemExit("Migration has no upgrade function.")
+
+          upgrade_source = ast.unparse(upgrade)
+
+          forbidden = (
+              "drop_table",
+              "drop_column",
+              "drop_index",
+              "drop_constraint",
+              "alter_column",
+          )
+
+          found = [
+              item for item in forbidden
+              if f"op.{item}(" in upgrade_source
+          ]
+
+          if found:
+              raise SystemExit(
+                  "Unsafe changes found in upgrade: "
+                  + ", ".join(found)
+              )
+
+          created = upgrade_source.count("op.create_table(")
+
+          if created != 16:
+              raise SystemExit(
+                  f"Expected 16 new tables, found {created}."
+              )
+
+          print("Migration validation passed.")
+          print("New tables:", created)
+          print("Existing tables are preserved.")
+          print("Migration file:", files[0])
+          PY
+
+      - name: Commit migration to nova-repair
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add migrations/versions/*.py
+          git commit -m "Add initial NOVA procurement database migration"
+          git push origin HEAD:nova-repair

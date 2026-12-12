@@ -1,0 +1,109 @@
+name: NOVA PostgreSQL Backup
+
+on:
+  push:
+    branches: [nova-repair]
+    paths:
+      - '.github/workflows/nova-postgres-backup.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-postgres-backup
+  cancel-in-progress: false
+
+jobs:
+  backup-and-restore-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: restore-test-only
+          POSTGRES_DB: nova_restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nova_restore"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NOVA_BACKUP_DATABASE_URL: ${{ secrets.NOVA_BACKUP_DATABASE_URL }}
+      RESTORE_DATABASE_URL: postgresql://postgres:restore-test-only@localhost:5432/nova_restore
+    steps:
+      - name: Check backup secrets without exposing their values
+        id: readiness
+        shell: bash
+        run: |
+          if [ -z "$NOVA_BACKUP_DATABASE_URL" ]; then
+            echo "::error::Backup blocked: configure NOVA_BACKUP_DATABASE_URL in GitHub Actions secrets."
+            exit 1
+          fi
+          case "$NOVA_BACKUP_DATABASE_URL" in
+            postgres://*|postgresql://*) ;;
+            *) echo "::error::NOVA_BACKUP_DATABASE_URL is not a PostgreSQL connection URL. The value was not displayed."; exit 1 ;;
+          esac
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Install PostgreSQL client
+        if: steps.readiness.outputs.ready == 'true'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+          sudo rm -rf /var/lib/apt/lists/*
+
+      - name: Create PostgreSQL custom-format backup
+        if: steps.readiness.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set +x
+          pg_dump --no-owner --no-privileges --format=custom \
+            --dbname="$NOVA_BACKUP_DATABASE_URL" \
+            --file="$RUNNER_TEMP/nova-production.dump"
+
+      - name: Restore into an isolated temporary PostgreSQL database
+        if: steps.readiness.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set +x
+          pg_restore --exit-on-error --no-owner --no-privileges \
+            --dbname="$RESTORE_DATABASE_URL" \
+            "$RUNNER_TEMP/nova-production.dump"
+          restored="$(psql "$RESTORE_DATABASE_URL" -v ON_ERROR_STOP=1 -Atc \
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users','companies')")"
+          if [ "$restored" != "2" ]; then
+            echo "::error::Restore verification failed: required NOVA tables were not found."
+            exit 1
+          fi
+          echo "Backup restore verification passed. No production records were printed."
+
+      - name: Create checksum
+        if: steps.readiness.outputs.ready == 'true'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          sha256sum nova-production.dump > nova-production.dump.sha256
+
+      - name: Store database backup artifact
+        if: steps.readiness.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-postgres-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nova-production.dump
+            ${{ runner.temp }}/nova-production.dump.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Remove temporary encrypted file
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/nova-production.dump" "$RUNNER_TEMP/nova-production.dump.sha256"

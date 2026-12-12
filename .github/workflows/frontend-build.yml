@@ -1,0 +1,71 @@
+
+name: NOVA Frontend Build
+
+on:
+  push:
+    branches:
+      - nova-repair
+      - feat/bank-fx-revaluation-implementation
+      - fix/central-platform-hardening-20261211
+      - fix/accounts-asi-one-audit
+      - security/critical-audit-remediation-20261212-pr43
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-build.yml"
+
+  pull_request:
+    branches:
+      - nova-repair
+      - feat/bank-fx-revaluation-implementation
+      - fix/central-platform-hardening-20261211
+      - security/critical-audit-remediation-20261212-pr43
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-build.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build React Frontend
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Test frontend API routing
+        run: npm test
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Verify production bundle contains no source maps
+        run: |
+          if find dist -type f -name '*.map' -print -quit | grep -q .; then
+            echo "::error::Production build unexpectedly contains source maps."
+            exit 1
+          fi
+
+      - name: Verify enforced Content Security Policy
+        run: |
+          grep -q '^  Content-Security-Policy:' public/_headers
+          if grep -q 'Content-Security-Policy-Report-Only' public/_headers; then
+            echo "::error::CSP must be enforced, not report-only."
+            exit 1
+          fi

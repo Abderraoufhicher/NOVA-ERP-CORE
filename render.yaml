@@ -1,0 +1,21 @@
+services:
+  - type: cron
+    name: nova-accounting-audit-scheduler
+    runtime: python
+    plan: starter
+    schedule: "*/5 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python scripts/run_accounting_ai_audit.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: NOVA_ACCOUNTING_AUDIT_BRIDGE_URL
+        sync: false
+      - key: NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN
+        sync: false
+      - key: LOG_LEVEL
+        value: INFO

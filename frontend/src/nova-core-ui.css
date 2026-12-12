@@ -1,0 +1,352 @@
+/* NOVA Core UI — tenant-independent design system.
+   Loaded once by the application shell; never scoped to a company or tenant.
+   Keep this layer presentational only: no workflow, data, or permission changes. */
+
+:root {
+  --nova-core-accent: #714b67;
+  --nova-core-accent-hover: #5f3d56;
+  --nova-core-accent-soft: #f2edf1;
+  --nova-core-canvas: #f5f6f8;
+  --nova-core-surface: #ffffff;
+  --nova-core-text: #252a31;
+  --nova-core-muted: #707782;
+  --nova-core-border: #e3e6ea;
+  --nova-core-radius: 8px;
+  --nova-core-shadow: 0 2px 8px rgba(25, 32, 42, .045);
+  --nova-core-control-height: 38px;
+}
+
+.nova-core-ui {
+  --accent: var(--nova-core-accent);
+  --accent-strong: var(--nova-core-accent-hover);
+  --accent-soft: var(--nova-core-accent-soft);
+  --nova-primary: var(--nova-core-accent);
+  --nova-primary-hover: var(--nova-core-accent-hover);
+  --nova-primary-soft: var(--nova-core-accent-soft);
+  color-scheme: light;
+}
+
+.nova-core-ui.light {
+  --bg: var(--nova-core-canvas);
+  --surface: var(--nova-core-surface);
+  --surface-2: #f8f9fa;
+  --surface-3: #f0f2f5;
+  --text: var(--nova-core-text);
+  --muted: var(--nova-core-muted);
+  --border: var(--nova-core-border);
+  --input: #fff;
+  --shadow: var(--nova-core-shadow);
+  background: var(--nova-core-canvas);
+  color: var(--nova-core-text);
+}
+
+.nova-core-ui.dark {
+  --bg: #111821;
+  --surface: #19232e;
+  --surface-2: #202c38;
+  --surface-3: #263442;
+  --text: #edf1f5;
+  --muted: #a3adb8;
+  --border: #33414e;
+  --input: #17212b;
+  --shadow: 0 2px 10px rgba(0,0,0,.18);
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Shared page frame and company workspace header */
+.nova-core-ui .dashboard-page,
+.nova-core-ui .nova-company,
+.nova-core-ui .nova-company-layout,
+.nova-core-ui .nova-company-content {
+  min-width: 0;
+  max-width: none;
+}
+
+.nova-core-ui .dashboard-page {
+  width: 100%;
+  flex: 1 0 auto;
+}
+
+.nova-core-ui .nova-company {
+  width: 100%;
+  margin: 0;
+  background: var(--bg);
+}
+
+.nova-core-ui .nova-company-header {
+  min-height: 62px;
+  padding: 9px clamp(14px, 2vw, 28px);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.nova-core-ui .nova-company-heading h2 {
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+.nova-core-ui .nova-company-heading p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.nova-core-ui .nova-company-layout {
+  gap: 16px;
+  align-items: start;
+}
+
+.nova-core-ui .nova-company-sidebar {
+  border: 1px solid var(--border);
+  border-radius: var(--nova-core-radius);
+  background: var(--surface);
+  box-shadow: var(--nova-core-shadow);
+}
+
+.nova-core-ui .nova-sidebar-item {
+  min-height: 37px;
+  border-radius: 6px;
+  font-size: 12px;
+  transition: background .15s ease, color .15s ease;
+}
+
+.nova-core-ui .nova-sidebar-item.active {
+  color: var(--nova-core-accent);
+  background: var(--nova-core-accent-soft);
+}
+
+/* Consistent title hierarchy and readable supporting copy */
+.nova-core-ui .nova-company-content {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.nova-core-ui .nova-company-content h1,
+.nova-core-ui .nova-company-content .page-title,
+.nova-core-ui .nova-company-content .section-title {
+  margin: 0 0 7px;
+  color: var(--text);
+  font-size: clamp(21px, 1.8vw, 26px);
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -.25px;
+}
+
+.nova-core-ui .nova-company-content h2 {
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+.nova-core-ui .nova-company-content h3 {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 650;
+}
+
+.nova-core-ui .nova-company-content p,
+.nova-core-ui .nova-company-content .page-description,
+.nova-core-ui .nova-company-content .section-description {
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+.nova-core-ui .nova-company-content :is(label, legend, th) {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+/* Cards, panels and dashboard summaries share one surface language */
+.nova-core-ui .nova-company-content :is(
+  .nova-company-panel, .nova-agent-card, .nova-agent-runtime, .nova-dash-card,
+  .nova-cheques-panel, .dashboard-card, .nova-panel, .nova-card,
+  .nova-proc-panel, .nova-proc-card, .nova-po-directory-card,
+  .nova-emp-panel, .nova-rfq-card, .nova-quotes-card, .nova-po-card,
+  .inv-panel, .nova-hr-workspace, .nova-hr-module-card
+) {
+  border: 1px solid var(--border);
+  border-radius: var(--nova-core-radius);
+  background: var(--surface);
+  box-shadow: var(--nova-core-shadow);
+}
+
+/* Tables: quiet header, clear row separation, predictable alignment */
+.nova-core-ui .nova-company-content :is(table, [role="table"]) {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--nova-core-radius);
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--surface);
+}
+
+.nova-core-ui .nova-company-content :is(thead th, [role="columnheader"]) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.nova-core-ui .nova-company-content :is(tbody td, [role="cell"]) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  vertical-align: middle;
+}
+
+.nova-core-ui .nova-company-content tbody tr:last-child td { border-bottom: 0; }
+.nova-core-ui .nova-company-content tbody tr:hover { background: var(--surface-2); }
+
+/* Forms use common control dimensions without changing field order or validation */
+.nova-core-ui .nova-company-content :is(
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea
+) {
+  min-height: var(--nova-core-control-height);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--input);
+  font: inherit;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.nova-core-ui .nova-company-content textarea { min-height: 88px; }
+.nova-core-ui .nova-company-content :is(input,select,textarea):focus {
+  outline: none;
+  border-color: var(--nova-core-accent);
+  box-shadow: 0 0 0 2px rgba(113,75,103,.12);
+}
+
+/* Standard toolbars and action groups; existing buttons keep their actions */
+.nova-core-ui .nova-company-content :is(
+  .nova-filter-bar, .nova-list-toolbar, .nova-table-toolbar,
+  .nova-directory-toolbar, .nova-search-row, .nova-po-directory-filters,
+  .nova-vendors-filters, .nova-company-actions, .nova-form-actions
+) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nova-core-ui .nova-company-content button {
+  min-height: 34px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.nova-core-ui .nova-company-content :is(
+  .nova-company-primary, .nova-proc-primary, .nova-rfq-primary,
+  .nova-po-primary, .primary-button, button.primary, [data-variant="primary"]
+) {
+  border-color: var(--nova-core-accent);
+  color: #fff;
+  background: var(--nova-core-accent);
+}
+
+.nova-core-ui .nova-company-content :is(
+  .nova-company-primary, .nova-proc-primary, .nova-rfq-primary,
+  .nova-po-primary, .primary-button, button.primary, [data-variant="primary"]
+):hover:not(:disabled) {
+  border-color: var(--nova-core-accent-hover);
+  background: var(--nova-core-accent-hover);
+}
+
+.nova-core-ui .nova-company-content :is(.secondary-button, .nova-secondary-button, [data-variant="secondary"]) {
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--surface);
+}
+
+/* Status, empty, loading and feedback patterns */
+.nova-core-ui .nova-company-content :is(
+  .nova-status, .status-badge, .status-pill, .nova-status-badge,
+  [class*="status-badge"], [class*="status-pill"]
+) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.nova-core-ui .nova-company-content :is(
+  .empty-state, .nova-empty, .nova-company-loading, .nova-dash-empty
+) {
+  border: 1px dashed var(--border);
+  border-radius: var(--nova-core-radius);
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.nova-core-ui .nova-company-content :is(.nova-company-alert, .message) {
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+/* Dark mode follows the same hierarchy and component geometry */
+.nova-core-ui.dark .nova-company-content :is(
+  .nova-company-panel, .nova-agent-card, .nova-agent-runtime, .nova-dash-card,
+  .nova-cheques-panel, .dashboard-card, .nova-panel, .nova-card,
+  .nova-proc-panel, .nova-proc-card, .nova-po-directory-card,
+  .nova-emp-panel, .nova-rfq-card, .nova-quotes-card, .nova-po-card,
+  .inv-panel, .nova-hr-workspace, .nova-hr-module-card
+) { background: var(--surface); border-color: var(--border); }
+
+.nova-core-ui.dark .nova-company-content :is(thead th, [role="columnheader"]) {
+  color: #c1cbd5;
+  background: #202c38;
+}
+.nova-core-ui.dark .nova-company-content tbody tr:hover { background: rgba(255,255,255,.035); }
+.nova-core-ui.dark .nova-company-content :is(input,select,textarea) {
+  border-color: var(--border);
+  color: var(--text);
+  background: var(--input);
+}
+.nova-core-ui.dark .nova-company-sidebar { background: var(--surface); border-color: var(--border); }
+
+/* Small screens: keep the same design system while allowing wide tables to scroll */
+@media (max-width: 760px) {
+  .nova-core-ui .nova-company-header { min-height: 56px; padding: 7px 12px; }
+  .nova-core-ui .nova-company-content { padding: 14px 12px 28px; }
+  .nova-core-ui .nova-company-content :is(table, [role="table"]) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nova-core-ui .nova-company-content :is(.nova-company-panel,.nova-agent-card,.nova-agent-runtime,.nova-dash-card,.dashboard-card,.nova-panel,.nova-card) {
+    padding: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-core-ui *, .nova-core-ui *::before, .nova-core-ui *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}

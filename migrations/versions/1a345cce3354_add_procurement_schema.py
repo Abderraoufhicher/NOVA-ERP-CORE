@@ -20,6 +20,66 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+# --- Recovery fix (empty-database migration) ---------------------------------
+# The table(s) below were historically created only by the application
+# startup create_all(), never by a migration, so a database built purely
+# from migrations lacked them (and later revisions that require them
+# failed).  Frozen explicit DDL, guarded by inspector checks: existing
+# databases that already have the table(s) are untouched, and Alembic
+# never re-runs an already-applied revision.  Schema is as of this
+# revision; later revisions add their columns/constraints as before.
+
+def _recovery_create_legacy_store_tables():
+    existing = set(sa.inspect(op.get_bind()).get_table_names())
+    if "stores" not in existing:
+        op.create_table(
+            "stores",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("owner_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
+            sa.Column("name", sa.String(120), nullable=False),
+            sa.Column("description", sa.Text(), nullable=True),
+            sa.Column("city", sa.String(80), nullable=False),
+            sa.Column("phone", sa.String(20), nullable=False),
+            sa.Column("is_approved", sa.Boolean(), nullable=False),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+        )
+        op.create_index("ix_stores_name", "stores", ["name"])
+    if "products" not in existing:
+        op.create_table(
+            "products",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("store_id", sa.Integer(), sa.ForeignKey("stores.id"), nullable=False),
+            sa.Column("name", sa.String(150), nullable=False),
+            sa.Column("description", sa.Text(), nullable=True),
+            sa.Column("category", sa.String(80), nullable=False),
+            sa.Column("unit", sa.String(20), nullable=False),
+            sa.Column("price", sa.Numeric(12, 2), nullable=False),
+            sa.Column("stock_qty", sa.Integer(), nullable=False),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+        )
+        op.create_index("ix_products_name", "products", ["name"])
+        op.create_index("ix_products_category", "products", ["category"])
+    if "orders" not in existing:
+        op.create_table(
+            "orders",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("client_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
+            sa.Column("store_id", sa.Integer(), sa.ForeignKey("stores.id"), nullable=False),
+            sa.Column("status", sa.String(20), nullable=False),
+            sa.Column("note", sa.Text(), nullable=True),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+        )
+    if "order_items" not in existing:
+        op.create_table(
+            "order_items",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("order_id", sa.Integer(), sa.ForeignKey("orders.id"), nullable=False),
+            sa.Column("product_id", sa.Integer(), sa.ForeignKey("products.id"), nullable=False),
+            sa.Column("qty", sa.Integer(), nullable=False),
+            sa.Column("unit_price", sa.Numeric(12, 2), nullable=False),
+        )
+
+
 def upgrade() -> None:
     """Apply database changes."""
     # The original production database already had users before procurement
@@ -355,6 +415,7 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_procurement_purchase_order_items_purchase_order_id'), 'procurement_purchase_order_items', ['purchase_order_id'], unique=False)
+    _recovery_create_legacy_store_tables()
     # ### end Alembic commands ###
 
 

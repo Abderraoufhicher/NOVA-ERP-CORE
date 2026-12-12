@@ -70,7 +70,56 @@ def _has_fk(bind, table, name):
     )
 
 
+# --- Recovery fix (empty-database migration) ---------------------------------
+# The table(s) below were historically created only by the application
+# startup create_all(), never by a migration, so a database built purely
+# from migrations lacked them (and later revisions that require them
+# failed).  Frozen explicit DDL, guarded by inspector checks: existing
+# databases that already have the table(s) are untouched, and Alembic
+# never re-runs an already-applied revision.  Schema is as of this
+# revision; later revisions add their columns/constraints as before.
+
+def _recovery_create_email_sender_tables():
+    existing = set(sa.inspect(op.get_bind()).get_table_names())
+    if "email_sender_profiles" not in existing:
+        op.create_table(
+            "email_sender_profiles",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id"), nullable=False),
+            sa.Column("email", sa.String(254), nullable=False),
+            sa.Column("sender_name", sa.String(120), nullable=False),
+            sa.Column("assignment_key", sa.String(100), nullable=True),
+            sa.Column("verification_status", sa.String(20), nullable=False),
+            sa.Column("provider_sender_id", sa.Integer(), nullable=True),
+            sa.Column("is_active", sa.Boolean(), nullable=False),
+            sa.Column("is_default", sa.Boolean(), nullable=False),
+            sa.Column("created_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+            sa.UniqueConstraint("company_id", "email", name="uq_email_sender_company_email"),
+        )
+        op.create_index("ix_email_sender_profiles_company_id", "email_sender_profiles", ["company_id"])
+    if "email_sender_audits" not in existing:
+        # Single-column FKs only; this revision adds the composite ones.
+        # The legacy sender FK was ON DELETE SET NULL (see docstring).
+        op.create_table(
+            "email_sender_audits",
+            sa.Column("id", sa.String(36), primary_key=True),
+            sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id"), nullable=False),
+            sa.Column("rfq_id", sa.String(36), sa.ForeignKey("procurement_rfqs.id"), nullable=False),
+            sa.Column("sender_profile_id", sa.String(36), sa.ForeignKey("email_sender_profiles.id", ondelete="SET NULL"), nullable=True),
+            sa.Column("sender_email", sa.String(254), nullable=False),
+            sa.Column("recipient_email", sa.String(254), nullable=False),
+            sa.Column("status", sa.String(20), nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
+        )
+        op.create_index("ix_email_sender_audits_company_id", "email_sender_audits", ["company_id"])
+        op.create_index("ix_email_sender_audits_rfq_id", "email_sender_audits", ["rfq_id"])
+
+
 def upgrade():
+    _recovery_create_email_sender_tables()
     bind = op.get_bind()
     tables = _tables(bind)
     required = {

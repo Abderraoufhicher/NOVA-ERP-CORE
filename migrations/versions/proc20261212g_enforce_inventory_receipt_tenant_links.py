@@ -239,6 +239,16 @@ def upgrade():
     op.alter_column("manual_inventory_receipt_lines", "company_id",
                     existing_type=sa.String(length=36), nullable=False)
 
+    # Recovery fix: composite FKs below (and proc20261212r) reference
+    # (company_id, id) on the receipt-line tables.  Deployments whose
+    # tables came from ORM create_all() already have these unique keys;
+    # databases built purely from migrations do not, because company_id
+    # was only just added above.  Ensure them idempotently.
+    _ensure_unique("inventory_receipt_lines", ("company_id", "id"),
+                   "uq_inventory_receipt_line_company_id")
+    _ensure_unique("manual_inventory_receipt_lines", ("company_id", "id"),
+                   "uq_manual_inventory_receipt_line_company_id")
+
     # Remove legacy single-column FKs; composite FKs below include the tenant key.
     for table, mappings in {
         "inventory_bins": [("warehouse_id", "inventory_warehouses")],

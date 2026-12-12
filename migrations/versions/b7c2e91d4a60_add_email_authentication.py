@@ -18,6 +18,70 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+# --- Recovery fix (empty-database migration) ---------------------------------
+# The table(s) below were historically created only by the application
+# startup create_all(), never by a migration, so a database built purely
+# from migrations lacked them (and later revisions that require them
+# failed).  Frozen explicit DDL, guarded by inspector checks: existing
+# databases that already have the table(s) are untouched, and Alembic
+# never re-runs an already-applied revision.  Schema is as of this
+# revision; later revisions add their columns/constraints as before.
+
+def _recovery_create_auth_tables():
+    existing = set(sa.inspect(op.get_bind()).get_table_names())
+    if "api_keys" not in existing:
+        op.create_table(
+            "api_keys",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("name", sa.String(100), nullable=False),
+            sa.Column("key_hash", sa.String(64), nullable=False),
+            sa.Column("key_prefix", sa.String(16), nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("last_used_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        )
+        op.create_index("ix_api_keys_user_id", "api_keys", ["user_id"])
+        op.create_index("ix_api_keys_key_hash", "api_keys", ["key_hash"], unique=True)
+    if "user_security" not in existing:
+        op.create_table(
+            "user_security",
+            sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+            sa.Column("totp_secret_enc", sa.Text(), nullable=True),
+            sa.Column("pending_secret_enc", sa.Text(), nullable=True),
+            sa.Column("totp_enabled", sa.Boolean(), nullable=False),
+            sa.Column("backup_code_hashes", sa.JSON(), nullable=False),
+            sa.Column("last_totp_counter", sa.Integer(), nullable=False),
+            sa.Column("last_challenge_jti", sa.String(64), nullable=True),
+        )
+    if "revoked_access_tokens" not in existing:
+        op.create_table(
+            "revoked_access_tokens",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("jti", sa.String(64), nullable=False),
+            sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        )
+        op.create_index("ix_revoked_access_tokens_jti", "revoked_access_tokens", ["jti"], unique=True)
+        op.create_index("ix_revoked_access_tokens_user_id", "revoked_access_tokens", ["user_id"])
+        op.create_index("ix_revoked_access_tokens_expires_at", "revoked_access_tokens", ["expires_at"])
+    if "platform_admin_grants" not in existing:
+        op.create_table(
+            "platform_admin_grants",
+            sa.Column("id", sa.Integer(), primary_key=True),
+            sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("scopes", sa.JSON(), nullable=False),
+            sa.Column("is_active", sa.Boolean(), nullable=False),
+            sa.Column("granted_by_user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+            sa.Column("updated_at", sa.DateTime(), nullable=False),
+            sa.UniqueConstraint("user_id", name="uq_platform_admin_grant_user"),
+        )
+        op.create_index("ix_platform_admin_grants_user_id", "platform_admin_grants", ["user_id"])
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     inspector = inspect(bind)
@@ -151,6 +215,9 @@ def upgrade() -> None:
             ["token_hash"],
             unique=True,
         )
+
+
+    _recovery_create_auth_tables()
 
 
 def downgrade() -> None:

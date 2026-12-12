@@ -86,13 +86,18 @@ def get_membership_or_404(
     db: Session,
     company_id: str,
     membership_id: str,
+    for_update: bool = False,
 ) -> CompanyMembership:
-    membership = db.scalar(
-        select(CompanyMembership).where(
-            CompanyMembership.id == membership_id,
-            CompanyMembership.company_id == company_id,
-        )
+    query = select(CompanyMembership).where(
+        CompanyMembership.id == membership_id,
+        CompanyMembership.company_id == company_id,
     )
+    if for_update:
+        # Serialize invite lifecycle transitions (accept/decline vs
+        # resend/revoke) on the membership row; see
+        # _pending_invite_for_user.
+        query = query.with_for_update()
+    membership = db.scalar(query)
 
     if membership is None:
         raise HTTPException(
@@ -306,13 +311,18 @@ def _pending_invite_for_user(
 
     The authenticated account must be the invited user and present
     the one-time token; wrong user/token are indistinguishable.
+
+    The row is locked (SELECT ... FOR UPDATE) so concurrent
+    accept/decline requests serialize: the loser re-reads the row
+    after the winner commits, no longer matches invite_status
+    'pending', and is rejected instead of overwriting the outcome.
     """
     membership = db.scalar(
         select(CompanyMembership).where(
             CompanyMembership.company_id == company_id,
             CompanyMembership.user_id == user.id,
             CompanyMembership.invite_status == "pending",
-        )
+        ).with_for_update()
     )
     if (
         membership is None
@@ -584,7 +594,8 @@ def resend_invite(
 ):
     """Rotate a pending invite token (old token dies) and re-email."""
     actor = require_membership_manager(company_id, db, user)
-    target = get_membership_or_404(db, company_id, membership_id)
+    target = get_membership_or_404(db, company_id, membership_id,
+                                   for_update=True)
     assert_can_modify(actor.role, target.role)
     if target.invite_status != "pending":
         raise HTTPException(
@@ -629,7 +640,8 @@ def revoke_invite(
     user: User = Depends(get_current_user),
 ):
     actor = require_membership_manager(company_id, db, user)
-    target = get_membership_or_404(db, company_id, membership_id)
+    target = get_membership_or_404(db, company_id, membership_id,
+                                   for_update=True)
     assert_can_modify(actor.role, target.role)
     if target.invite_status != "pending":
         raise HTTPException(

@@ -813,7 +813,10 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
             ):
                 raise HTTPException(409, "Posted supplier payment journal and payment record have inconsistent lifecycle states")
         elif row.reference_type == "reversal":
-            original = db.get(JournalEntry, row.reference_id)
+            original = db.scalar(select(JournalEntry).where(
+                JournalEntry.id == row.reference_id,
+                JournalEntry.company_id == company_id,
+            ))
             if original is not None and original.reference_type == "supplier_payment":
                 payment = db.scalar(select(AccountsInstallmentPayment).where(
                     AccountsInstallmentPayment.company_id == company_id,

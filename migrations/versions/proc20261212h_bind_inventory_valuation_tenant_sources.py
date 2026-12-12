@@ -55,6 +55,7 @@ def upgrade():
         "inventory_warehouses", "inventory_items", "inventory_movements",
         "inventory_cost_adjustments", "inventory_wac_replay_adjustments",
         "ledger_journal_entries", "accounts_invoices", "accounts_invoice_lines",
+        "inventory_invoice_cost_settlements",
     }
     missing = required - tables
     if missing:
@@ -106,6 +107,22 @@ def upgrade():
            OR line.invoice_id <> replay.invoice_id
            OR journal.company_id <> replay.company_id
         """)
+    _assert_clean(bind, "invoice cost settlement",
+        """
+        SELECT COUNT(*)
+        FROM inventory_invoice_cost_settlements settlement
+        LEFT JOIN accounts_invoices invoice ON invoice.id = settlement.invoice_id
+        LEFT JOIN accounts_invoice_lines line ON line.id = settlement.invoice_line_id
+        LEFT JOIN inventory_items item ON item.id = settlement.item_id
+        LEFT JOIN ledger_journal_entries journal ON journal.id = settlement.journal_entry_id
+        WHERE invoice.id IS NULL OR line.id IS NULL OR item.id IS NULL OR journal.id IS NULL
+           OR invoice.company_id <> settlement.company_id
+           OR line.company_id <> settlement.company_id
+           OR line.invoice_id <> settlement.invoice_id
+           OR item.company_id <> settlement.company_id
+           OR journal.company_id <> settlement.company_id
+        """)
+
     _assert_clean(bind, "cost transaction",
         """
         SELECT COUNT(*)
@@ -173,6 +190,20 @@ def upgrade():
                "fk_inventory_cost_adjustment_company_journal",
                "ledger_journal_entries", ("company_id", "journal_entry_id"), ("company_id", "id"))
 
+    _ensure_fk(bind, "inventory_invoice_cost_settlements",
+               "fk_inventory_invoice_settlement_company_invoice",
+               "accounts_invoices", ("company_id", "invoice_id"), ("company_id", "id"))
+    _ensure_fk(bind, "inventory_invoice_cost_settlements",
+               "fk_inventory_invoice_settlement_company_invoice_line",
+               "accounts_invoice_lines", ("company_id", "invoice_id", "invoice_line_id"),
+               ("company_id", "invoice_id", "id"))
+    _ensure_fk(bind, "inventory_invoice_cost_settlements",
+               "fk_inventory_invoice_settlement_company_item",
+               "inventory_items", ("company_id", "item_id"), ("company_id", "id"))
+    _ensure_fk(bind, "inventory_invoice_cost_settlements",
+               "fk_inventory_invoice_settlement_company_journal",
+               "ledger_journal_entries", ("company_id", "journal_entry_id"), ("company_id", "id"))
+
     _ensure_fk(bind, "inventory_wac_replay_adjustments",
                "fk_inventory_wac_replay_company_invoice",
                "accounts_invoices", ("company_id", "invoice_id"), ("company_id", "id"))
@@ -202,6 +233,12 @@ def downgrade():
             "fk_inventory_cost_adjustment_company_invoice",
             "fk_inventory_cost_adjustment_company_invoice_line",
             "fk_inventory_cost_adjustment_company_journal",
+        ],
+        "inventory_invoice_cost_settlements": [
+            "fk_inventory_invoice_settlement_company_invoice",
+            "fk_inventory_invoice_settlement_company_invoice_line",
+            "fk_inventory_invoice_settlement_company_item",
+            "fk_inventory_invoice_settlement_company_journal",
         ],
         "inventory_wac_replay_adjustments": [
             "fk_inventory_wac_replay_company_invoice",

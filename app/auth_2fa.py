@@ -275,7 +275,7 @@ def verify_setup(data: CodeInput, authorization: str | None = Header(default=Non
     row.last_challenge_jti = None
     row.last_totp_counter = int(datetime.now(timezone.utc).timestamp() // 30)
     db.commit()
-    return {"access_token": create_access_token(str(user.id), mfa_verified=True),
+    return {"access_token": create_access_token(str(user.id), mfa_verified=True, auth_version=user.auth_version),
             "token_type": "bearer", "backup_codes": codes}
 
 
@@ -304,4 +304,4 @@ def verify_login(data: CodeInput, authorization: str | None = Header(default=Non
     clear_login_failures(rate_key)
     row.last_challenge_jti = None
     db.commit()
-    return {"access_token": create_access_token(str(user.id), mfa_verified=True), "token_type": "bearer"}
+    return {"access_token": create_access_token(str(user.id), mfa_verified=True, auth_version=user.auth_version), "token_type": "bearer"}

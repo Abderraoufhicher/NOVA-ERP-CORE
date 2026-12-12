@@ -843,54 +843,53 @@ def _parse_statement_csv(raw: bytes) -> list[StatementLineInput]:
         )
     result = []
     try:
-        rows = enumerate(reader, start=2)
-        for row_number, row in rows:
+        for row_number, row in enumerate(reader, start=2):
             if "__nova_extra_columns__" in row:
                 raise HTTPException(422, f"CSV row {row_number} has more values than its header")
             if any(value is None for value in row.values()):
                 raise HTTPException(422, f"CSV row {row_number} has fewer values than its header")
             if not any(str(value or "").strip() for value in row.values()):
                 continue
-        if len(result) >= 2000:
-            raise HTTPException(413, "CSV exceeds the 2,000 transaction limit")
-        raw_date = str(row.get(date_key) or "").strip()
-        try:
+            if len(result) >= 2000:
+                raise HTTPException(413, "CSV exceeds the 2,000 transaction limit")
+            raw_date = str(row.get(date_key) or "").strip()
             try:
-                transaction_date = date.fromisoformat(raw_date)
-            except ValueError:
-                transaction_date = datetime.strptime(raw_date, "%d/%m/%Y").date()
-        except ValueError as exc:
-            raise HTTPException(422, f"Invalid transaction date on CSV row {row_number}; use YYYY-MM-DD or DD/MM/YYYY") from exc
-        description = str(row.get(description_key) or "").strip()
-        if len(description) < 2 or len(description) > 300:
-            raise HTTPException(422, f"Invalid description on CSV row {row_number}")
-        if debit_key and credit_key:
-            try:
-                debit = Decimal(str(row.get(debit_key) or "0").replace(",", "").strip() or "0")
-                credit = Decimal(str(row.get(credit_key) or "0").replace(",", "").strip() or "0")
-            except InvalidOperation as exc:
-                raise HTTPException(422, f"Invalid debit or credit amount on CSV row {row_number}") from exc
-            if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
-                raise HTTPException(422, f"CSV row {row_number} must have exactly one positive debit or credit amount")
-            direction, amount = ("outflow", debit) if debit > 0 else ("inflow", credit)
-        else:
-            try:
-                amount = Decimal(str(row.get(amount_key) or "").replace(",", "").strip())
-            except InvalidOperation as exc:
-                raise HTTPException(422, f"Invalid amount on CSV row {row_number}") from exc
-            raw_direction = str(row.get(direction_key) or "").strip().lower()
-            directions = {
-                "inflow": "inflow", "credit": "inflow", "cr": "inflow", "c": "inflow",
-                "deposit": "inflow", "incoming": "inflow",
-                "outflow": "outflow", "debit": "outflow", "dr": "outflow", "d": "outflow",
-                "withdrawal": "outflow", "outgoing": "outflow",
-            }
-            direction = directions.get(raw_direction)
-            if direction is None:
-                raise HTTPException(422, f"Invalid direction on CSV row {row_number}; use inflow/credit or outflow/debit")
-        if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -4:
-            raise HTTPException(422, f"Amount on CSV row {row_number} must be positive with at most four decimal places")
-        reference = str(row.get(reference_key) or "").strip() if reference_key else ""
+                try:
+                    transaction_date = date.fromisoformat(raw_date)
+                except ValueError:
+                    transaction_date = datetime.strptime(raw_date, "%d/%m/%Y").date()
+            except ValueError as exc:
+                raise HTTPException(422, f"Invalid transaction date on CSV row {row_number}; use YYYY-MM-DD or DD/MM/YYYY") from exc
+            description = str(row.get(description_key) or "").strip()
+            if len(description) < 2 or len(description) > 300:
+                raise HTTPException(422, f"Invalid description on CSV row {row_number}")
+            if debit_key and credit_key:
+                try:
+                    debit = Decimal(str(row.get(debit_key) or "0").replace(",", "").strip() or "0")
+                    credit = Decimal(str(row.get(credit_key) or "0").replace(",", "").strip() or "0")
+                except InvalidOperation as exc:
+                    raise HTTPException(422, f"Invalid debit or credit amount on CSV row {row_number}") from exc
+                if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+                    raise HTTPException(422, f"CSV row {row_number} must have exactly one positive debit or credit amount")
+                direction, amount = ("outflow", debit) if debit > 0 else ("inflow", credit)
+            else:
+                try:
+                    amount = Decimal(str(row.get(amount_key) or "").replace(",", "").strip())
+                except InvalidOperation as exc:
+                    raise HTTPException(422, f"Invalid amount on CSV row {row_number}") from exc
+                raw_direction = str(row.get(direction_key) or "").strip().lower()
+                directions = {
+                    "inflow": "inflow", "credit": "inflow", "cr": "inflow", "c": "inflow",
+                    "deposit": "inflow", "incoming": "inflow",
+                    "outflow": "outflow", "debit": "outflow", "dr": "outflow", "d": "outflow",
+                    "withdrawal": "outflow", "outgoing": "outflow",
+                }
+                direction = directions.get(raw_direction)
+                if direction is None:
+                    raise HTTPException(422, f"Invalid direction on CSV row {row_number}; use inflow/credit or outflow/debit")
+            if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -4:
+                raise HTTPException(422, f"Amount on CSV row {row_number} must be positive with at most four decimal places")
+            reference = str(row.get(reference_key) or "").strip() if reference_key else ""
             result.append(StatementLineInput(
                 transaction_date=transaction_date, description=description,
                 external_reference=reference or None, direction=direction, amount=amount,

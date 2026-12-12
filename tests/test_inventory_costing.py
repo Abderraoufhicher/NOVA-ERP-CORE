@@ -30,6 +30,8 @@ from app.procurement.inventory_models import (
     InventoryWarehouse,
     InventorySerial,
     InventoryMovementTracking,
+    InventoryLotBalance,
+    InventorySerial,
     InventoryReceipt,
     InventoryReceiptLine,
     ManualInventoryReceipt,
@@ -69,6 +71,11 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
         InventoryMovementTracking: {
             "fk_inventory_movement_tracking_company_movement": ("company_id", "movement_id"),
         },
+        InventoryBalance: {
+            "fk_inventory_balance_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_balance_company_item": ("company_id", "item_id"),
+            "fk_inventory_balance_company_warehouse_bin": ("company_id", "warehouse_id", "bin_id"),
+        },
         InventoryValuationBalance: {
             "fk_inventory_valuation_company_item": ("company_id", "item_id"),
             "fk_inventory_valuation_company_warehouse": ("company_id", "warehouse_id"),
@@ -92,6 +99,20 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
             "fk_inventory_invoice_settlement_company_invoice_line": ("company_id", "invoice_id", "invoice_line_id"),
             "fk_inventory_invoice_settlement_company_item": ("company_id", "item_id"),
             "fk_inventory_invoice_settlement_company_journal": ("company_id", "journal_entry_id"),
+        },
+        InventoryLotBalance: {
+            "fk_inventory_lot_balance_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_lot_balance_company_item": ("company_id", "item_id"),
+            "fk_inventory_lot_balance_company_warehouse_bin": ("company_id", "warehouse_id", "bin_id"),
+            "fk_inventory_lot_balance_company_item_lot": ("company_id", "item_id", "lot_id"),
+        },
+        InventorySerial: {
+            "fk_inventory_serial_company_item": ("company_id", "item_id"),
+            "fk_inventory_serial_company_lot": ("company_id", "lot_id"),
+            "fk_inventory_serial_company_item_lot": ("company_id", "item_id", "lot_id"),
+            "fk_inventory_serial_company_current_warehouse": ("company_id", "current_warehouse_id"),
+            "fk_inventory_serial_company_current_warehouse_bin": ("company_id", "current_warehouse_id", "current_bin_id"),
+            "fk_inventory_serial_company_last_movement": ("company_id", "last_movement_id"),
         },
         InventoryWACReplayAdjustment: {
             "fk_inventory_wac_replay_company_item": ("company_id", "item_id"),

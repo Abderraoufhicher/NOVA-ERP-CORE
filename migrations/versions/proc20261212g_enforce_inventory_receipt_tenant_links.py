@@ -380,6 +380,7 @@ def downgrade():
         ("inventory_warehouses", ("company_id", "id"), "uq_inventory_warehouse_company_id"),
         ("inventory_bins", ("company_id", "id"), "uq_inventory_bin_company_id"),
         ("inventory_receipts", ("company_id", "id"), "uq_inventory_receipt_company_id"),
+        ("inventory_movements", ("company_id", "id"), "uq_inventory_movement_company_id"),
         ("manual_inventory_receipts", ("company_id", "id"), "uq_manual_inventory_receipt_company_id"),
         ("procurement_purchase_order_items", ("company_id", "id"), "uq_purchase_order_item_company_id"),
         ("procurement_manual_purchase_order_items", ("company_id", "id"), "uq_manual_po_item_company_id"),

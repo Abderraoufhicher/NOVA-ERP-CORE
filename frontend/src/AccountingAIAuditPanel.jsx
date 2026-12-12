@@ -14,7 +14,7 @@ const COPY = {
     subtitle: "فحص آلي للقيود والفواتير والتسويات البنكية مع إبقاء التصحيح بيد الموظف.",
     run: "فحص الآن", refresh: "تحديث", loading: "جارٍ الفحص...",
     empty: "لا توجد أخطاء أو تنبيهات مفتوحة حالياً.",
-    open: "مفتوحة", acknowledged: "قيد المراجعة", resolved: "تمت المعالجة", completed: "اكتمل", partial: "مكتمل جزئياً",
+    open: "مفتوحة", acknowledged: "قيد المراجعة", resolved: "تمت المعالجة", completed: "اكتمل", partial: "مكتمل جزئياً", unavailable: "غير متاح",
     critical: "حرجة", high: "مرتفعة", medium: "متوسطة", low: "منخفضة", info: "معلومة",
     accounting_audit_manager: "مدير تدقيق الحسابات",
     ledger_auditor: "مدقق الأستاذ العام",
@@ -23,7 +23,7 @@ const COPY = {
     tax_auditor: "مدقق الضرائب",
     source: "المصدر", recommendation: "الإجراء المقترح",
     acknowledge: "استلام للمراجعة", resolve: "تأكيد المعالجة", reopen: "إعادة فتح",
-    error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص",
+    error: "تعذر تحميل تقارير التدقيق.", runDone: "اكتمل الفحص", assessmentDone: "اكتمل تحليل ASI:One", assessmentPartial: "اكتمل التحليل جزئياً؛ راجع التقارير الناقصة.", assessmentUnavailable: "تعذر إكمال تحليل ASI:One؛ تحقق من الاتصال والإعدادات.",
     assign: "مسند إلى الموظف", details: "التفاصيل", agentReport: "تقرير وكلاء ASI:One", agentNextAction: "خطوة المراجعة التالية", askAgents: "استدعاء ASI:One", assessing: "جارٍ تحليل التقارير...", aiReports: "تحليلات وكلاء الحسابات", assessmentUnavailable: "لم يتوفر شرح إضافي لهذا الفحص. راجع سجل الخطأ والمستند المصدر.",
   },
   en: {
@@ -31,7 +31,7 @@ const COPY = {
     subtitle: "Automated checks for journals, supplier invoices and bank reconciliation. Corrections remain with staff.",
     run: "Run audit", refresh: "Refresh", loading: "Auditing...",
     empty: "No open accounting issues or alerts.",
-    open: "Open", acknowledged: "Under review", resolved: "Resolved", completed: "Completed", partial: "Partially completed",
+    open: "Open", acknowledged: "Under review", resolved: "Resolved", completed: "Completed", partial: "Partially completed", unavailable: "Unavailable",
     critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info",
     accounting_audit_manager: "Accounting audit manager",
     ledger_auditor: "General ledger auditor",
@@ -40,7 +40,7 @@ const COPY = {
     tax_auditor: "Tax auditor",
     source: "Source", recommendation: "Recommended action",
     acknowledge: "Acknowledge", resolve: "Mark resolved", reopen: "Reopen",
-    error: "Could not load audit reports.", runDone: "Audit completed",
+    error: "Could not load audit reports.", runDone: "Audit completed", assessmentDone: "ASI:One assessment completed", assessmentPartial: "Assessment partially completed; review incomplete reports.", assessmentUnavailable: "ASI:One assessment could not be completed; check connectivity and configuration.",
     assign: "Assigned to staff", details: "Details", agentReport: "ASI:One agent report", agentNextAction: "Next review step", askAgents: "Ask ASI:One", assessing: "Agents are reviewing...", aiReports: "Accounting agent assessments", assessmentUnavailable: "No additional explanation is available. Review the finding and its source record.",
   },
   fr: {
@@ -48,7 +48,7 @@ const COPY = {
     subtitle: "Contrôles des écritures, factures fournisseurs et rapprochements bancaires. Les corrections restent humaines.",
     run: "Lancer l’audit", refresh: "Actualiser", loading: "Audit en cours...",
     empty: "Aucune anomalie ou alerte ouverte.",
-    open: "Ouverte", acknowledged: "En cours de vérification", resolved: "Résolue", completed: "Terminé", partial: "Partiellement terminé",
+    open: "Ouverte", acknowledged: "En cours de vérification", resolved: "Résolue", completed: "Terminé", partial: "Partiellement terminé", unavailable: "Indisponible",
     critical: "Critique", high: "Élevée", medium: "Moyenne", low: "Faible", info: "Info",
     accounting_audit_manager: "Responsable de l’audit comptable",
     ledger_auditor: "Auditeur du grand livre",
@@ -57,7 +57,7 @@ const COPY = {
     tax_auditor: "Auditeur fiscal",
     source: "Source", recommendation: "Action recommandée",
     acknowledge: "Prendre en charge", resolve: "Marquer comme résolue", reopen: "Rouvrir",
-    error: "Impossible de charger les rapports.", runDone: "Audit terminé",
+    error: "Impossible de charger les rapports.", runDone: "Audit terminé", assessmentDone: "Analyse ASI:One terminée", assessmentPartial: "Analyse partielle ; vérifiez les rapports incomplets.", assessmentUnavailable: "L’analyse ASI:One n’a pas abouti ; vérifiez la connexion et la configuration.",
     assign: "Assigné", details: "Détails", agentReport: "Rapport ASI:One", agentNextAction: "Étape suivante", askAgents: "Interroger ASI:One", assessing: "Analyse des agents...", aiReports: "Analyses des agents comptables", assessmentUnavailable: "Aucune explication supplémentaire. Vérifiez l’anomalie et son document source.",
   },
 };
@@ -85,12 +85,18 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
     setLoading(true);
     setError("");
     try {
-      const [rows, reports] = await Promise.all([
+      const [rowsResult, reportsResult] = await Promise.allSettled([
         getAccountingAIAuditFindings(company.id, ""),
-        getAccountingAIAgentReports(company.id).catch(() => []),
+        getAccountingAIAgentReports(company.id),
       ]);
-      setFindings(Array.isArray(rows) ? rows : []);
-      setAgentReports(Array.isArray(reports) ? reports : []);
+      if (rowsResult.status === "rejected") throw rowsResult.reason;
+      setFindings(Array.isArray(rowsResult.value) ? rowsResult.value : []);
+      if (reportsResult.status === "fulfilled") {
+        setAgentReports(Array.isArray(reportsResult.value) ? reportsResult.value : []);
+      } else {
+        setAgentReports([]);
+        setError(reportsResult.reason?.message || t.error);
+      }
     } catch (e) {
       setError(e.message || t.error);
     } finally {
@@ -122,9 +128,11 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
     if (!company?.id || assessing) return;
     setAssessing(true); setError(""); setNotice("");
     try {
-      await requestAccountingAIAgentAssessment(company.id, language);
-      const reports = await getAccountingAIAgentReports(company.id);
-      setAgentReports(Array.isArray(reports) ? reports : []);
+      const result = await requestAccountingAIAgentAssessment(company.id, language);
+      await load();
+      if (result?.status === "completed") setNotice(t.assessmentDone);
+      else if (["partial", "no_new_findings", "no_findings"].includes(result?.status)) setNotice(t.assessmentPartial);
+      else setError(t.assessmentUnavailable);
     } catch (e) {
       setError(e.message || t.error);
     } finally {

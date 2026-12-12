@@ -695,20 +695,24 @@ class InventoryCostAdjustment(Base):
             name="fk_inventory_cost_adjustment_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(["company_id", "warehouse_id"], ["inventory_warehouses.company_id", "inventory_warehouses.id"], name="fk_inventory_cost_adjustment_company_warehouse", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "invoice_id"], ["accounts_invoices.company_id", "accounts_invoices.id"], name="fk_inventory_cost_adjustment_company_invoice", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "invoice_id", "invoice_line_id"], ["accounts_invoice_lines.company_id", "accounts_invoice_lines.invoice_id", "accounts_invoice_lines.id"], name="fk_inventory_cost_adjustment_company_invoice_line", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "journal_entry_id"], ["ledger_journal_entries.company_id", "ledger_journal_entries.id"], name="fk_inventory_cost_adjustment_company_journal", ondelete="RESTRICT"),
         Index("ix_inventory_cost_adjustment_company_invoice", "company_id", "invoice_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    invoice_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoices.id", ondelete="RESTRICT"), nullable=False)
-    invoice_line_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoice_lines.id", ondelete="RESTRICT"), nullable=False)
+    invoice_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    invoice_line_id: Mapped[str] = mapped_column(String(36), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     quantity_basis: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     unit_cost_increase: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     source_receipt_cost_allocations: Mapped[list] = mapped_column(JSON, nullable=False)
-    journal_entry_id: Mapped[str] = mapped_column(ForeignKey("ledger_journal_entries.id", ondelete="RESTRICT"), nullable=False, index=True)
+    journal_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)
 
@@ -725,13 +729,16 @@ class InventoryWACReplayAdjustment(Base):
             name="fk_inventory_wac_replay_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(["company_id", "invoice_id"], ["accounts_invoices.company_id", "accounts_invoices.id"], name="fk_inventory_wac_replay_company_invoice", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "invoice_id", "invoice_line_id"], ["accounts_invoice_lines.company_id", "accounts_invoice_lines.invoice_id", "accounts_invoice_lines.id"], name="fk_inventory_wac_replay_company_invoice_line", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "journal_entry_id"], ["ledger_journal_entries.company_id", "ledger_journal_entries.id"], name="fk_inventory_wac_replay_company_journal", ondelete="RESTRICT"),
         Index("ix_inventory_wac_replay_company_invoice", "company_id", "invoice_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    invoice_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoices.id", ondelete="RESTRICT"), nullable=False)
-    invoice_line_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoice_lines.id", ondelete="RESTRICT"), nullable=False)
+    invoice_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    invoice_line_id: Mapped[str] = mapped_column(String(36), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     tax_amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     inventory_delta_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
@@ -742,7 +749,7 @@ class InventoryWACReplayAdjustment(Base):
     source_receipt_cost_allocations: Mapped[list] = mapped_column(JSON, nullable=False)
     warehouse_deltas: Mapped[list] = mapped_column(JSON, nullable=False)
     replay_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
-    journal_entry_id: Mapped[str] = mapped_column(ForeignKey("ledger_journal_entries.id", ondelete="RESTRICT"), nullable=False, index=True)
+    journal_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)
 

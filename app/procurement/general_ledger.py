@@ -838,20 +838,24 @@ def _validate_bank_transfer_journal_source(db: Session, company_id: str, journal
             non_bank_lines.append(line)
     if len(bank_debits) != 1 or len(bank_credits) != (1 if len(lines) == 2 else 2):
         raise HTTPException(409, "A bank transfer must debit one destination bank and credit one source bank")
-    destination_amount = Decimal(str(bank_debits[0].debit))
-    source_amount = sum((Decimal(str(line.credit)) for line in bank_credits), Decimal("0"))
-    fee = source_amount - destination_amount
-    if destination_amount <= 0 or fee < 0:
-        raise HTTPException(409, "A bank transfer must have a positive amount and a non-negative fee")
+    destination_line = bank_debits[0]
+    destination_amount = Decimal(str(destination_line.debit))
+    if destination_amount <= 0 or any(line.account_id == destination_line.account_id for line in bank_credits):
+        raise HTTPException(409, "A bank transfer must debit the destination bank and credit a distinct source bank")
     if len(lines) == 2:
-        if fee != 0 or non_bank_lines:
-            raise HTTPException(409, "A fee-free bank transfer must contain only its two bank lines")
+        source_amount = Decimal(str(bank_credits[0].credit))
+        if source_amount != destination_amount or non_bank_lines:
+            raise HTTPException(409, "A fee-free bank transfer must contain equal source-bank credit and destination-bank debit only")
     else:
-        if fee <= 0 or len(non_bank_lines) != 1:
-            raise HTTPException(409, "A fee-bearing bank transfer must contain exactly one expense debit in addition to its bank lines")
+        if len(non_bank_lines) != 1 or bank_credits[0].account_id != bank_credits[1].account_id:
+            raise HTTPException(409, "A fee-bearing bank transfer must credit one source bank and debit one distinct destination bank")
         fee_debit = non_bank_lines[0]
-        if Decimal(str(fee_debit.debit)) != fee or Decimal(str(fee_debit.credit)) != 0:
-            raise HTTPException(409, "The bank transfer expense debit does not reconcile to the source-bank fee")
+        fee = Decimal(str(fee_debit.debit))
+        source_credit_amounts = sorted(Decimal(str(line.credit)) for line in bank_credits)
+        if (fee <= 0 or Decimal(str(fee_debit.credit)) != 0
+                or fee_debit.account_id in account_ids
+                or source_credit_amounts != sorted((destination_amount, fee))):
+            raise HTTPException(409, "A fee-bearing transfer must separately credit the source bank for the transfer amount and fee, with one matching expense debit")
         fee_account = db.scalar(select(LedgerAccount).where(
             LedgerAccount.company_id == company_id,
             LedgerAccount.id == fee_debit.account_id,

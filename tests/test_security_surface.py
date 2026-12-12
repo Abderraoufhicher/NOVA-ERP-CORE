@@ -1,3 +1,4 @@
+from app.security import _service_path_allowed
 import pytest
 from decimal import Decimal
 
@@ -148,3 +149,12 @@ def test_frontend_origin_cors_preflight_is_allowed(catalog_client):
     assert response.headers["access-control-allow-origin"] == (
         "https://nova-erp-core.pages.dev"
     )
+
+
+def test_service_principal_allows_only_explicit_tenant_routes():
+    assert _service_path_allowed("/agent-service/companies", "GET")
+    assert _service_path_allowed("/agent-service/companies/company-123/historical-prices", "GET")
+    assert _service_path_allowed("/agent-service/events", "POST")
+    assert not _service_path_allowed("/agent-service/companies/company-123/private-data", "GET")
+    assert not _service_path_allowed("/agent-service/companies/company-123/historical-prices/export", "GET")
+    assert not _service_path_allowed("/agent-service/companies/company-123/historical-prices", "POST")

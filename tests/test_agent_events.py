@@ -94,7 +94,7 @@ def test_agent_event_requires_jwt(agent_event_client):
 
 
 def test_agent_event_is_persisted_and_idempotent(agent_event_client):
-    client, company_id = agent_event_client
+    client, company_id, foreign_rfq_id = agent_event_client
     payload = event_payload(company_id)
 
     first = client.post("/agents/events", json=payload)

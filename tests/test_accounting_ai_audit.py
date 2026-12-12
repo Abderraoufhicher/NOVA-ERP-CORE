@@ -769,3 +769,67 @@ def test_malformed_empty_specialist_payload_cannot_be_marked_completed(audit_db,
     assert tax_report is not None
     assert tax_report.status == "partial"
 
+def test_unavailable_bridge_status_is_preserved_for_empty_incomplete_response(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    _add_open_finding(db, company, agent_key="ledger_auditor")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "u" * 40)
+    monkeypatch.setattr(
+        "app.procurement.accounting_ai_audit.httpx.post",
+        lambda *args, **kwargs: _BridgeResponse({
+            "status": "unavailable", "management_summary": "", "assessments": [],
+        }),
+    )
+
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+
+    assert result["status"] == "unavailable"
+    manager = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "accounting_audit_manager",
+    ))
+    assert manager is not None
+    assert manager.status == "unavailable"
+
+
+def test_extremely_large_confidence_is_rejected_without_crashing(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    finding = _add_open_finding(db, company, agent_key="ledger_auditor")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "w" * 40)
+    assessment = {
+        "finding_id": finding.id,
+        "agent_key": "ledger_auditor",
+        "status": "review_ready",
+        "summary": "Malformed confidence must not crash the API.",
+        "next_action": "Human reviewer checks the source.",
+        "confidence": 10 ** 400,
+        "human_review_required": True,
+    }
+    monkeypatch.setattr(
+        "app.procurement.accounting_ai_audit.httpx.post",
+        lambda *args, **kwargs: _BridgeResponse({
+            "status": "completed",
+            "management_summary": "Review summary.",
+            "assessments": [{
+                "agent_key": "ledger_auditor",
+                "status": "completed",
+                "summary": "Ledger review.",
+                "assessment_json": json.dumps([assessment]),
+                "caveats_json": "[]",
+            }],
+        }),
+    )
+
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+
+    report = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "ledger_auditor",
+    ))
+    assert result["status"] == "partial"
+    assert report.status == "partial"
+    assert report.assessments == []
+

@@ -125,7 +125,7 @@ def apply_receipt_tracking(
                 db.flush()
             lot_balance.quantity = Decimal(str(lot_balance.quantity)) + Decimal(str(allocation.quantity))
             db.add(InventoryMovementTracking(
-                company_id=company_id, movement_id=movement.id,
+                company_id=company_id, item_id=item.id, movement_id=movement.id,
                 lot_id=lot.id, quantity=Decimal(str(allocation.quantity)),
             ))
         return
@@ -152,7 +152,7 @@ def apply_receipt_tracking(
             db.add(serial)
             db.flush()
             db.add(InventoryMovementTracking(
-                company_id=company_id, movement_id=movement.id,
+                company_id=company_id, item_id=item.id, movement_id=movement.id,
                 serial_id=serial.id, quantity=Decimal("1"),
             ))
         return

@@ -182,7 +182,7 @@ export default function AccountingAIAuditPanel({ company, language = "ar", userR
         <div className="naia-actions">
           <button type="button" onClick={load} disabled={loading}><RefreshCw size={12}/> {t.refresh}</button>
           {canManage && <button type="button" className="primary" onClick={runAudit} disabled={running}><ShieldAlert size={12}/> {running ? t.loading : t.run}</button>}
-          <button type="button" onClick={askAgents} disabled={assessing || !findings.some(item => ["open", "acknowledged"].includes(item.status))}><Bot size={12}/> {assessing ? t.assessing : t.askAgents}</button>
+          {canManage && <button type="button" onClick={askAgents} disabled={assessing || !findings.some(item => ["open", "acknowledged"].includes(item.status))}><Bot size={12}/> {assessing ? t.assessing : t.askAgents}</button>}
         </div>
       </div>
       {error && <div className="naia-error">{error}</div>}

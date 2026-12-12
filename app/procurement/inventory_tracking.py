@@ -324,7 +324,7 @@ def apply_issue_tracking(*, db, company_id, item, warehouse_id, bin_id, quantity
         if serials: raise HTTPException(422, "Lot-tracked items cannot use serial selections")
         for lot, balance, amount in _validated_lot_allocations(db, company_id, item, warehouse_id, bin_id, quantity, lots):
             balance.quantity = Decimal(str(balance.quantity)) - amount
-            db.add(InventoryMovementTracking(company_id=company_id, movement_id=movement.id, lot_id=lot.id, quantity=amount))
+            db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=movement.id, lot_id=lot.id, quantity=amount))
         return
     if item.tracking_mode == "serial":
         if lots or quantity != quantity.to_integral_value() or len(serials) != int(quantity) or len(set(serials)) != len(serials):
@@ -340,7 +340,7 @@ def apply_issue_tracking(*, db, company_id, item, warehouse_id, bin_id, quantity
         for serial in records:
             serial.status, serial.current_warehouse_id, serial.current_bin_id = "issued", None, None
             serial.last_movement_id = movement.id
-            db.add(InventoryMovementTracking(company_id=company_id, movement_id=movement.id, serial_id=serial.id, quantity=Decimal("1")))
+            db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=movement.id, serial_id=serial.id, quantity=Decimal("1")))
         return
     raise HTTPException(409, "Unsupported inventory tracking mode")
 
@@ -365,8 +365,8 @@ def apply_transfer_tracking(*, db, company_id, item, source_warehouse_id, source
                 db.flush()
             dest.quantity = Decimal(str(dest.quantity)) + amount
             db.add_all([
-                InventoryMovementTracking(company_id=company_id, movement_id=outgoing.id, lot_id=lot.id, quantity=amount),
-                InventoryMovementTracking(company_id=company_id, movement_id=incoming.id, lot_id=lot.id, quantity=amount),
+                InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=outgoing.id, lot_id=lot.id, quantity=amount),
+                InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=incoming.id, lot_id=lot.id, quantity=amount),
             ])
         return
     if item.tracking_mode == "serial":
@@ -384,8 +384,8 @@ def apply_transfer_tracking(*, db, company_id, item, source_warehouse_id, source
             serial.current_warehouse_id, serial.current_bin_id = destination_warehouse_id, destination_bin_id
             serial.last_movement_id = incoming.id
             db.add_all([
-                InventoryMovementTracking(company_id=company_id, movement_id=outgoing.id, serial_id=serial.id, quantity=Decimal("1")),
-                InventoryMovementTracking(company_id=company_id, movement_id=incoming.id, serial_id=serial.id, quantity=Decimal("1")),
+                InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=outgoing.id, serial_id=serial.id, quantity=Decimal("1")),
+                InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=incoming.id, serial_id=serial.id, quantity=Decimal("1")),
             ])
         return
     raise HTTPException(409, "Unsupported inventory tracking mode")
@@ -444,7 +444,7 @@ def apply_return_tracking(*, db, company_id, item, issue_movement_id, warehouse_
                 db.add(balance)
                 db.flush()
             balance.quantity = Decimal(str(balance.quantity)) + amount
-            db.add(InventoryMovementTracking(company_id=company_id, movement_id=movement.id, lot_id=lot.id, quantity=amount))
+            db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=movement.id, lot_id=lot.id, quantity=amount))
         return
     if item.tracking_mode == "serial":
         if lots or quantity != quantity.to_integral_value() or len(serials) != int(quantity) or len(set(serials)) != len(serials):
@@ -470,7 +470,7 @@ def apply_return_tracking(*, db, company_id, item, issue_movement_id, warehouse_
         for serial in records:
             serial.status, serial.current_warehouse_id, serial.current_bin_id = "returned", warehouse_id, bin_id
             serial.last_movement_id = movement.id
-            db.add(InventoryMovementTracking(company_id=company_id, movement_id=movement.id, serial_id=serial.id, quantity=Decimal("1")))
+            db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=movement.id, serial_id=serial.id, quantity=Decimal("1")))
         return
     raise HTTPException(409, "Unsupported inventory tracking mode")
 
@@ -536,7 +536,7 @@ def apply_reservation_tracking(*, db, company_id, item, warehouse_id, bin_id, qu
             amount = Decimal(str(allocation.quantity))
             if amount > available:
                 raise HTTPException(409, f"Insufficient unreserved quantity in lot '{lot.lot_number}'")
-            db.add(InventoryMovementTracking(company_id=company_id, movement_id=movement.id, lot_id=lot.id, quantity=amount))
+            db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=movement.id, lot_id=lot.id, quantity=amount))
         return
     if item.tracking_mode == "serial":
         if lots or quantity != quantity.to_integral_value() or len(serials) != int(quantity) or len(set(serials)) != len(serials):
@@ -552,7 +552,7 @@ def apply_reservation_tracking(*, db, company_id, item, warehouse_id, bin_id, qu
         for serial in records:
             serial.status = "reserved"
             serial.last_movement_id = movement.id
-            db.add(InventoryMovementTracking(company_id=company_id, movement_id=movement.id, serial_id=serial.id, quantity=Decimal("1")))
+            db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=movement.id, serial_id=serial.id, quantity=Decimal("1")))
         return
     raise HTTPException(409, "Unsupported inventory tracking mode")
 
@@ -598,7 +598,7 @@ def apply_reservation_release_tracking(
             if take < 0 or take > remaining:
                 raise HTTPException(409, "Lot release exceeds the reserved quantity remaining for that lot")
             if take > 0:
-                db.add(InventoryMovementTracking(company_id=company_id, movement_id=release_movement.id, lot_id=lot_id, quantity=take))
+                db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=release_movement.id, lot_id=lot_id, quantity=take))
         unknown_lots = set(requested) - set(original_by_lot)
         if unknown_lots:
             raise HTTPException(422, "A selected lot is not part of this reservation")
@@ -634,6 +634,6 @@ def apply_reservation_release_tracking(
                 raise HTTPException(409, "A selected reserved serial is no longer in the reserved state")
             serial.status = "in_stock"
             serial.last_movement_id = release_movement.id
-            db.add(InventoryMovementTracking(company_id=company_id, movement_id=release_movement.id, serial_id=serial.id, quantity=Decimal("1")))
+            db.add(InventoryMovementTracking(company_id=company_id, item_id=item.id, movement_id=release_movement.id, serial_id=serial.id, quantity=Decimal("1")))
         return
     raise HTTPException(409, "Unsupported reservation tracking mode")

@@ -770,12 +770,30 @@ class InventoryInvoiceCostSettlement(Base):
             name="fk_inventory_invoice_settlement_company_invoice",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "invoice_id", "invoice_line_id"],
+            ["accounts_invoice_lines.company_id", "accounts_invoice_lines.invoice_id", "accounts_invoice_lines.id"],
+            name="fk_inventory_invoice_settlement_company_invoice_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_invoice_settlement_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "journal_entry_id"],
+            ["ledger_journal_entries.company_id", "ledger_journal_entries.id"],
+            name="fk_inventory_invoice_settlement_company_journal",
+            ondelete="RESTRICT",
+        ),
         Index("ix_inventory_invoice_settlement_po_line", "company_id", "po_line_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     invoice_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    invoice_line_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoice_lines.id", ondelete="RESTRICT"), nullable=False)
+    invoice_line_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     po_line_id: Mapped[str] = mapped_column(String(36), nullable=False)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -786,6 +804,6 @@ class InventoryInvoiceCostSettlement(Base):
     grni_amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     invoice_amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     price_variance_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
-    journal_entry_id: Mapped[str] = mapped_column(ForeignKey("ledger_journal_entries.id", ondelete="RESTRICT"), nullable=False, index=True)
+    journal_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)

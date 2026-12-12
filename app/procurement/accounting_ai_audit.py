@@ -546,14 +546,29 @@ def _request_agent_assessments(
     # The shared ASI:One bridge returns a separate management_summary alongside
     # the four specialist groups. Persist it as the fifth logical role.
     management_summary = str(result.get("management_summary") or "").strip()[:4000]
-    manager_status = str(result.get("status") or "partial").lower()
-    if manager_status not in ("completed", "partial", "unavailable"):
-        manager_status = "partial"
+    bridge_status = str(result.get("status") or "partial").lower()
+    if bridge_status not in ("completed", "partial", "unavailable"):
+        bridge_status = "partial"
+    missing_required_agents = {
+        agent_key for agent_key in missing_agents
+        if any(row.agent_key == agent_key for row in findings)
+    }
+    specialist_reports_complete = (
+        not malformed_groups
+        and not missing_required_agents
+        and all(row.status == "completed" for row in saved if row.agent_key != "accounting_audit_manager")
+    )
+    manager_status = (
+        "completed"
+        if bridge_status == "completed" and management_summary and specialist_reports_complete
+        else "unavailable" if bridge_status == "unavailable"
+        else "partial"
+    )
     manager_report = AccountingAuditAgentReport(
         company_id=company_id,
         request_id=request_id,
         agent_key="accounting_audit_manager",
-        status=manager_status if management_summary else "partial",
+        status=manager_status,
         summary=management_summary or "ASI:One did not return a management summary for this assessment.",
         assessments=[],
         caveats=[
@@ -565,9 +580,6 @@ def _request_agent_assessments(
     db.add(manager_report)
     saved.append(manager_report)
     db.commit()
-    bridge_status = str(result.get("status") or "partial").lower()
-    if bridge_status not in ("completed", "partial", "unavailable"):
-        bridge_status = "partial"
     # Never report an overall success when the manager summary is absent or
     # any returned specialist group is incomplete.
     overall_status = bridge_status

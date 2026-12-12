@@ -362,7 +362,10 @@ def test_supplier_invoice_posting_rejects_reversed_receipt_grni_journal(ap_tax_c
     ])
     db.add(InventoryInvoiceCostSettlement(company_id=company.id,
         invoice_id=c["invoice"].id,invoice_line_id=invoice_line.id,
-        po_line_id=c["po_line"].id,item_id=item.id,quantity=Decimal("2"),
+        po_line_id=c["po_line"].id,
+        manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id,
+        item_id=item.id,quantity=Decimal("2"),
         currency="AED",exchange_rate=Decimal("1"),
         receipt_cost_allocations=[{"cost_transaction_id":cost_tx.id,
             "quantity":"2","amount_base":"100"}],

@@ -302,6 +302,12 @@ class ProcurementRFQ(Base):
 
 class ProcurementRFQItem(Base):
     __tablename__ = "procurement_rfq_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "rfq_id",
+            name="uq_procurement_rfq_item_id_rfq",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id

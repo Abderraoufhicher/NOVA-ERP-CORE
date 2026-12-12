@@ -148,6 +148,22 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
 
 
 
+def test_receipt_headers_expose_exact_order_unique_keys():
+    for model, expected in (
+        (InventoryReceipt, ("company_id", "id", "purchase_order_id")),
+        (ManualInventoryReceipt, ("company_id", "id", "purchase_order_id")),
+    ):
+        uniques = {
+            tuple(constraint.columns.keys())
+            for constraint in model.__table__.constraints
+            if constraint.__class__.__name__ == "UniqueConstraint"
+        }
+        assert expected in uniques
+
+    assert InventoryReceiptLine.__table__.c.purchase_order_id.nullable is False
+    assert ManualInventoryReceiptLine.__table__.c.purchase_order_id.nullable is False
+
+
 def test_invoice_and_settlement_po_source_schema_is_exact_and_tenant_scoped():
     invoice_uniques = {
         tuple(constraint.columns.keys())

@@ -393,6 +393,13 @@ def test_password_reset_changes_password(client, monkeypatch):
     )
     assert verify_response.status_code == 200
 
+    login_before_reset = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+    assert login_before_reset.status_code == 200
+    old_access_token = login_before_reset.json()["access_token"]
+
     forgot_response = client.post(
         "/auth/forgot-password",
         json={"email": "test@example.com"},
@@ -410,6 +417,12 @@ def test_password_reset_changes_password(client, monkeypatch):
     )
 
     assert reset_response.status_code == 200
+
+    old_session = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {old_access_token}"},
+    )
+    assert old_session.status_code == 401
 
     old_login = client.post(
         "/auth/login",

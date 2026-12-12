@@ -60,6 +60,18 @@ class PurchaseOrder(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
+            ["company_id", "award_decision_id", "rfq_id", "quotation_id", "supplier_id"],
+            [
+                "procurement_award_decisions.company_id",
+                "procurement_award_decisions.id",
+                "procurement_award_decisions.rfq_id",
+                "procurement_award_decisions.quotation_id",
+                "procurement_award_decisions.supplier_id",
+            ],
+            name="fk_po_company_award_source_chain",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["company_id", "rfq_id"],
             ["procurement_rfqs.company_id", "procurement_rfqs.id"],
             name="fk_po_company_rfq",

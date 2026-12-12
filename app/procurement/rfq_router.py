@@ -337,6 +337,7 @@ def create_rfq(
             ProcurementRFQItem(
                 rfq_id=rfq.id,
                 source_purchase_request_item_id=item.id,
+                source_purchase_request_id=purchase_request.id,
                 item_description=item.item_description,
                 specification=item.specification,
                 category=item.category,

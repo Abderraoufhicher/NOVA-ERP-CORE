@@ -490,6 +490,63 @@ def test_bank_transfer_is_company_scoped_balanced_and_idempotent(bank_context):
 
 
 
+def test_bank_transfer_posting_rejects_tampered_destination_bank_line(bank_context, monkeypatch):
+    c = bank_context
+    today = date.today()
+    destination_gl = LedgerAccount(
+        company_id=c["company"].id, code="1013", name="Transfer destination",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(destination_gl)
+    c["db"].flush()
+    source = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-POST-SRC", bank_name="Bank A",
+            display_name="Transfer source", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ), c["user"], c["db"],
+    )
+    destination = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-POST-DST", bank_name="Bank B",
+            display_name="Transfer destination", currency="AED",
+            ledger_account_id=destination_gl.id,
+        ), c["user"], c["db"],
+    )
+    prepared = banking.prepare_bank_transfer(
+        c["company"].id,
+        banking.BankTransferInput(
+            source_bank_account_id=source["id"],
+            destination_bank_account_id=destination["id"],
+            period_id=c["period"].id, transfer_date=today,
+            reference="TRANSFER-TAMPER-01", amount=Decimal("25"),
+            exchange_rate=Decimal("1"),
+        ), c["user"], c["db"],
+    )
+    journal = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.id == prepared["journal_entry_id"],
+    ))
+    destination_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.entry_id == journal.id,
+        JournalLine.account_id == destination_gl.id,
+    ))
+    destination_line.account_id = c["revenue"].id
+    c["db"].commit()
+    monkeypatch.setattr(general_ledger, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, journal.id, c["user"], c["db"])
+
+    assert error.value.status_code == 409
+    assert "exactly two distinct bank accounts" in error.value.detail
+    assert c["db"].get(JournalEntry, journal.id).status == "draft"
+
+
 def test_manual_general_ledger_cannot_forge_bank_transfer_reference(bank_context):
     c = bank_context
     payload = general_ledger.JournalEntryCreate(

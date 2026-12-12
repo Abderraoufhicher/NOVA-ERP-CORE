@@ -760,9 +760,10 @@ def update_accounting_audit_finding(
         row.resolved_at = datetime.now(timezone.utc)
         row.resolution_note = (payload.note or "").strip() or None
     else:
+        # A non-resolved state must not retain a stale resolution timestamp
+        # or note from an earlier lifecycle of this finding.
         row.resolved_at = None
-        if payload.note is not None:
-            row.resolution_note = payload.note.strip() or None
+        row.resolution_note = (payload.note or "").strip() or None
     db.commit()
     db.refresh(row)
     return _serialize_finding(row)

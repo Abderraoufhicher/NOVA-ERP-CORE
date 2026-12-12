@@ -938,12 +938,25 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
     if not blocks:
         raise HTTPException(422, "OFX file contains no STMTTRN bank transactions")
     result = []
+    seen_fitids = set()
+    credit_types = {"CREDIT", "INT", "DIV", "DEP", "DIRECTDEP"}
+    debit_types = {"DEBIT", "FEE", "SRVCHG", "ATM", "POS", "CHECK", "PAYMENT",
+                   "CASH", "DIRECTDEBIT", "REPEATPMT"}
+    supported_types = credit_types | debit_types | {"XFER", "OTHER"}
     def value(block, tag):
-        match = re.search(r"<" + tag + r">\s*([^<\r\n]+)", block, flags=re.IGNORECASE)
+        match = re.search(r"<" + tag + r">\\s*([^<\\r\\n]+)", block, flags=re.IGNORECASE)
         return match.group(1).strip() if match else ""
     for index, block in enumerate(blocks, start=1):
         posted = value(block, "DTPOSTED")
         amount_text = value(block, "TRNAMT")
+        transaction_type = value(block, "TRNTYPE").upper()
+        fitid = value(block, "FITID")
+        if transaction_type not in supported_types:
+            raise HTTPException(422, f"Unsupported or missing OFX transaction type in transaction {index}")
+        if fitid and fitid in seen_fitids:
+            raise HTTPException(422, f"Duplicate OFX FITID in transaction {index}")
+        if fitid:
+            seen_fitids.add(fitid)
         if len(posted) < 8 or not posted[:8].isdigit():
             raise HTTPException(422, f"Invalid OFX posted date in transaction {index}")
         try:
@@ -953,7 +966,10 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
             raise HTTPException(422, f"Invalid OFX date or amount in transaction {index}") from exc
         if not signed_amount.is_finite() or signed_amount == 0 or signed_amount.copy_abs().as_tuple().exponent < -4:
             raise HTTPException(422, f"OFX transaction {index} must have a non-zero amount with at most four decimal places")
-        description = " ".join(x for x in (value(block, "NAME"), value(block, "MEMO"), value(block, "TRNTYPE")) if x)
+        if ((transaction_type in credit_types and signed_amount < 0)
+                or (transaction_type in debit_types and signed_amount > 0)):
+            raise HTTPException(422, f"OFX transaction sign conflicts with TRNTYPE in transaction {index}")
+        description = " ".join(x for x in (value(block, "NAME"), value(block, "MEMO"), transaction_type) if x)
         description = description[:300] or f"OFX transaction {index}"
         result.append(StatementLineInput(
             transaction_date=transaction_date, description=description,

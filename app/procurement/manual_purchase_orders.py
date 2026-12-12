@@ -48,6 +48,12 @@ class ManualPurchaseOrder(Base):
     __tablename__ = "procurement_manual_purchase_orders"
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_manual_po_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_manual_po_company_supplier",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

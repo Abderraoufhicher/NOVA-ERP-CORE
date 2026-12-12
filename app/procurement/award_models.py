@@ -37,6 +37,16 @@ class ProcurementAwardDecision(Base):
             name="uq_procurement_award_decision_rfq",
         ),
         UniqueConstraint("company_id", "id", name="uq_award_decision_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_award_decision_company_rfq",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_award_decision_company_supplier",
+        ),
     )
 
     id: Mapped[str] = mapped_column(

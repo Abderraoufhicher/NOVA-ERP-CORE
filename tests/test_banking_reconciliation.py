@@ -1114,3 +1114,21 @@ def test_auto_match_concurrency_conflict_returns_409(bank_context, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
     assert exc.value.status_code==409
+
+
+def test_bank_statement_line_rejects_inconsistent_match_state(bank_context):
+    c=bank_context; today=date.today(); db=c["db"]
+    account=BankAccount(company_id=c["company"].id,account_code="BANK-STATE",
+        bank_name="State Bank",display_name="State account",currency="AED",
+        ledger_account_id=c["bank_gl"].id,status="active")
+    db.add(account); db.flush()
+    statement=BankStatement(company_id=c["company"].id,bank_account_id=account.id,
+        statement_number="ST-STATE",period_start=today,period_end=today,
+        opening_balance=Decimal("0"),closing_balance=Decimal("0"),status="open")
+    db.add(statement); db.flush()
+    db.add(BankStatementLine(company_id=c["company"].id,statement_id=statement.id,
+        transaction_date=today,description="Invalid matched state",direction="inflow",
+        amount=Decimal("1"),status="matched",matched_journal_line_id=None))
+    with pytest.raises(IntegrityError):
+        db.flush()
+    db.rollback()

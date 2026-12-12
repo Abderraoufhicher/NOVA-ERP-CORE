@@ -271,8 +271,13 @@ def create_rfq(
         suppliers = list(
             db.scalars(
                 select(ProcurementSupplier)
-                .join(SupplierCategoryLink, SupplierCategoryLink.supplier_id == ProcurementSupplier.id)
+                .join(
+                    SupplierCategoryLink,
+                    (SupplierCategoryLink.supplier_id == ProcurementSupplier.id)
+                    & (SupplierCategoryLink.company_id == ProcurementSupplier.company_id),
+                )
                 .where(
+                    SupplierCategoryLink.company_id == company_id,
                     SupplierCategoryLink.category_id == category.id,
                     ProcurementSupplier.company_id == company_id,
                     ProcurementSupplier.is_active.is_(True),

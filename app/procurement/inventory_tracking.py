@@ -503,7 +503,9 @@ def apply_reservation_tracking(*, db, company_id, item, warehouse_id, bin_id, qu
             ).with_for_update())
             if balance is None: raise HTTPException(409, f"No stock balance exists for lot '{lot.lot_number}' at this bin")
             reserved = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).join(
-                InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
+                InventoryMovement,
+                (InventoryMovement.id == InventoryMovementTracking.movement_id)
+                & (InventoryMovement.company_id == InventoryMovementTracking.company_id)
             ).where(
                 InventoryMovementTracking.company_id == company_id,
                 InventoryMovementTracking.lot_id == lot.id,
@@ -520,7 +522,9 @@ def apply_reservation_tracking(*, db, company_id, item, warehouse_id, bin_id, qu
                 InventoryMovement.movement_type == "stock_reservation",
             )
             released = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).join(
-                InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
+                InventoryMovement,
+                (InventoryMovement.id == InventoryMovementTracking.movement_id)
+                & (InventoryMovement.company_id == InventoryMovementTracking.company_id)
             ).where(
                 InventoryMovementTracking.company_id == company_id,
                 InventoryMovementTracking.lot_id == lot.id,
@@ -579,7 +583,9 @@ def apply_reservation_release_tracking(
             raise HTTPException(422, "A lot can appear only once in a release allocation")
         for lot_id, original_quantity in original_by_lot.items():
             already_released = db.scalar(select(func.coalesce(func.sum(InventoryMovementTracking.quantity), 0)).join(
-                InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
+                InventoryMovement,
+                (InventoryMovement.id == InventoryMovementTracking.movement_id)
+                & (InventoryMovement.company_id == InventoryMovementTracking.company_id)
             ).where(
                 InventoryMovementTracking.company_id == company_id,
                 InventoryMovementTracking.lot_id == lot_id,
@@ -602,7 +608,9 @@ def apply_reservation_release_tracking(
         if len(original_serials) != len(allocations):
             raise HTTPException(409, "Serial-tracked reservation contains invalid tracking allocations")
         already_released = set(db.scalars(select(InventoryMovementTracking.serial_id).join(
-            InventoryMovement, InventoryMovement.id == InventoryMovementTracking.movement_id
+            InventoryMovement,
+                (InventoryMovement.id == InventoryMovementTracking.movement_id)
+                & (InventoryMovement.company_id == InventoryMovementTracking.company_id)
         ).where(
             InventoryMovementTracking.company_id == company_id,
             InventoryMovementTracking.serial_id.is_not(None),

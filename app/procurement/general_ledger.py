@@ -889,24 +889,44 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                 AccountsInstallmentPayment.company_id == company_id,
                 AccountsInstallmentPayment.id == row.reference_id,
             ))
-            if payment is not None and (
-                payment.status != "posted" or payment.journal_entry_id != row.id
-            ):
-                raise HTTPException(409, "Posted supplier payment journal and payment record have inconsistent lifecycle states")
+            if payment is not None:
+                if payment.status != "posted" or payment.journal_entry_id != row.id:
+                    raise HTTPException(409, "Posted supplier payment journal and payment record have inconsistent lifecycle states")
+            else:
+                # Preserve the legacy installment-based payment workflow, but
+                # never treat an unknown or foreign-company reference as valid.
+                legacy_installment = db.scalar(select(AccountsInstallment.id).join(
+                    AccountsInvoice, AccountsInvoice.id == AccountsInstallment.invoice_id,
+                ).where(
+                    AccountsInvoice.company_id == company_id,
+                    AccountsInstallment.id == row.reference_id,
+                ))
+                if legacy_installment is None:
+                    raise HTTPException(409, "Posted supplier payment journal has no source payment or company-owned installment")
         elif row.reference_type == "reversal":
             original = db.scalar(select(JournalEntry).where(
                 JournalEntry.id == row.reference_id,
                 JournalEntry.company_id == company_id,
             ))
-            if original is not None and original.reference_type == "supplier_payment":
+            if original is None or original.status != "posted":
+                raise HTTPException(409, "Posted reversal journal has no posted original entry in this company")
+            if original.reference_type == "supplier_payment":
                 payment = db.scalar(select(AccountsInstallmentPayment).where(
                     AccountsInstallmentPayment.company_id == company_id,
                     AccountsInstallmentPayment.id == original.reference_id,
                 ))
-                if payment is not None and (
-                    payment.status != "reversed" or payment.reversal_entry_id != row.id
-                ):
-                    raise HTTPException(409, "Posted supplier payment reversal and payment record have inconsistent lifecycle states")
+                if payment is not None:
+                    if payment.status != "reversed" or payment.reversal_entry_id != row.id:
+                        raise HTTPException(409, "Posted supplier payment reversal and payment record have inconsistent lifecycle states")
+                else:
+                    legacy_installment = db.scalar(select(AccountsInstallment.id).join(
+                        AccountsInvoice, AccountsInvoice.id == AccountsInstallment.invoice_id,
+                    ).where(
+                        AccountsInvoice.company_id == company_id,
+                        AccountsInstallment.id == original.reference_id,
+                    ))
+                    if legacy_installment is None:
+                        raise HTTPException(409, "Posted supplier payment reversal has no source payment or company-owned installment")
         return _entry_out(db, row)
     # AP/AR control balances must only move through their subledger workflows.
     # Reversals remain allowed so legacy/manual postings can be corrected.

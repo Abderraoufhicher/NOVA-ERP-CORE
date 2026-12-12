@@ -1446,6 +1446,7 @@ def test_inventory_movement_tracking_is_bound_to_the_exact_item():
         InventoryMovementTracking,
         InventoryLot,
         InventorySerial,
+        InventoryCostTransaction,
     )
 
     def foreign_keys(table):
@@ -1470,6 +1471,23 @@ def test_inventory_movement_tracking_is_bound_to_the_exact_item():
         and tuple(column.name for column in index.columns) == ("company_id", "item_id", "id")
         and index.unique
         for index in InventorySerial.__table__.indexes
+    )
+
+    assert any(
+        index.name == "uq_inventory_movement_company_warehouse_item_id"
+        and tuple(column.name for column in index.columns) == ("company_id", "id", "warehouse_id", "item_id")
+        and index.unique
+        for index in InventoryMovement.__table__.indexes
+    )
+
+    cost_fks = foreign_keys(InventoryCostTransaction.__table__)
+    assert cost_fks["fk_inventory_cost_company_movement_location_item"] == (
+        ("company_id", "movement_id", "warehouse_id", "item_id"),
+        ("company_id", "id", "warehouse_id", "item_id"),
+    )
+    assert cost_fks["fk_inventory_cost_company_reference_movement_item"] == (
+        ("company_id", "reference_movement_id", "item_id"),
+        ("company_id", "id", "item_id"),
     )
 
     tracking_fks = foreign_keys(InventoryMovementTracking.__table__)

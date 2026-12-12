@@ -42,6 +42,7 @@ class InventoryWarehouse(Base):
             "company_id", "warehouse_code",
             name="uq_inventory_warehouse_company_code",
         ),
+        UniqueConstraint("company_id", "id", name="uq_inventory_warehouse_company_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -126,6 +127,13 @@ class InventoryBin(Base):
     __tablename__ = "inventory_bins"
     __table_args__ = (
         UniqueConstraint("warehouse_id", "bin_code", name="uq_inventory_bin_warehouse_code"),
+        UniqueConstraint("company_id", "id", name="uq_inventory_bin_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_bin_company_warehouse",
+            ondelete="RESTRICT",
+        ),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
@@ -186,6 +194,19 @@ class InventoryReceipt(Base):
             "company_id", "receipt_number",
             name="uq_inventory_receipt_company_number",
         ),
+        UniqueConstraint("company_id", "id", name="uq_inventory_receipt_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_receipt_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_inventory_receipt_company_purchase_order",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -223,16 +244,32 @@ class InventoryReceiptLine(Base):
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=inventory_id
     )
-    receipt_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_receipts.id"), nullable=False, index=True
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_inventory_receipt_line_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_id"],
+            ["inventory_receipts.company_id", "inventory_receipts.id"],
+            name="fk_inventory_receipt_line_company_receipt",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.id"],
+            name="fk_inventory_receipt_line_company_po_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_receipt_line_company_item",
+            ondelete="RESTRICT",
+        ),
     )
-    purchase_order_item_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_purchase_order_items.id"),
-        nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
+
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    receipt_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False
     )
@@ -248,6 +285,36 @@ class InventoryMovement(Base):
             "quantity > 0",
             name="ck_inventory_movement_quantity_positive",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_movement_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_movement_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "bin_id"],
+            ["inventory_bins.company_id", "inventory_bins.id"],
+            name="fk_inventory_movement_company_bin",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_line_id"],
+            ["inventory_receipt_lines.company_id", "inventory_receipt_lines.id"],
+            name="fk_inventory_movement_company_receipt_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "source_receipt_line_id"],
+            ["manual_inventory_receipt_lines.company_id", "manual_inventory_receipt_lines.id"],
+            name="fk_inventory_movement_company_manual_receipt_line",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -256,16 +323,10 @@ class InventoryMovement(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
-    bin_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_bins.id"), nullable=True, index=True)
-    receipt_line_id: Mapped[str | None] = mapped_column(
-        ForeignKey("inventory_receipt_lines.id"), index=True
-    )
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    bin_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    receipt_line_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     source_receipt_line_id: Mapped[str | None] = mapped_column(String(36), index=True)
     movement_type: Mapped[str] = mapped_column(
         String(30), nullable=False, index=True
@@ -295,6 +356,19 @@ class ManualInventoryReceipt(Base):
             "company_id", "receipt_number",
             name="uq_manual_inventory_receipt_company_number",
         ),
+        UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_manual_inventory_receipt_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
+            name="fk_manual_inventory_receipt_company_purchase_order",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -303,13 +377,8 @@ class ManualInventoryReceipt(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    purchase_order_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_manual_purchase_orders.id"),
-        nullable=False, index=True
-    )
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     receipt_number: Mapped[str] = mapped_column(String(80), nullable=False)
     supplier_delivery_note: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(Text)
@@ -332,16 +401,32 @@ class ManualInventoryReceiptLine(Base):
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=inventory_id
     )
-    receipt_id: Mapped[str] = mapped_column(
-        ForeignKey("manual_inventory_receipts.id"), nullable=False, index=True
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_line_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_id"],
+            ["manual_inventory_receipts.company_id", "manual_inventory_receipts.id"],
+            name="fk_manual_inventory_receipt_line_company_receipt",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_item_id"],
+            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.id"],
+            name="fk_manual_inventory_receipt_line_company_po_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_manual_inventory_receipt_line_company_item",
+            ondelete="RESTRICT",
+        ),
     )
-    purchase_order_item_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_manual_purchase_order_items.id"),
-        nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
+
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    receipt_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     unit: Mapped[str] = mapped_column(String(30), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)

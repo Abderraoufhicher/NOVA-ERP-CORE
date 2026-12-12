@@ -13,7 +13,9 @@ import app.main  # noqa: F401 - register all ORM models
 from app.db import Base
 from app.models import User
 from app.procurement.models import Company
-from app.procurement.accounts_models import AccountsInvoiceLine, ChequeRequestAttachment
+from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine, ChequeRequest, ChequeRequestAttachment
+from app.procurement.purchase_orders import PurchaseOrderItem
+from app.procurement.manual_purchase_orders import ManualPurchaseOrderItem
 from app.procurement import inventory
 from app.procurement import inventory_costing
 from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments, inventory_bins
@@ -142,6 +144,48 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
         }
         for name, columns in required.items():
             assert actual.get(name) == columns, (model.__name__, name, actual.get(name))
+
+
+
+def test_invoice_and_settlement_po_source_schema_is_exact_and_tenant_scoped():
+    invoice_uniques = {
+        tuple(constraint.columns.keys())
+        for constraint in AccountsInvoice.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert ("company_id", "id", "purchase_order_id") in invoice_uniques
+    assert ("company_id", "id", "manual_purchase_order_id") in invoice_uniques
+
+    for model, expected in (
+        (PurchaseOrderItem, ("company_id", "purchase_order_id", "id")),
+        (ManualPurchaseOrderItem, ("company_id", "purchase_order_id", "id")),
+    ):
+        uniques = {
+            tuple(constraint.columns.keys())
+            for constraint in model.__table__.constraints
+            if constraint.__class__.__name__ == "UniqueConstraint"
+        }
+        assert expected in uniques
+
+    cheque_request_uniques = {
+        tuple(constraint.columns.keys())
+        for constraint in ChequeRequest.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert ("company_id", "id") in cheque_request_uniques
+
+    invoice_line_checks = {
+        constraint.name for constraint in AccountsInvoiceLine.__table__.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    assert "ck_accounts_invoice_line_exactly_one_po_source" in invoice_line_checks
+
+    settlement_checks = {
+        constraint.name for constraint in InventoryInvoiceCostSettlement.__table__.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    assert "ck_inventory_invoice_settlement_exactly_one_po_source" in settlement_checks
+    assert "ck_inventory_invoice_settlement_legacy_line_matches_source" in settlement_checks
 
 
 @pytest.fixture

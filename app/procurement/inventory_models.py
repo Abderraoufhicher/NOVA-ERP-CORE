@@ -293,6 +293,10 @@ class InventoryMovement(Base):
             "quantity > 0",
             name="ck_inventory_movement_quantity_positive",
         ),
+        CheckConstraint(
+            "receipt_line_id IS NULL OR source_receipt_line_id IS NULL",
+            name="ck_inventory_movement_single_receipt_source",
+        ),
         ForeignKeyConstraint(
             ["company_id", "warehouse_id"],
             ["inventory_warehouses.company_id", "inventory_warehouses.id"],

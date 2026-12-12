@@ -191,6 +191,7 @@ class PurchaseRequest(Base):
             "request_number",
             name="uq_purchase_request_company_number",
         ),
+        UniqueConstraint("company_id", "id", name="uq_purchase_request_company_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -255,6 +256,12 @@ class ProcurementRFQ(Base):
             name="uq_procurement_rfq_company_number",
         ),
         UniqueConstraint("company_id", "id", name="uq_procurement_rfq_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_request_id"],
+            ["purchase_requests.company_id", "purchase_requests.id"],
+            name="fk_procurement_rfq_company_purchase_request",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(

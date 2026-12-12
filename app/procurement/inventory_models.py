@@ -264,6 +264,7 @@ class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
 
     __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_inventory_movement_company_id"),
         CheckConstraint(
             "quantity > 0",
             name="ck_inventory_movement_quantity_positive",
@@ -558,6 +559,12 @@ class InventoryMovementTracking(Base):
         CheckConstraint("quantity > 0", name="ck_inventory_movement_tracking_quantity_positive"),
         UniqueConstraint("movement_id", "lot_id", name="uq_inventory_movement_tracking_lot"),
         UniqueConstraint("movement_id", "serial_id", name="uq_inventory_movement_tracking_serial"),
+        ForeignKeyConstraint(
+            ["company_id", "movement_id"],
+            ["inventory_movements.company_id", "inventory_movements.id"],
+            name="fk_inventory_movement_tracking_company_movement",
+            ondelete="CASCADE",
+        ),
         ForeignKeyConstraint(["company_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.id"],
                              name="fk_inventory_movement_tracking_company_lot", ondelete="RESTRICT"),
         ForeignKeyConstraint(["company_id", "serial_id"], ["inventory_serials.company_id", "inventory_serials.id"],
@@ -565,7 +572,7 @@ class InventoryMovementTracking(Base):
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    movement_id: Mapped[str] = mapped_column(ForeignKey("inventory_movements.id", ondelete="CASCADE"), nullable=False, index=True)
+    movement_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     lot_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     serial_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)

@@ -724,3 +724,40 @@ def test_duplicate_specialist_group_marks_bridge_response_partial(audit_db, monk
     assert len(reports) == 2  # one specialist report and the manager report
     assert next(row for row in reports if row.agent_key == "ledger_auditor").status == "completed"
 
+def test_malformed_empty_specialist_payload_cannot_be_marked_completed(audit_db, monkeypatch):
+    db, company, user, period = audit_db
+    _add_open_finding(db, company, agent_key="ledger_auditor")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL", "https://bridge.example")
+    monkeypatch.setenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN", "m" * 40)
+
+    def fake_post(url, **kwargs):
+        return _BridgeResponse({
+            "status": "completed",
+            "management_summary": "Review summary.",
+            "assessments": [{
+                "agent_key": "ledger_auditor",
+                "status": "completed",
+                "summary": "Ledger reviewed.",
+                "assessment_json": "[]",
+                "caveats_json": "[]",
+            }, {
+                "agent_key": "tax_auditor",
+                "status": "completed",
+                "summary": "Tax group empty but malformed.",
+                "assessment_json": "{invalid-json",
+                "caveats_json": "[]",
+            }],
+        })
+
+    monkeypatch.setattr("app.procurement.accounting_ai_audit.httpx.post", fake_post)
+    result = _request_agent_assessments(db, company.id, "en", force=True)
+
+    assert result["status"] == "partial"
+    tax_report = db.scalar(select(AccountingAuditAgentReport).where(
+        AccountingAuditAgentReport.company_id == company.id,
+        AccountingAuditAgentReport.request_id == result["request_id"],
+        AccountingAuditAgentReport.agent_key == "tax_auditor",
+    ))
+    assert tax_report is not None
+    assert tax_report.status == "partial"
+

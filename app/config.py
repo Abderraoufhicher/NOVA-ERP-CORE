@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     database_url: str = Field(min_length=1)
     secret_key: str = Field(min_length=32)
 
+    # API documentation is disabled by default; enable only in trusted non-production environments.
+    api_docs_enabled: bool = False
+
     access_token_expire_minutes: int = Field(
         default=60,
         ge=1,

@@ -1715,3 +1715,24 @@ def test_hr_directory_and_leave_responses_hide_foreign_company_memberships(procu
     assert leave.json()[0]["requester_name"] is None
     assert leave.json()[0]["manager_name"] is None
 
+def test_rfq_model_enforces_same_company_purchase_request_reference():
+    from app.procurement.models import ProcurementRFQ, PurchaseRequest
+
+    purchase_request = PurchaseRequest.__table__
+    rfq = ProcurementRFQ.__table__
+    assert ("company_id", "id") in {
+        tuple(constraint.columns.keys())
+        for constraint in purchase_request.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    scoped_fk = next(
+        constraint for constraint in rfq.foreign_key_constraints
+        if constraint.name == "fk_procurement_rfq_company_purchase_request"
+    )
+    assert tuple(element.parent.name for element in scoped_fk.elements) == (
+        "company_id", "purchase_request_id",
+    )
+    assert tuple(element.column.name for element in scoped_fk.elements) == (
+        "company_id", "id",
+    )
+

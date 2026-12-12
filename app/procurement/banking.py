@@ -39,6 +39,16 @@ def _member(db: Session, company_id: str, user: User, write: bool = False):
     return member
 
 
+def _posted_reversal_exists(company_id: str, entry_id):
+    reversal = aliased(JournalEntry)
+    return select(reversal.id).where(
+        reversal.company_id == company_id,
+        reversal.reference_type == "reversal",
+        reversal.reference_id == entry_id,
+        reversal.status == "posted",
+    ).exists()
+
+
 def _base_currency(db: Session, company_id: str):
     company = db.get(Company, company_id)
     if company is None:
@@ -361,12 +371,7 @@ def reconciliation_candidates(company_id: str, statement_id: str, user: User = D
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
-            ~select(aliased(JournalEntry).id).where(
-                aliased(JournalEntry).company_id == company_id,
-                aliased(JournalEntry).reference_type == "reversal",
-                aliased(JournalEntry).reference_id == JournalEntry.id,
-                aliased(JournalEntry).status == "posted",
-            ).exists(),
+            ~_posted_reversal_exists(company_id, JournalEntry.id),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,
         ).order_by(JournalEntry.entry_date, JournalEntry.entry_number)
@@ -435,12 +440,7 @@ def auto_match_statement(company_id: str, statement_id: str,
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
-            ~select(aliased(JournalEntry).id).where(
-                aliased(JournalEntry).company_id == company_id,
-                aliased(JournalEntry).reference_type == "reversal",
-                aliased(JournalEntry).reference_id == JournalEntry.id,
-                aliased(JournalEntry).status == "posted",
-            ).exists(),
+            ~_posted_reversal_exists(company_id, JournalEntry.id),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,
         ).with_for_update()

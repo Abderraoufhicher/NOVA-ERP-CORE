@@ -768,7 +768,9 @@ def assign_supplier_categories(company_id: str, supplier_id: str, payload: Suppl
         SupplierCategory.id.in_(payload.category_ids),
         SupplierCategory.is_active.is_(True),
     )).all()) if payload.category_ids else []
-    if len(categories) != len(set(payload.category_ids)):
+    if len(payload.category_ids) != len(set(payload.category_ids)):
+        raise HTTPException(status_code=422, detail="Duplicate category identifiers are not allowed")
+    if len(categories) != len(payload.category_ids):
         raise HTTPException(status_code=422, detail="One or more categories are invalid")
     db.query(SupplierCategoryLink).filter(
         SupplierCategoryLink.company_id == company_id,

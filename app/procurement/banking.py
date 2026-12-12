@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.db import get_db
 from app.models import User
@@ -361,11 +361,11 @@ def reconciliation_candidates(company_id: str, statement_id: str, user: User = D
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
-            ~select(JournalEntry.id).where(
-                JournalEntry.company_id == company_id,
-                JournalEntry.reference_type == "reversal",
-                JournalEntry.reference_id == JournalEntry.id,
-                JournalEntry.status == "posted",
+            ~select(aliased(JournalEntry).id).where(
+                aliased(JournalEntry).company_id == company_id,
+                aliased(JournalEntry).reference_type == "reversal",
+                aliased(JournalEntry).reference_id == JournalEntry.id,
+                aliased(JournalEntry).status == "posted",
             ).exists(),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,
@@ -435,11 +435,11 @@ def auto_match_statement(company_id: str, statement_id: str,
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
-            ~select(JournalEntry.id).where(
-                JournalEntry.company_id == company_id,
-                JournalEntry.reference_type == "reversal",
-                JournalEntry.reference_id == JournalEntry.id,
-                JournalEntry.status == "posted",
+            ~select(aliased(JournalEntry).id).where(
+                aliased(JournalEntry).company_id == company_id,
+                aliased(JournalEntry).reference_type == "reversal",
+                aliased(JournalEntry).reference_id == JournalEntry.id,
+                aliased(JournalEntry).status == "posted",
             ).exists(),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,

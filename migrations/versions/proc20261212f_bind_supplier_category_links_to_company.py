@@ -42,7 +42,12 @@ def upgrade():
 
     # Fail closed before assigning a tenant to legacy links. Never silently
     # move a supplier/category relationship between companies.
-    mismatches = int(bind.execute(sa.text("""
+    existing_company_check = (
+        "OR (link.company_id IS NOT NULL AND link.company_id <> supplier.company_id)"
+        if "company_id" in _columns(bind, "supplier_category_links")
+        else ""
+    )
+    mismatches = int(bind.execute(sa.text(f"""
         SELECT COUNT(*)
         FROM supplier_category_links link
         LEFT JOIN procurement_suppliers supplier
@@ -52,7 +57,7 @@ def upgrade():
         WHERE supplier.id IS NULL
            OR category.id IS NULL
            OR supplier.company_id <> category.company_id
-           OR (link.company_id IS NOT NULL AND link.company_id <> supplier.company_id)
+           {existing_company_check}
     """)).scalar_one() or 0)
     if mismatches:
         raise RuntimeError(

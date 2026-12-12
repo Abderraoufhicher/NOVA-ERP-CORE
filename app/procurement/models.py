@@ -466,6 +466,10 @@ class ProcurementQuotationItem(Base):
             "id", "rfq_id",
             name="uq_procurement_quotation_item_id_rfq",
         ),
+        UniqueConstraint(
+            "rfq_id", "id",
+            name="uq_procurement_quotation_item_rfq_id",
+        ),
         ForeignKeyConstraint(
             ["quotation_id", "rfq_id"],
             ["procurement_quotations.id", "procurement_quotations.rfq_id"],

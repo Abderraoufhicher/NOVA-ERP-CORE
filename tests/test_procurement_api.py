@@ -1430,6 +1430,7 @@ def test_quotation_reads_exclude_foreign_supplier_links(procurement_client):
         invitation.supplier_id = supplier_b["id"]
         quotation = ProcurementQuotation(
             rfq_supplier_id=invitation.id,
+            rfq_id=rfq.json()["id"],
             quotation_number="FOREIGN-SUPPLIER-QUOTE",
             status="submitted",
             currency="AED",
@@ -1506,6 +1507,7 @@ def test_quotation_response_hides_items_from_another_rfq(procurement_client):
 
         quotation = ProcurementQuotation(
             rfq_supplier_id=invitation.id,
+            rfq_id=rfq_ids[0],
             quotation_number="CROSS-RFQ-ITEM",
             status="submitted",
             currency="AED",
@@ -1520,6 +1522,7 @@ def test_quotation_response_hides_items_from_another_rfq(procurement_client):
             ProcurementQuotationItem(
                 quotation_id=quotation.id,
                 rfq_item_id=foreign_item.id,
+                rfq_id=rfq_ids[0],
                 quantity=1,
                 unit="pcs",
                 unit_price=100,

@@ -900,6 +900,25 @@ def test_ofx_statement_parser_reads_signed_transactions_and_references():
     assert lines[1].description.startswith("Supplier payment")
 
 
+def test_ofx_parser_rejects_duplicate_fitid_and_conflicting_transaction_sign():
+    duplicate = b"""<OFX><BANKTRANLIST>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261201000000<TRNAMT>10.00<FITID>DUP-1</STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261202000000<TRNAMT>20.00<FITID>DUP-1</STMTTRN>
+</BANKTRANLIST></OFX>"""
+    with pytest.raises(HTTPException) as duplicate_error:
+        banking._parse_statement_ofx(duplicate)
+    assert duplicate_error.value.status_code == 422
+    assert "Duplicate OFX FITID" in duplicate_error.value.detail
+
+    conflicting = b"""<OFX><BANKTRANLIST>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261201000000<TRNAMT>-10.00<FITID>NEG-CREDIT</STMTTRN>
+</BANKTRANLIST></OFX>"""
+    with pytest.raises(HTTPException) as sign_error:
+        banking._parse_statement_ofx(conflicting)
+    assert sign_error.value.status_code == 422
+    assert "sign conflicts with TRNTYPE" in sign_error.value.detail
+
+
 def test_mt940_statement_parser_reads_credit_and_debit_lines():
     raw = b""":20:STATEMENT-1
 :25:ACCOUNT-123

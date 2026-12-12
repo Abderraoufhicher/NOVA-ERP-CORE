@@ -20,6 +20,7 @@ from app.procurement.models import (
     EmailSenderAudit,
     ProcurementQuotation,
     ProcurementQuotationItem,
+    RFQCommunicationLog,
 )
 from app.procurement.hr_workflow import EmployeeProfile, LeaveWorkflowRequest
 from app.security import get_current_user
@@ -1534,6 +1535,64 @@ def test_quotation_response_hides_items_from_another_rfq(procurement_client):
     )
     assert detail.status_code == 200, detail.text
     assert detail.json()["items"] == []
+
+
+def test_rfq_communications_require_matching_invitation_rfq(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+    supplier = create_supplier(client, company_id, "COMM-RFQ-SCOPE").json()
+
+    request = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=purchase_request_payload("RFQ communication relation isolation"),
+    )
+    assert request.status_code == 201, request.text
+    approved = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request.json()['id']}/approve",
+        json={},
+    )
+    assert approved.status_code == 200, approved.text
+
+    rfq_ids = []
+    for title in ("Communication owner RFQ", "Invitation owner RFQ"):
+        response = client.post(
+            f"/procurement/companies/{company_id}/rfqs",
+            json={
+                "purchase_request_id": request.json()["id"],
+                "title": title,
+                "supplier_ids": [supplier["id"]],
+                "currency": "AED",
+            },
+        )
+        assert response.status_code == 201, response.text
+        rfq_ids.append(response.json()["id"])
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        foreign_invitation = db.scalar(
+            select(ProcurementRFQSupplier).where(
+                ProcurementRFQSupplier.rfq_id == rfq_ids[1]
+            )
+        )
+        assert foreign_invitation is not None
+        db.add(
+            RFQCommunicationLog(
+                rfq_id=rfq_ids[0],
+                rfq_supplier_id=foreign_invitation.id,
+                channel="email",
+                recipient="private@example.com",
+                status="sent",
+                idempotency_key="mismatched-rfq-invitation",
+            )
+        )
+        db.commit()
+
+    response = client.get(
+        f"/procurement/companies/{company_id}/rfqs/{rfq_ids[0]}/communications"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == []
 
 
 def test_hr_directory_and_leave_responses_hide_foreign_company_memberships(procurement_client):

@@ -538,8 +538,13 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
     ))
     if existing_match:
         raise HTTPException(409, "This posted journal line is already reconciled to another bank transaction")
-    debit = Decimal(str(journal_line.debit))
-    credit = Decimal(str(journal_line.credit))
+    debit = Decimal(str(journal_line.debit or 0))
+    credit = Decimal(str(journal_line.credit or 0))
+    # A reconciliation source must be a single-sided bank posting. Reject
+    # malformed debit/credit pairs here, not only later at statement close.
+    if (debit < 0 or credit < 0 or (debit > 0 and credit > 0)
+            or (debit == 0 and credit == 0)):
+        raise HTTPException(422, "Select a bank journal line with exactly one positive debit or credit amount")
     expected_direction = "inflow" if debit > 0 else "outflow"
     expected_amount = debit if debit > 0 else credit
     if expected_direction != bank_line.direction or expected_amount != Decimal(str(bank_line.amount)):

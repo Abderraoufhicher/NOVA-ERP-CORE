@@ -269,7 +269,8 @@ def create_quotation(
 
     existing = db.scalar(
         select(ProcurementQuotation).where(
-            ProcurementQuotation.rfq_supplier_id == rfq_supplier_id
+            ProcurementQuotation.rfq_supplier_id == rfq_supplier_id,
+            ProcurementQuotation.rfq_id == rfq_id,
         )
     )
     if existing is not None:

@@ -53,6 +53,7 @@ class PurchaseOrder(Base):
         UniqueConstraint("company_id", "po_number", name="uq_po_company_number"),
         UniqueConstraint("company_id", "id", name="uq_po_company_id"),
         UniqueConstraint("rfq_id", "id", name="uq_po_rfq_id"),
+        UniqueConstraint("rfq_id", "id", "quotation_id", name="uq_po_rfq_id_quotation"),
         ForeignKeyConstraint(
             ["company_id", "award_decision_id"],
             ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
@@ -145,9 +146,15 @@ class PurchaseOrderItem(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["rfq_id", "source_quotation_item_id"],
-            ["procurement_quotation_items.rfq_id", "procurement_quotation_items.id"],
-            name="fk_purchase_order_item_matching_quotation_rfq",
+            ["rfq_id", "purchase_order_id", "source_quotation_id"],
+            ["procurement_purchase_orders.rfq_id", "procurement_purchase_orders.id", "procurement_purchase_orders.quotation_id"],
+            name="fk_purchase_order_item_exact_order_quotation",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "source_quotation_id", "source_quotation_item_id"],
+            ["procurement_quotation_items.rfq_id", "procurement_quotation_items.quotation_id", "procurement_quotation_items.id"],
+            name="fk_purchase_order_item_exact_quotation_line",
             ondelete="RESTRICT",
         ),
     )
@@ -162,6 +169,7 @@ class PurchaseOrderItem(Base):
     purchase_order_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_purchase_orders.id"), nullable=False, index=True
     )
+    source_quotation_id: Mapped[str | None] = mapped_column(String(36))
     source_quotation_item_id: Mapped[str | None] = mapped_column(
         ForeignKey("procurement_quotation_items.id")
     )
@@ -549,6 +557,7 @@ def create_purchase_order(
                 company_id=company_id,
                 rfq_id=rfq_id,
                 purchase_order_id=order.id,
+                source_quotation_id=quotation.id,
                 source_quotation_item_id=quoted_item.id,
                 item_description=quoted_item.quoted_description or rfq_item.item_description,
                 specification=quoted_item.quoted_specification or rfq_item.specification,

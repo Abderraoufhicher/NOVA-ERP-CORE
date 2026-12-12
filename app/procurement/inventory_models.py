@@ -251,6 +251,7 @@ class InventoryReceiptLine(Base):
     )
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_inventory_receipt_line_company_id"),
+        UniqueConstraint("company_id", "id", "item_id", name="uq_inventory_receipt_line_company_item"),
         ForeignKeyConstraint(
             ["company_id", "receipt_id", "purchase_order_id"],
             ["inventory_receipts.company_id", "inventory_receipts.id", "inventory_receipts.purchase_order_id"],
@@ -320,6 +321,18 @@ class InventoryMovement(Base):
             ["company_id", "source_receipt_line_id"],
             ["manual_inventory_receipt_lines.company_id", "manual_inventory_receipt_lines.id"],
             name="fk_inventory_movement_company_manual_receipt_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_line_id", "item_id"],
+            ["inventory_receipt_lines.company_id", "inventory_receipt_lines.id", "inventory_receipt_lines.item_id"],
+            name="fk_inventory_movement_receipt_line_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "source_receipt_line_id", "item_id"],
+            ["manual_inventory_receipt_lines.company_id", "manual_inventory_receipt_lines.id", "manual_inventory_receipt_lines.item_id"],
+            name="fk_inventory_movement_manual_receipt_line_item",
             ondelete="RESTRICT",
         ),
     )
@@ -405,6 +418,7 @@ class ManualInventoryReceiptLine(Base):
     )
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_line_company_id"),
+        UniqueConstraint("company_id", "id", "item_id", name="uq_manual_inventory_receipt_line_company_item"),
         ForeignKeyConstraint(
             ["company_id", "receipt_id", "purchase_order_id"],
             ["manual_inventory_receipts.company_id", "manual_inventory_receipts.id", "manual_inventory_receipts.purchase_order_id"],

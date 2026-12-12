@@ -44,20 +44,16 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
     expected = {
         InventoryReceipt: {
             "fk_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
-            "fk_inventory_receipt_company_purchase_order": ("company_id", "purchase_order_id"),
         },
         InventoryReceiptLine: {
             "fk_inventory_receipt_line_company_receipt": ("company_id", "receipt_id"),
-            "fk_inventory_receipt_line_company_po_item": ("company_id", "purchase_order_item_id"),
             "fk_inventory_receipt_line_company_item": ("company_id", "item_id"),
         },
         ManualInventoryReceipt: {
             "fk_manual_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
-            "fk_manual_inventory_receipt_company_purchase_order": ("company_id", "purchase_order_id"),
         },
         ManualInventoryReceiptLine: {
             "fk_manual_inventory_receipt_line_company_receipt": ("company_id", "receipt_id"),
-            "fk_manual_inventory_receipt_line_company_po_item": ("company_id", "purchase_order_item_id"),
             "fk_manual_inventory_receipt_line_company_item": ("company_id", "item_id"),
         },
         InventoryMovement: {

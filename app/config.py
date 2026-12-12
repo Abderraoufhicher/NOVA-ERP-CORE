@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     # Platform owner receives company registration approval requests.
     nova_platform_owner_email: str | None = None
 
+    # Fail-closed opt-ins (default off). Direct company creation bypasses the
+    # platform-owner approval workflow, and open registration bypasses the
+    # create-a-company request flow; enable only deliberately (e.g. tests or
+    # a private single-tenant deployment), never merely because the owner
+    # email above is unset.
+    allow_direct_company_creation: bool = False
+    allow_open_registration: bool = False
+
     # Brevo
     brevo_api_key: str | None = None
 

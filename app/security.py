@@ -351,6 +351,19 @@ def _service_path_allowed(path: str, method: str) -> bool:
     return path == "/auth/service-token/revoke" and method == "POST"
 
 
+# API keys are long-lived bearer credentials: they must never manage
+# credentials, administer the platform, or change 2FA settings. Those
+# actions require an interactive (JWT) session.
+_API_KEY_FORBIDDEN_PREFIXES = ("/tokens", "/platform-admin", "/auth/2fa")
+
+
+def _api_key_path_forbidden(path: str) -> bool:
+    return any(
+        path == prefix or path.startswith(prefix + "/")
+        for prefix in _API_KEY_FORBIDDEN_PREFIXES
+    )
+
+
 def get_current_user(
     request: Request,
     token: str | None = Depends(oauth2_scheme),
@@ -372,11 +385,14 @@ def get_current_user(
         if record is None or record.revoked_at is not None:
             raise credentials_error
         expiry = record.expires_at
-        if expiry is not None:
-            if expiry.tzinfo is None:
-                expiry = expiry.replace(tzinfo=timezone.utc)
-            if expiry <= now:
-                raise credentials_error
+        # Legacy keys issued without an expiry are treated as expired:
+        # API keys must always have a bounded lifetime.
+        if expiry is None:
+            raise credentials_error
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        if expiry <= now:
+            raise credentials_error
         user = db.get(User, record.user_id)
         if user is None:
             raise credentials_error
@@ -414,6 +430,14 @@ def get_current_user(
 
     if user is None:
         raise credentials_error
+
+    request.state.auth_method = "api_key" if api_key else "jwt"
+
+    if api_key and _api_key_path_forbidden(request.url.path):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="API keys cannot access credential, platform-admin, or two-factor management endpoints",
+        )
 
     if user.role != "service":
         from app.auth_2fa import mfa_required_for_user

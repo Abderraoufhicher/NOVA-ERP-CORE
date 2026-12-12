@@ -5,6 +5,9 @@ os.environ["SECRET_KEY"] = (
     "test-only-random-secret-0123456789-abcdefgh"
 )
 os.environ["DATABASE_URL"] = "sqlite:///./nova-test-app.db"
+# Test fixtures create users/companies directly; production defaults stay fail-closed.
+os.environ.setdefault("ALLOW_DIRECT_COMPANY_CREATION", "true")
+os.environ.setdefault("ALLOW_OPEN_REGISTRATION", "true")
 
 # PostgreSQL integration tests require an explicit opt-in.
 # Without it, a previously exported database URL is ignored.

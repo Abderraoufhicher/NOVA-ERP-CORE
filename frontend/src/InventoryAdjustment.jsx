@@ -23,7 +23,7 @@ const copy = {
     counted: "الكمية الفعلية بعد الجرد",
     unitCost: "تكلفة الوحدة للزيادة بالعملة الأساسية",
     reason: "سبب التسوية",
-    reference: "المرجع (اختياري)",
+    reference: "المرجع (إلزامي)",
     submit: "اعتماد نتيجة الجرد",
     saving: "جارٍ تسجيل التسوية...",
     required: "يرجى إكمال الحقول المطلوبة.",
@@ -46,7 +46,7 @@ const copy = {
     counted: "Quantité physique comptée",
     unitCost: "Coût unitaire pour l’ajustement positif (devise de base)",
     reason: "Motif de l'ajustement",
-    reference: "Référence (facultatif)",
+    reference: "Référence (obligatoire)",
     submit: "Valider le comptage",
     saving: "Enregistrement...",
     required: "Veuillez remplir les champs obligatoires.",
@@ -69,7 +69,7 @@ const copy = {
     counted: "Physical counted quantity",
     unitCost: "Unit cost for positive adjustment (base currency)",
     reason: "Adjustment reason",
-    reference: "Reference (optional)",
+    reference: "Reference (required)",
     submit: "Post stock count",
     saving: "Posting adjustment...",
     required: "Please complete the required fields.",
@@ -345,7 +345,7 @@ export default function InventoryAdjustment({
         ...(Number(counted) > Number(selectedBalance?.quantity || 0) ? { unit_cost: Number(unitCost) } : {}),
         ...trackingPayload,
         reason: reason.trim(),
-        reference: reference.trim() || null,
+        reference: reference.trim(),
       });
 
       setNotice(t.success);
@@ -545,6 +545,7 @@ export default function InventoryAdjustment({
             <div className="inv-field">
               <label>{t.reference}</label>
               <input
+                required
                 maxLength={120}
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}

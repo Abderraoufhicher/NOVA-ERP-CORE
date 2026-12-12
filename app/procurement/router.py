@@ -171,7 +171,10 @@ def create_company(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if settings.nova_platform_owner_email:
+    # Fail closed: direct creation is blocked unless explicitly opted in.
+    # Previously it was allowed whenever the platform-owner email was unset,
+    # letting any authenticated user create unlimited companies as admin.
+    if settings.nova_platform_owner_email or not settings.allow_direct_company_creation:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Company creation must be submitted through the public approval request form.")
 
     company = Company(

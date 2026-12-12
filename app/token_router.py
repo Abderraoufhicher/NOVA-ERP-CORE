@@ -24,11 +24,8 @@ def create_api_key(
 ):
     raw_key = "nova_" + token_urlsafe(40)
     now = datetime.now(timezone.utc)
-    expires_at = (
-        now + timedelta(days=payload.expires_in_days)
-        if payload.expires_in_days is not None
-        else None
-    )
+    # Expiry is mandatory: APIKeyCreate rejects null and bounds 1..365 days.
+    expires_at = now + timedelta(days=payload.expires_in_days)
     record = APIKey(
         user_id=user.id,
         name=payload.name.strip(),

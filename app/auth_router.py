@@ -149,7 +149,9 @@ def register(
     data: UserCreate,
     db: Session = Depends(get_db),
 ):
-    if settings.nova_platform_owner_email:
+    # Fail closed: open registration requires an explicit opt-in; a missing
+    # platform-owner email must not silently enable it.
+    if settings.nova_platform_owner_email or not settings.allow_open_registration:
         raise HTTPException(status_code=410, detail="Open registration is disabled. Use the Create a company request form.")
 
     email = data.email.strip().lower()
@@ -159,7 +161,9 @@ def register(
         phone=data.phone,
         full_name=data.full_name,
         hashed_password=hash_password(data.password),
-        role=data.role,
+        # Never honour a client-chosen role: self-registration always
+        # creates the safe default role (no store_owner/admin escalation).
+        role="client",
         email_verified=False,
     )
 

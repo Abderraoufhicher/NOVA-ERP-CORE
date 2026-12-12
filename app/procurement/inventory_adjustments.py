@@ -17,7 +17,7 @@ from app.procurement.inventory import (
     check_membership,
     get_warehouse,
     make_id,
-    WRITE_ROLES,
+    MANAGER_ROLES,
 )
 from app.procurement.inventory_bins import get_default_bin, get_inventory_bin
 
@@ -32,6 +32,7 @@ from app.procurement.inventory_models import (
     InventoryMovementTracking,
     InventorySerial,
     InventoryCostTransaction,
+    InventoryValuationBalance,
 )
 
 from app.procurement.inventory_operations import get_reserved_quantity
@@ -61,7 +62,9 @@ class StockAdjustmentCreate(BaseModel):
     serial_ids: list[str] = Field(default_factory=list)
     serial_numbers: list[str] = Field(default_factory=list)
     reason: str = Field(min_length=3, max_length=1000)
-    reference: str | None = Field(default=None, max_length=120)
+    # Required: every stock adjustment must carry an auditable count reference
+    # (also the idempotency key). Clients must send a non-empty value.
+    reference: str = Field(min_length=1, max_length=120)
 
 
 @router.post(
@@ -74,7 +77,9 @@ def create_stock_adjustment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user, WRITE_ROLES)
+    # H6: stock adjustments write off / fabricate stock and valuation, so
+    # they are manager-only; procurement_user must not post them.
+    check_membership(db, company_id, user, MANAGER_ROLES)
 
     warehouse = get_warehouse(
         db,
@@ -108,6 +113,19 @@ def create_stock_adjustment(
         raise HTTPException(422, "Use serial_numbers for physical counts, not serial_ids")
     if item.tracking_mode == "none" and (data.lot_counts or data.serial_ids or data.serial_numbers):
         raise HTTPException(422, "Untracked items cannot contain lot or serial count selections")
+
+    # H6: never trust a client-supplied unit cost when a valuation pool
+    # exists; derive it server-side from the moving weighted average.
+    # A supplied cost is only honoured to seed valuation for an item with
+    # no pool yet (adjustment_in_cost raises if it is missing then).
+    _valuation_pool = db.scalar(
+        select(InventoryValuationBalance).where(
+            InventoryValuationBalance.company_id == company_id,
+            InventoryValuationBalance.warehouse_id == warehouse.id,
+            InventoryValuationBalance.item_id == item.id,
+        )
+    )
+    supplied_unit_cost = None if _valuation_pool is not None else data.unit_cost
 
     balance = db.scalar(
         select(InventoryBalance)
@@ -237,8 +255,8 @@ def create_stock_adjustment(
                 or Decimal(str(cost_tx.exchange_rate)) != Decimal("1")
                 or (
                     movement.movement_type == "adjustment_in"
-                    and data.unit_cost is not None
-                    and Decimal(str(cost_tx.unit_cost)) != Decimal(str(data.unit_cost))
+                    and supplied_unit_cost is not None
+                    and Decimal(str(cost_tx.unit_cost)) != Decimal(str(supplied_unit_cost))
                 )
             ):
                 raise HTTPException(409, "The existing stock-count adjustment is missing matching inventory valuation records")
@@ -453,7 +471,7 @@ def create_stock_adjustment(
                 adjustment_in_cost(
                     db, company_id=company_id, warehouse_id=warehouse.id, item_id=item.id,
                     movement=movement, quantity=Decimal(str(movement.quantity)),
-                    user_id=user.id, supplied_unit_cost=data.unit_cost,
+                    user_id=user.id, supplied_unit_cost=supplied_unit_cost,
                 )
             else:
                 issue_cost(
@@ -605,7 +623,7 @@ def create_stock_adjustment(
                 adjustment_in_cost(
                     db, company_id=company_id, warehouse_id=warehouse.id, item_id=item.id,
                     movement=movement, quantity=abs(lot_difference),
-                    user_id=user.id, supplied_unit_cost=data.unit_cost,
+                    user_id=user.id, supplied_unit_cost=supplied_unit_cost,
                 )
             else:
                 issue_cost(
@@ -715,7 +733,7 @@ def create_stock_adjustment(
         adjustment_in_cost(
             db, company_id=company_id, warehouse_id=warehouse.id, item_id=item.id,
             movement=movement, quantity=abs(difference), user_id=user.id,
-            supplied_unit_cost=data.unit_cost,
+            supplied_unit_cost=supplied_unit_cost,
         )
     else:
         issue_cost(

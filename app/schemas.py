@@ -269,7 +269,7 @@ class AgentEventOut(BaseModel):
 
 class APIKeyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    expires_in_days: int | None = Field(default=90, ge=1, le=365)
+    expires_in_days: int = Field(default=90, ge=1, le=365)
 
 
 class APIKeyOut(BaseModel):

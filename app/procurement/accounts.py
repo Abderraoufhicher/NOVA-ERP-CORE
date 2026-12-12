@@ -128,6 +128,33 @@ def _active_installment_payment_total(db: Session, company_id: str, installment_
     ), Decimal("0"))
 
 
+def _reject_payment_if_cheque_reserved(db: Session, company_id: str, installment_id: str):
+    """Mirror cheque creation's duplicate check in the opposite direction.
+
+    Cheque creation refuses an installment with an active payment; recording
+    a payment must likewise refuse an installment reserved by a cheque that
+    has not been rejected (pending, approved, or already executed), or the
+    supplier can be paid twice.
+    """
+    cheque = db.scalar(select(ChequeRequest).where(
+        ChequeRequest.company_id == company_id,
+        ChequeRequest.installment_id == installment_id,
+        ChequeRequest.status != "rejected",
+    ).limit(1))
+    if cheque is not None:
+        if cheque.status == "executed":
+            raise HTTPException(
+                409,
+                "This installment was already settled by an executed cheque; "
+                "reconcile that cheque payment before recording another payment",
+            )
+        raise HTTPException(
+            409,
+            "An active cheque request already exists for this installment; "
+            "reject it before recording another payment",
+        )
+
+
 def _installment_payment_carrying_base_amount(
     db: Session,
     invoice: AccountsInvoice,
@@ -2137,6 +2164,15 @@ def reconcile_legacy_supplier_installment_payments(
     rows = []
     counts = {"posted": 0, "draft": 0, "reversed": 0, "missing_journal": 0, "ambiguous": 0, "not_legacy": 0}
     for installment in installments:
+        # Installments settled through modern payment records (including
+        # executed cheques) are not legacy records, even though settlement
+        # also stamps the installment status/reference.
+        if db.scalar(select(AccountsInstallmentPayment.id).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.installment_id == installment.id,
+        ).limit(1)):
+            counts["not_legacy"] += 1
+            continue
         entries = db.scalars(select(JournalEntry).where(
             JournalEntry.company_id == company_id,
             JournalEntry.reference_type == "supplier_payment",
@@ -2272,6 +2308,7 @@ def record_installment_partial_payment(
             )) if existing_reference.journal_entry_id else None
             return _supplier_payment_out(existing_reference, journal)
         raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
+    _reject_payment_if_cheque_reserved(db, company_id, installment.id)
     open_payment_period = db.scalar(select(FiscalPeriod.id).where(
         FiscalPeriod.company_id == company_id,
         FiscalPeriod.status == "open",
@@ -2398,6 +2435,7 @@ def record_installment_payment(company_id: str, invoice_id: str, installment_id:
     ).with_for_update())
     if row is None:
         raise HTTPException(404, "Installment not found")
+    _reject_payment_if_cheque_reserved(db, company_id, row.id)
     partial_payment_exists = db.scalar(select(AccountsInstallmentPayment.id).where(
         AccountsInstallmentPayment.company_id == company_id,
         AccountsInstallmentPayment.installment_id == row.id,
@@ -3863,8 +3901,25 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     )
     if row is None:
         raise HTTPException(404, "Cheque request not found")
-    if row.status != "approved":
+    if row.status not in ("approved", "executed"):
         raise HTTPException(409, "Only procurement-approved cheque requests can be executed by accounts")
+    cheque_number = payload.cheque_number.strip()
+    # Deterministic settlement reference: one cheque request can only ever
+    # produce one payment record, so retries cannot double-settle.
+    settlement_reference = f"CHEQUE-{row.request_number}-{cheque_number}"[:150]
+    if row.status == "executed":
+        if (row.cheque_number or "") != cheque_number:
+            raise HTTPException(409, "This cheque request was already executed with a different cheque number")
+        existing_settlement = db.scalar(select(AccountsInstallmentPayment.id).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.invoice_id == row.invoice_id,
+            AccountsInstallmentPayment.external_payment_reference == settlement_reference,
+        ).limit(1))
+        if existing_settlement:
+            return _cheque_out(db, row)
+        # A cheque executed before settlement recording existed has no
+        # payment record yet; fall through and settle it now, after the
+        # same revalidation an approved cheque goes through.
 
     # A cheque must never be issued against an AP liability that has not been
     # posted, or that is being/has been reversed since the request was created.
@@ -3940,11 +3995,56 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
                 # A posted reversal fully reopens the installment for a replacement payment.
                 continue
             raise HTTPException(409, "An unreversed supplier payment journal already exists for this installment")
+    # Settle the installment in the same transaction as the status flip:
+    # record the cheque as an external supplier payment (full installment
+    # amount; partial cheques are rejected at creation) and stamp the
+    # installment exactly as the legacy record-payment path does. Without
+    # this the installment stayed "planned" and could be paid again.
+    now = datetime.now(timezone.utc)
+    executed_at = row.executed_at or now
+    memo = f"Cheque {cheque_number} · {row.request_number}"
+    if payload.note and payload.note.strip():
+        memo = f"{memo} · {payload.note.strip()}"
+    db.add(AccountsInstallmentPayment(
+        id=str(uuid4()),
+        company_id=company_id,
+        invoice_id=invoice.id,
+        installment_id=installment.id,
+        amount=Decimal(str(row.amount)).quantize(Decimal("0.0001")),
+        currency=str(invoice.currency).strip().upper(),
+        payment_date=executed_at.date(),
+        external_payment_reference=settlement_reference,
+        memo=memo,
+        status="recorded_external",
+        recorded_by=user.id,
+    ))
+    installment.status = "payment_pending_ledger"
+    installment.external_payment_reference = settlement_reference
+    installment.paid_at = executed_at
+    installment.recorded_by = user.id
     row.status = "executed"
-    row.cheque_number = payload.cheque_number.strip()
-    row.execution_note = payload.note.strip() if payload.note else None
-    row.executed_by = user.id
-    row.executed_at = datetime.now(timezone.utc)
-    db.commit()
+    row.cheque_number = cheque_number
+    if payload.note and payload.note.strip():
+        row.execution_note = payload.note.strip()
+    elif row.execution_note is None:
+        row.execution_note = None
+    row.executed_by = row.executed_by or user.id
+    row.executed_at = executed_at
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        settled = db.scalar(select(AccountsInstallmentPayment.id).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.invoice_id == row.invoice_id,
+            AccountsInstallmentPayment.external_payment_reference == settlement_reference,
+        ).limit(1))
+        refreshed = db.scalar(select(ChequeRequest).where(
+            ChequeRequest.id == request_id,
+            ChequeRequest.company_id == company_id,
+        ))
+        if settled and refreshed is not None and refreshed.status == "executed" and refreshed.cheque_number == cheque_number:
+            return _cheque_out(db, refreshed)
+        raise HTTPException(409, "The cheque could not be executed; refresh and reconcile the installment")
     db.refresh(row)
     return _cheque_out(db, row)

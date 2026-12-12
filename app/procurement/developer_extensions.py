@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from math import isfinite
 from uuid import uuid4
 import hashlib
+import re
 import secrets
 import hmac
 
@@ -26,7 +27,36 @@ router = APIRouter(prefix="/procurement", tags=["NOVA Developer Modules"])
 READ_ROLES = ("company_admin", "procurement_manager", "procurement_user", "hr_manager")
 WRITE_ROLES = ("company_admin", "procurement_manager", "procurement_user", "hr_manager")
 ADMIN_ROLES = ("company_admin",)
+# Custom modules are declarative and carry no per-module ACL in the schema, so
+# sensitivity is derived from the module identity/field definitions below.
+# HR/employee/payroll data (salary, IBAN, bank details) must never be readable
+# or writable by procurement roles just because they may use other modules.
+SENSITIVE_READ_ROLES = ("company_admin", "hr_manager")
+SENSITIVE_WRITE_ROLES = ("company_admin", "hr_manager")
+# payroll.py's PAYROLL_ROLES already grant accounts_manager payroll access, so
+# read-only access to a payroll register fits the existing role model. The HR
+# register (IBAN/bank/personal data) stays admin/HR only, and accounts_manager
+# gets no write access to these declarative registers.
+PAYROLL_READ_ROLES = ("company_admin", "hr_manager", "accounts_manager")
 ALLOWED_TYPES = {"text", "number", "date", "boolean", "select"}
+
+_SENSITIVE_FIELD_KEYS = {
+    "basic_salary", "allowance_total", "allowances", "expected_salary",
+    "salary", "wage", "compensation", "gross_pay", "net_pay", "pay_period",
+    "iban", "bank_name", "bank_account", "account_number",
+    "employee_code", "employee_name", "employment_status",
+    "annual_leave_balance", "candidate_name",
+}
+_SENSITIVE_TERMS = (
+    "payroll", "payslip", "salary", "salaries", "wage", "iban",
+    "bank account", "human resources", "employee", "employees",
+    "leave request", "attendance", "recruitment",
+    "الموظف", "الموظفين", "رواتب", "راتب", "موارد بشرية", "إجاز",
+    "paie", "salaire", "employé", "ressources humaines", "congé",
+)
+# PayrollDecision only allows Draft -> Approved and explicitly refuses Paid
+# settlement in this register, so Approved is a terminal state here.
+_LOCKED_PAYROLL_STATUSES = {"approved", "paid", "finalized", "final", "settled"}
 
 
 def now():
@@ -141,7 +171,7 @@ class BiometricDeviceCreate(BaseModel):
     device_name: str = Field(min_length=2, max_length=120)
 
 
-def membership(db: Session, company_id: str, user: User):
+def membership(db: Session, company_id: str, user: User, allowed_roles=READ_ROLES):
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(404, "Company not found")
@@ -150,7 +180,7 @@ def membership(db: Session, company_id: str, user: User):
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
     ))
-    if member is None or member.role not in READ_ROLES:
+    if member is None or member.role not in allowed_roles:
         raise HTTPException(403, "Active company membership is required")
     return member
 
@@ -167,6 +197,73 @@ def module_or_404(db: Session, company_id: str, module_id: str, include_drafts: 
     if item is None:
         raise HTTPException(404, "Custom module not found")
     return item
+
+
+def _module_field_keys(module: CompanyCustomModule) -> set:
+    return {str(field.get("key") or "").casefold() for field in (module.fields or [])}
+
+
+def is_payroll_module(module: CompanyCustomModule) -> bool:
+    keys = _module_field_keys(module)
+    if {"pay_period", "gross_pay", "net_pay"}.issubset(keys):
+        return True
+    identity = f"{module.name or ''} {module.description or ''}".casefold()
+    return any(term in identity for term in ("payroll", "payslip", "رواتب", "كشوف الأجور", "paie"))
+
+
+def is_sensitive_module(module: CompanyCustomModule) -> bool:
+    """True when a module's identity or fields indicate HR/payroll data.
+
+    Generated HR registers carry basic_salary/allowance_total/bank_name/iban
+    and payroll registers carry pay_period/basic_salary/gross_pay/net_pay, so
+    field keys are the strongest signal; name/description/label terms catch
+    renamed or AI-planned equivalents. Erring towards sensitive is intended:
+    a false positive only narrows access to admin/HR.
+    """
+    if is_payroll_module(module):
+        return True
+    if _module_field_keys(module) & _SENSITIVE_FIELD_KEYS:
+        return True
+    parts = [module.name or "", module.description or ""]
+    for field in module.fields or []:
+        parts.append(str(field.get("key") or "").replace("_", " "))
+        parts.append(str(field.get("label") or ""))
+    text = " ".join(parts).casefold()
+    if re.search(r"\bhr\b", text):
+        return True
+    return any(term in text for term in _SENSITIVE_TERMS)
+
+
+def require_module_record_access(member, module: CompanyCustomModule, write: bool = False):
+    if is_sensitive_module(module):
+        if write:
+            allowed = SENSITIVE_WRITE_ROLES
+        elif is_payroll_module(module):
+            allowed = PAYROLL_READ_ROLES
+        else:
+            allowed = SENSITIVE_READ_ROLES
+        if member.role not in allowed:
+            raise HTTPException(
+                403,
+                "This module contains sensitive HR/payroll data and is restricted "
+                "to the company admin and HR manager",
+            )
+    elif member.role not in (WRITE_ROLES if write else READ_ROLES):
+        raise HTTPException(403, "Not allowed to access records in this module")
+
+
+def ensure_record_not_locked(module: CompanyCustomModule, record: CompanyCustomRecord):
+    """Approved payroll is terminal in this register (no un-approve or Paid
+    transition exists here), so lock it for everyone, admin included;
+    corrections belong in a new record or the controlled payroll workflow."""
+    if not is_payroll_module(module):
+        return
+    status = str((record.data or {}).get("status") or "").strip().casefold()
+    if status in _LOCKED_PAYROLL_STATUSES:
+        raise HTTPException(
+            409,
+            "Approved payroll records are locked and cannot be edited or deleted",
+        )
 
 
 def validate_data(module: CompanyCustomModule, data: dict):
@@ -258,13 +355,16 @@ def record_out(item):
 
 @router.get("/companies/{company_id}/developer/modules")
 def list_modules(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    membership(db, company_id, user)
+    member = membership(db, company_id, user)
     rows = db.scalars(select(CompanyCustomModule).where(
         CompanyCustomModule.company_id == company_id,
         CompanyCustomModule.is_active.is_(True),
         CompanyCustomModule.is_published.is_(True),
     ).order_by(CompanyCustomModule.created_at.desc())).all()
-    return [module_out(row) for row in rows]
+    # Do not disclose even the schema of sensitive HR/payroll modules to
+    # roles that may not read their records.
+    return [module_out(row) for row in rows
+            if not is_sensitive_module(row) or member.role in SENSITIVE_READ_ROLES]
 
 
 @router.post("/companies/{company_id}/developer/modules", status_code=201)
@@ -294,8 +394,12 @@ def archive_module(company_id: str, module_id: str, db: Session = Depends(get_db
 
 @router.get("/companies/{company_id}/developer/modules/{module_id}/records")
 def list_records(company_id: str, module_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    membership(db, company_id, user)
-    module_or_404(db, company_id, module_id)
+    # accounts_manager may pass the membership gate only so payroll-register
+    # reads can be decided per module; require_module_record_access still
+    # denies it every other module.
+    member = membership(db, company_id, user, allowed_roles=READ_ROLES + ("accounts_manager",))
+    module = module_or_404(db, company_id, module_id)
+    require_module_record_access(member, module)
     rows = db.scalars(select(CompanyCustomRecord).where(
         CompanyCustomRecord.company_id == company_id,
         CompanyCustomRecord.module_id == module_id,
@@ -306,9 +410,8 @@ def list_records(company_id: str, module_id: str, db: Session = Depends(get_db),
 @router.post("/companies/{company_id}/developer/modules/{module_id}/records", status_code=201)
 def create_record(company_id: str, module_id: str, payload: RecordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
-        raise HTTPException(403, "Not allowed to add records")
     module = module_or_404(db, company_id, module_id)
+    require_module_record_access(member, module, write=True)
     raw_data = dict(payload.data)
     module_keys = {field.get("key") for field in module.fields}
     if "leave_type" in module_keys:
@@ -331,9 +434,8 @@ def create_record(company_id: str, module_id: str, payload: RecordPayload, db: S
 @router.put("/companies/{company_id}/developer/modules/{module_id}/records/{record_id}")
 def update_record(company_id: str, module_id: str, record_id: str, payload: RecordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
-        raise HTTPException(403, "Not allowed to update records")
     module = module_or_404(db, company_id, module_id)
+    require_module_record_access(member, module, write=True)
     item = db.scalar(select(CompanyCustomRecord).where(
         CompanyCustomRecord.id == record_id,
         CompanyCustomRecord.company_id == company_id,
@@ -341,6 +443,7 @@ def update_record(company_id: str, module_id: str, record_id: str, payload: Reco
     ))
     if item is None:
         raise HTTPException(404, "Record not found")
+    ensure_record_not_locked(module, item)
     update_data = dict(payload.data)
     module_keys = {field.get("key") for field in module.fields}
     if {"pay_period", "gross_pay", "net_pay"}.issubset(module_keys):
@@ -469,8 +572,9 @@ def list_biometric_devices(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership(db, company_id, user)
-    module_or_404(db, company_id, module_id)
+    member = membership(db, company_id, user)
+    module = module_or_404(db, company_id, module_id)
+    require_module_record_access(member, module)
     rows = db.scalars(select(CompanyBiometricDeviceToken).where(
         CompanyBiometricDeviceToken.company_id == company_id,
         CompanyBiometricDeviceToken.module_id == module_id,
@@ -644,8 +748,8 @@ def decide_payroll_record(
 @router.delete("/companies/{company_id}/developer/modules/{module_id}/records/{record_id}", status_code=204)
 def delete_record(company_id: str, module_id: str, record_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
-        raise HTTPException(403, "Not allowed to delete records")
+    module = module_or_404(db, company_id, module_id)
+    require_module_record_access(member, module, write=True)
     item = db.scalar(select(CompanyCustomRecord).where(
         CompanyCustomRecord.id == record_id,
         CompanyCustomRecord.company_id == company_id,
@@ -653,6 +757,7 @@ def delete_record(company_id: str, module_id: str, record_id: str, db: Session =
     ))
     if item is None:
         raise HTTPException(404, "Record not found")
+    ensure_record_not_locked(module, item)
     db.delete(item)
     db.commit()
     return None

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -73,6 +73,25 @@ def _brevo(method: str, payload: dict | None = None):
         raise HTTPException(status_code=502, detail="Could not connect to Brevo to manage sender verification") from exc
 
 
+def _claimed_by_other_company(db: Session, company_id: str, email: str) -> bool:
+    """True if another company already holds a verified/active claim on email.
+
+    Brevo senders live in one platform-wide provider account, so provider
+    state alone never proves that *this* company controls the mailbox.
+    The compensating control is an exclusive claim: the first company to
+    verify an address owns it platform-wide, and no other company may
+    create, verify, or activate a profile for the same address.
+    """
+    return db.scalar(select(EmailSenderProfile.id).where(
+        EmailSenderProfile.company_id != company_id,
+        func.lower(EmailSenderProfile.email) == email.strip().lower(),
+        or_(
+            EmailSenderProfile.verification_status == "verified",
+            EmailSenderProfile.is_active.is_(True),
+        ),
+    ).limit(1)) is not None
+
+
 def _out(profile: EmailSenderProfile):
     return {
         "id": profile.id, "email": profile.email, "sender_name": profile.sender_name,
@@ -84,21 +103,14 @@ def _out(profile: EmailSenderProfile):
 
 @router.get("/companies/{company_id}/email-senders")
 def list_email_senders(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    membership = _membership(db, company_id, user)
+    # Sender identities are admin/procurement-manager territory; ordinary
+    # members have no need to enumerate them. No auto-create on GET: the
+    # platform's configured sender must not silently become a profile (and
+    # a claimable identity) inside every tenant that opens this page.
+    membership = _membership(db, company_id, user, write=True)
     profiles = db.scalars(select(EmailSenderProfile).where(
         EmailSenderProfile.company_id == company_id
     ).order_by(EmailSenderProfile.is_default.desc(), EmailSenderProfile.created_at)).all()
-    # Surface the existing server-configured sender as a manageable profile on first use.
-    if not profiles and settings.smtp_from_email:
-        legacy = EmailSenderProfile(
-            company_id=company_id, email=settings.smtp_from_email.strip().lower(),
-            sender_name=settings.smtp_from_name, verification_status="pending",
-            is_active=False, is_default=False,
-        )
-        db.add(legacy)
-        db.commit()
-        db.refresh(legacy)
-        profiles = [legacy]
     return {"limit": MAX_SENDERS_PER_COMPANY, "can_manage": membership.role in WRITE_ROLES, "items": [_out(p) for p in profiles]}
 
 
@@ -113,6 +125,9 @@ def create_email_sender(company_id: str, payload: SenderCreate, db: Session = De
     ))
     if existing:
         raise HTTPException(status_code=409, detail="This sender address already exists for the company")
+    if _claimed_by_other_company(db, company_id, email):
+        # Do not reveal which company holds the claim.
+        raise HTTPException(status_code=409, detail="This sender address is already verified for another account and cannot be claimed")
     count = db.scalar(select(EmailSenderProfile.id).where(
         EmailSenderProfile.company_id == company_id
     ).limit(MAX_SENDERS_PER_COMPANY))
@@ -120,15 +135,24 @@ def create_email_sender(company_id: str, payload: SenderCreate, db: Session = De
         total = len(db.scalars(select(EmailSenderProfile.id).where(EmailSenderProfile.company_id == company_id)).all())
         if total >= MAX_SENDERS_PER_COMPANY:
             raise HTTPException(status_code=409, detail="The company has reached the 20 sender address limit")
-    # Reuse a sender already registered in this Brevo account; otherwise request verification.
+    # Register with Brevo if unknown there (that POST is what triggers
+    # Brevo's verification email to the mailbox). If the address already
+    # exists in the shared provider account we cannot re-challenge it:
+    # the Brevo calls available here offer no fresh verification round
+    # for an already-active sender. Limitation: for the first company to
+    # claim an address, the verify endpoint therefore still relies on
+    # provider "active" state; operators should claim platform-owned
+    # addresses under a platform company before tenants can. What we
+    # must never do is inherit that state at creation time, or let a
+    # second company claim an address another company already verified
+    # (guarded above and again at verify/activate time).
     provider_list = _brevo("GET")
     existing_provider = next((s for s in provider_list.get("senders", []) if (s.get("email") or "").lower() == email), None)
     provider = existing_provider or _brevo("POST", {"name": payload.sender_name.strip(), "email": email})
-    already_verified = bool(existing_provider and existing_provider.get("active", False))
     profile = EmailSenderProfile(
         company_id=company_id, email=email, sender_name=payload.sender_name.strip(),
         assignment_key=(payload.assignment_key or "").strip() or None,
-        verification_status=("verified" if already_verified else "pending"), provider_sender_id=provider.get("id"),
+        verification_status="pending", provider_sender_id=provider.get("id"),
         is_active=False, is_default=False, created_by=user.id,
     )
     db.add(profile)
@@ -145,6 +169,15 @@ def verify_email_sender(company_id: str, sender_id: str, db: Session = Depends(g
     ))
     if profile is None:
         raise HTTPException(status_code=404, detail="Sender address not found")
+    if _claimed_by_other_company(db, company_id, profile.email):
+        # Two companies may both hold pending profiles; only the first to
+        # verify wins. Provider "active" state must not let the second
+        # company inherit the first company's mailbox verification.
+        profile.verification_status = "pending"
+        profile.is_active = False
+        profile.is_default = False
+        db.commit()
+        raise HTTPException(status_code=409, detail="This sender address is already verified for another account and cannot be claimed")
     result = _brevo("GET")
     senders = result.get("senders", []) if isinstance(result, dict) else []
     match = next((s for s in senders if (s.get("email") or "").lower() == profile.email.lower()), None)
@@ -172,6 +205,11 @@ def update_email_sender(company_id: str, sender_id: str, payload: SenderUpdate, 
     if changes.get("is_default") is True or changes.get("is_active") is True:
         if profile.verification_status != "verified":
             raise HTTPException(status_code=409, detail="Verify this sender in Brevo before activating it")
+        if _claimed_by_other_company(db, company_id, profile.email):
+            # Covers legacy duplicate verified profiles created before the
+            # exclusive-claim guards: only one company may send as an
+            # address another company already verified/activated.
+            raise HTTPException(status_code=409, detail="This sender address is already verified for another account and cannot be claimed")
     if changes.get("is_active") is False and profile.is_default:
         raise HTTPException(status_code=409, detail="Choose another default sender before deactivating this address")
     if changes.get("is_default") is True:
@@ -206,7 +244,8 @@ def delete_email_sender(company_id: str, sender_id: str, db: Session = Depends(g
 
 @router.get("/companies/{company_id}/email-sender-audit")
 def list_email_sender_audit(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _membership(db, company_id, user)
+    # Audit rows expose recipient addresses; restrict to write roles.
+    _membership(db, company_id, user, write=True)
     rows = db.execute(
         select(EmailSenderAudit, ProcurementRFQ.rfq_number)
         .join(

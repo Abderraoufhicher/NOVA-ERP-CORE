@@ -538,6 +538,17 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
     if pair is None:
         raise HTTPException(404, "Posted journal line for this bank ledger account and statement period not found")
     journal_line, journal = pair
+    posted_reversal = db.scalar(select(JournalEntry.id).where(
+        JournalEntry.company_id == company_id,
+        JournalEntry.reference_type == "reversal",
+        JournalEntry.reference_id == journal.id,
+        JournalEntry.status == "posted",
+    ).limit(1))
+    if posted_reversal is not None:
+        raise HTTPException(
+            409,
+            "A journal entry that has already been reversed cannot be matched to a bank statement",
+        )
     existing_match = db.scalar(select(BankStatementLine.id).where(
         BankStatementLine.company_id == company_id,
         BankStatementLine.matched_journal_line_id == journal_line.id,

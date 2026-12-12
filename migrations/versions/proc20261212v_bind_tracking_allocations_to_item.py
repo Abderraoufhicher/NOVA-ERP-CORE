@@ -12,7 +12,6 @@ depends_on = None
 
 def upgrade():
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
     required = {"inventory_movements", "inventory_lots", "inventory_serials", "inventory_movement_tracking"}
     missing = required - set(inspector.get_table_names())
     if missing:

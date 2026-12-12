@@ -208,6 +208,12 @@ def upgrade():
     )
     _ensure_unique(
         bind,
+        "procurement_manual_purchase_orders",
+        ("company_id", "id"),
+        "uq_manual_po_company_id",
+    )
+    _ensure_unique(
+        bind,
         "accounts_invoices",
         ("company_id", "id"),
         "uq_accounts_invoice_company_id",
@@ -388,6 +394,7 @@ def downgrade():
         ("accounts_installments", ("invoice_id", "id"), "uq_accounts_installment_invoice_id"),
         ("accounts_invoices", ("company_id", "id"), "uq_accounts_invoice_company_id"),
         ("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id"),
+        ("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id"),
     ):
         if table in _tables(bind) and _has_unique(bind, table, columns):
             op.drop_constraint(name, table, type_="unique")

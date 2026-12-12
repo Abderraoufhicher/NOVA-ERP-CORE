@@ -1501,7 +1501,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                 ar_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == ar_line.account_id, LedgerAccount.company_id == company_id)) if ar_line else None
                 delta = cash_value - carrying
                 expected_key = "fx_gain" if delta > 0 else "fx_loss"
-                fx_account = db.get(LedgerAccount, fx_line.account_id)
+                fx_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == fx_line.account_id, LedgerAccount.company_id == company_id))
                 if (payment is None or not allocations or bank_account is None or bank_account.system_key not in ("bank", "cash")
                         or bank_account.account_type != "asset" or bank_account.normal_balance != "debit"
                         or ar_account is None or ar_account.system_key != "accounts_receivable"

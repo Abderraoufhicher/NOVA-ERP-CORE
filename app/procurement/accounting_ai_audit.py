@@ -647,8 +647,11 @@ def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -
                 row.details["agent_report"] = previous_agent_report
             row.last_seen_at = now
             if row.status == "resolved":
+                # A recurring anomaly is a new open issue; do not retain the
+                # resolution note from the previous occurrence.
                 row.status = "open"
                 row.resolved_at = None
+                row.resolution_note = None
     for row in existing:
         if row.status != "resolved" and row.fingerprint not in current:
             row.status = "resolved"

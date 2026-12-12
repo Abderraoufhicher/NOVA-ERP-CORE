@@ -338,7 +338,9 @@ def _service_path_allowed(path: str, method: str) -> bool:
         return True
     if path == "/agent-service/events" and method == "POST":
         return True
-    return path == "/auth/me" and method == "GET"
+    if path == "/auth/me" and method == "GET":
+        return True
+    return path == "/auth/service-token/revoke" and method == "POST"
 
 
 def get_current_user(

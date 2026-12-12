@@ -577,7 +577,12 @@ def list_entries(company_id: str, status: str | None = None, user: User = Depend
 
 
 @router.post("/entries", status_code=201)
-def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db), *, allow_bank_transfer: bool = False):
+def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Public manual-journal endpoint; controlled bank-transfer references are not accepted here."""
+    return _create_entry(company_id, payload, user, db, allow_bank_transfer=False)
+
+
+def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: Session, *, allow_bank_transfer: bool = False):
     _member(db, company_id, user, write=True)
     _, base_currency = _company(db, company_id)
     currency = payload.currency.strip().upper()

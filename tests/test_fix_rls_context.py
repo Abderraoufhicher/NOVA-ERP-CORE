@@ -1,4 +1,5 @@
-"""Batch-4 RLS context plumbing (SQLite-safe; policies are Postgres-only)."""
+"""RLS context plumbing: fail-closed policies require context ALWAYS set
+(SQLite-safe; policies are Postgres-only). RLS_ENABLED no longer gates it."""
 import importlib.util
 from pathlib import Path
 
@@ -36,11 +37,14 @@ def test_company_id_from_path():
     assert company_id_from_path("") is None
 
 
-def test_gate_off_sets_no_context(monkeypatch):
+def test_context_set_regardless_of_rls_enabled(monkeypatch):
+    # Fail-closed predicate: missing context = no rows, so context must be
+    # set even when the deprecated RLS_ENABLED flag is off/unset.
     monkeypatch.delenv("RLS_ENABLED", raising=False)
     assert rls_enabled() is False
     client = _client()
-    assert client.get("/procurement/companies/co-1/suppliers").json() == {"context": None}
+    assert client.get("/procurement/companies/co-1/suppliers").json() == {"context": "co-1"}
+    assert client.get("/auth/me").json() == {"context": None}
 
 
 def test_gate_on_sets_and_clears_context(monkeypatch):

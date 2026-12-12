@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, platform_access_context
 from app.models import User, UserSecurity
 from app.security import (JWT_ALGORITHM, check_login_attempts, clear_login_failures,
                           create_access_token, get_current_user, record_login_failure, verify_password)
@@ -172,13 +172,20 @@ def mfa_required_for_user(db: Session, user: User) -> bool:
         )
     ) is not None:
         return True
-    return db.scalar(
-        select(CompanyMembership.id).where(
-            CompanyMembership.user_id == user.id,
-            CompanyMembership.is_active.is_(True),
-            CompanyMembership.role.in_(PRIVILEGED_COMPANY_ROLES),
-        )
-    ) is not None
+    # Caller has already verified the user's credentials/session; the
+    # query is scoped to this user only, across their companies. Without
+    # it, a privileged role in another company would be invisible under
+    # a single-company context and MFA could be bypassed.
+    with platform_access_context(
+        db, justification="mfa_required: user's own privileged memberships"
+    ):
+        return db.scalar(
+            select(CompanyMembership.id).where(
+                CompanyMembership.user_id == user.id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(PRIVILEGED_COMPANY_ROLES),
+            )
+        ) is not None
 
 
 def issue_login_challenge(db: Session, user: User) -> dict:

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, platform_access_context, set_company_context
 from app.config import settings
 from app.models import User
 from app.procurement.models import (
@@ -180,7 +180,10 @@ def create_company(
     if settings.nova_platform_owner_email or not settings.allow_direct_company_creation:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Company creation must be submitted through the public approval request form.")
 
+    from uuid import uuid4
+
     company = Company(
+        id=str(uuid4()),
         name=payload.name,
         legal_name=payload.legal_name,
         country=payload.country,
@@ -188,6 +191,7 @@ def create_company(
         is_active=True,
     )
     db.add(company)
+    set_company_context(db, company.id)
 
     try:
         db.flush()
@@ -244,7 +248,10 @@ def list_companies(
         )
         .order_by(Company.name)
     )
-    return list(db.scalars(statement).all())
+    with platform_access_context(
+        db, justification="list companies: authenticated user's own memberships"
+    ):
+        return list(db.scalars(statement).all())
 
 
 @router.post(

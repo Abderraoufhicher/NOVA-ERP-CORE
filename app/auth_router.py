@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_tokens import create_action_token, consume_action_token
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, platform_access_context
 from app.email_service import send_email
 from app.models import APIKey, AuthActionToken, RevokedAccessToken, User
 from app.schemas import (
@@ -249,11 +249,15 @@ def login(
 
     from app.procurement.models import Company, CompanyMembership
 
-    membership_rows = db.execute(
-        select(CompanyMembership, Company)
-        .join(Company, Company.id == CompanyMembership.company_id)
-        .where(CompanyMembership.user_id == user.id)
-    ).all()
+    # Password + email verification already passed; own memberships only.
+    with platform_access_context(
+        db, justification="login gate: user's own memberships across companies"
+    ):
+        membership_rows = db.execute(
+            select(CompanyMembership, Company)
+            .join(Company, Company.id == CompanyMembership.company_id)
+            .where(CompanyMembership.user_id == user.id)
+        ).all()
     if membership_rows and not any(
         membership.is_active and company.is_active
         for membership, company in membership_rows
@@ -445,17 +449,20 @@ def me(
     )
     is_platform_admin = delegated_grant is not None and not is_platform_owner
 
-    memberships = db.execute(
-        select(
-            CompanyMembership.company_id,
-            Company.name,
-            CompanyMembership.role,
-            CompanyMembership.is_active,
-        )
-        .join(Company, Company.id == CompanyMembership.company_id)
-        .where(CompanyMembership.user_id == user.id)
-        .order_by(Company.name)
-    ).all()
+    with platform_access_context(
+        db, justification="auth/me: authenticated user's own memberships"
+    ):
+        memberships = db.execute(
+            select(
+                CompanyMembership.company_id,
+                Company.name,
+                CompanyMembership.role,
+                CompanyMembership.is_active,
+            )
+            .join(Company, Company.id == CompanyMembership.company_id)
+            .where(CompanyMembership.user_id == user.id)
+            .order_by(Company.name)
+        ).all()
 
     return {
         "id": user.id,

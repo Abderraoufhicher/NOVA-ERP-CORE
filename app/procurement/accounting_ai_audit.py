@@ -23,7 +23,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.db import Base, get_db
+from app.db import Base, company_context, get_db, platform_access_context
 from app.models import User
 from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine
 from app.procurement.bank_models import BankStatement, BankStatementLine
@@ -341,7 +341,7 @@ def _external_ai_opted_in(company_id: str) -> bool:
     return str(company_id) in allowed
 
 
-def _request_agent_assessments(
+def _request_agent_assessments_scoped(
     db: Session, company_id: str, language: str = "ar",
     *, force: bool = False, limit: int = 100,
 ) -> dict[str, Any]:
@@ -643,7 +643,43 @@ def run_accounting_audit(
     return result
 
 
+def _request_agent_assessments(
+    db: Session, company_id: str, language: str = "ar",
+    *, force: bool = False, limit: int = 100,
+) -> dict[str, Any]:
+    """Per-company entrypoint: tenant context scoped to this company and
+    restored afterwards, so background/cron calls never leak context."""
+    with company_context(db, company_id):
+        return _request_agent_assessments_scoped(
+            db, company_id, language, force=force, limit=limit
+        )
+
+
 def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -> dict[str, Any]:
+    """Per-company entrypoint (HTTP route, background thread, cron sweep):
+    tenant context is exactly this company, never platform access, and is
+    restored afterwards so sequential sweeps cannot leak context."""
+    with company_context(db, company_id):
+        return _run_and_persist_scoped(db, company_id, trigger=trigger)
+
+
+def list_active_company_ids(db: Session) -> list[str]:
+    """Cron sweep entrypoint: ids of active companies to audit per-tenant.
+
+    The scheduled script must call this instead of querying Company
+    directly: under fail-closed RLS an unscoped query returns no rows.
+    Platform access is confined to this id-only listing; each company
+    is then audited under its own tenant context.
+    """
+    with platform_access_context(
+        db, justification="accounting audit cron: active company id listing"
+    ):
+        return list(db.scalars(
+            select(Company.id).where(Company.is_active.is_(True)).order_by(Company.id)
+        ).all())
+
+
+def _run_and_persist_scoped(db: Session, company_id: str, trigger: str = "scheduled") -> dict[str, Any]:
     # Serialize scans for the same tenant on PostgreSQL. Without this lock,
     # two simultaneous scans can both observe a missing fingerprint and race
     # to insert it, violating uq_accounting_ai_finding_fingerprint.

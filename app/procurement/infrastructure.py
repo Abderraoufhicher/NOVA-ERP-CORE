@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, ForeignKey, JSON, String, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.db import Base, get_db
+from app.db import Base, get_db, platform_access_context, set_company_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.security import get_current_user
@@ -378,14 +378,21 @@ def infrastructure_connector_heartbeat(
     if len(raw_token) < 48 or len(raw_token) > 256:
         raise HTTPException(status_code=401, detail="Invalid connector credential")
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-    connector = db.scalar(select(CompanyInfrastructureConnector).where(
-        CompanyInfrastructureConnector.token_hash == token_hash,
-        CompanyInfrastructureConnector.status == "active",
-    ))
+    # Credential lookup by token hash: company unknown until the row is
+    # found. Narrow platform access around this single lookup only;
+    # everything after runs under the connector's company context.
+    with platform_access_context(
+        db, justification="connector heartbeat: credential lookup by token hash"
+    ):
+        connector = db.scalar(select(CompanyInfrastructureConnector).where(
+            CompanyInfrastructureConnector.token_hash == token_hash,
+            CompanyInfrastructureConnector.status == "active",
+        ))
     if connector is None:
         raise HTTPException(status_code=401, detail="Invalid or revoked connector credential")
     if _connector_expired(connector):
         raise HTTPException(status_code=401, detail="Connector credential has expired; re-enroll the connector")
+    set_company_context(db, connector.company_id)
     company = db.get(Company, connector.company_id)
     if company is None or not company.is_active:
         raise HTTPException(status_code=404, detail="Company not found")

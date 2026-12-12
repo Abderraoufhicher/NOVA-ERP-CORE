@@ -39,3 +39,20 @@ def reset_in_process_api_rate_limit_between_tests():
     _request_buckets.clear()
     yield
     _request_buckets.clear()
+
+
+@pytest.fixture(autouse=True)
+def reset_rls_context_between_tests():
+    """TestClient can propagate handler contextvar sets back to the test
+    thread; production requests run in isolated contexts and middleware
+    force-clears. Reset here for test isolation."""
+    try:
+        from app.db import current_company_id, current_platform_access
+    except Exception:
+        yield
+        return
+    current_company_id.set(None)
+    current_platform_access.set(False)
+    yield
+    current_company_id.set(None)
+    current_platform_access.set(False)

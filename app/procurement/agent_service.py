@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, platform_access_context, set_company_context
 from app.models import AgentEvent, User
 from app.procurement.models import (
     Company,
@@ -82,9 +82,14 @@ def list_agent_companies(
     _service: User = Depends(require_agent_service),
 ) -> list[dict[str, str]]:
     """List active tenant identifiers for routing only; no company data is returned."""
-    companies = db.scalars(
-        select(Company).where(Company.is_active.is_(True)).order_by(Company.name)
-    ).all()
+    # Service principal already authenticated/authorized by dependency;
+    # routing directory spans tenants by design, identifiers only.
+    with platform_access_context(
+        db, justification="agent-service company routing directory"
+    ):
+        companies = db.scalars(
+            select(Company).where(Company.is_active.is_(True)).order_by(Company.name)
+        ).all()
     return [
         {
             "id": company.id,
@@ -207,6 +212,8 @@ def ingest_agent_event(
     _service: User = Depends(require_agent_service),
 ) -> AgentEvent:
     """Persist agent output only for a real, active tenant; idempotent per tenant."""
+    # Service principal authorized by dependency; tenant = payload company.
+    set_company_context(db, payload.company_id)
     require_active_company(db, payload.company_id)
     if payload.rfq_id is not None:
         # Agent events are tenant records: never attach an event for company A

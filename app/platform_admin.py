@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, grant_platform_access
 from app.models import APIKey, User
 from app.security import get_current_user
 from app.platform_admin_models import PlatformAdminGrant
@@ -20,21 +20,39 @@ SCOPE_LABELS = {
     "services_read": "View platform service status",
 }
 
-def require_owner(user: User):
+def require_owner(user: User, db: Session | None = None):
     owner_email = (settings.nova_platform_owner_email or "").strip().lower()
     if not owner_email or (user.email or "").strip().lower() != owner_email:
         raise HTTPException(status_code=403, detail="Platform owner access required.")
+    if db is not None:
+        # Owner authorized: cross-tenant platform access for the rest of
+        # this request (middleware resets it). Only pass db from handlers
+        # that query tenant tables; global-table handlers need no bypass.
+        grant_platform_access(
+            db, justification="platform owner authorized (require_owner)"
+        )
     return user
+
+
 
 def require_scope(scope: str):
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
         owner_email = (settings.nova_platform_owner_email or "").strip().lower()
-        if owner_email and (user.email or "").strip().lower() == owner_email:
-            return user
-        grant = db.scalar(select(PlatformAdminGrant).where(
-            PlatformAdminGrant.user_id == user.id, PlatformAdminGrant.is_active.is_(True)))
-        if grant is None or scope not in (grant.scopes or []):
-            raise HTTPException(status_code=403, detail="This delegated administrator does not have the required permission.")
+        is_owner = bool(
+            owner_email and (user.email or "").strip().lower() == owner_email
+        )
+        if not is_owner:
+            grant = db.scalar(select(PlatformAdminGrant).where(
+                PlatformAdminGrant.user_id == user.id, PlatformAdminGrant.is_active.is_(True)))
+            if grant is None or scope not in (grant.scopes or []):
+                raise HTTPException(status_code=403, detail="This delegated administrator does not have the required permission.")
+        # Authorized. Only tenant-reading scopes need platform access;
+        # users/services scopes touch global tables / no DB tenant data.
+        if scope in ("companies_read", "registrations_read"):
+            grant_platform_access(
+                db,
+                justification=f"platform-admin scope {scope} authorized",
+            )
         return user
     return dependency
 
@@ -184,7 +202,7 @@ class RegistrationDecision(BaseModel):
 
 @router.get("/company-registration-requests")
 def list_company_registration_requests(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    require_owner(user)
+    require_owner(user, db)
     from app.procurement.models import Company, CompanyMembership
     now = datetime.now(timezone.utc)
     rows = db.execute(
@@ -227,7 +245,7 @@ def decide_company_registration(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_owner(user)
+    require_owner(user, db)
     from app.procurement.models import Company, CompanyMembership
     company = db.scalar(select(Company).where(Company.id == company_id).with_for_update())
     if company is None:

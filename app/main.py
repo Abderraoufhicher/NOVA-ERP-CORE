@@ -66,7 +66,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, RLSCompanyContextMiddleware, engine, get_db, SessionLocal
+from app.db import Base, RLSCompanyContextMiddleware, company_context, engine, get_db, platform_access_context, set_company_context, SessionLocal
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership, ProcurementRFQ
 from app.order_service import (
@@ -117,7 +117,7 @@ app = FastAPI(
 
 def _audit_accounting_company_in_background(company_id: str) -> None:
     try:
-        with SessionLocal() as audit_db:
+        with SessionLocal() as audit_db, company_context(audit_db, company_id):
             result = run_accounting_ai_audit(audit_db, company_id, trigger="event")
             if result.get("findings_count"):
                 _request_agent_assessments(audit_db, company_id, language="ar", force=False)
@@ -199,7 +199,7 @@ app.include_router(manual_purchase_orders_router)
 app.include_router(purchase_order_audit_router)
 
 
-# Opt-in PostgreSQL RLS company context (no-op unless RLS_ENABLED).
+# Fail-closed RLS tenant context: always bind path company / reset platform access.
 app.add_middleware(RLSCompanyContextMiddleware)
 
 def _cors_allowed_origins() -> list[str]:
@@ -734,7 +734,12 @@ def list_agent_events(
         memberships_query = memberships_query.where(
             CompanyMembership.company_id == company_id
         )
-    company_ids = list(db.scalars(memberships_query).all())
+    # Authenticated caller; both queries are explicitly scoped to the
+    # caller's own active memberships, which span companies by design.
+    with platform_access_context(
+        db, justification="agents/events: caller's own memberships across companies"
+    ):
+        company_ids = list(db.scalars(memberships_query).all())
     if company_id and not company_ids:
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
     if not company_ids:
@@ -747,11 +752,14 @@ def list_agent_events(
         query = query.where(AgentEvent.event_type == event_type)
     if status:
         query = query.where(AgentEvent.payload["status"].as_string() == status)
-    return list(
-        db.scalars(
-            query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
-        ).all()
-    )
+    with platform_access_context(
+        db, justification="agents/events: events for caller's member companies only"
+    ):
+        return list(
+            db.scalars(
+                query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
+            ).all()
+        )
 
 
 @app.post(
@@ -766,6 +774,8 @@ def ingest_agent_event(
     db: Session = Depends(get_db),
 ):
     """Persist an idempotent agent event, scoped to a company the JWT user belongs to."""
+    # Tenant context from payload company; membership check below is authz.
+    set_company_context(db, payload.company_id)
     membership = db.scalar(
         select(CompanyMembership).where(
             CompanyMembership.company_id == payload.company_id,

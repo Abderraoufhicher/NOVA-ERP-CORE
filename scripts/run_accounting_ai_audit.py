@@ -8,11 +8,12 @@ from __future__ import annotations
 import logging
 import os
 
-from sqlalchemy import select
-
 from app.db import SessionLocal
-from app.procurement.accounting_ai_audit import _run_and_persist, _request_agent_assessments
-from app.procurement.models import Company
+from app.procurement.accounting_ai_audit import (
+    _run_and_persist,
+    _request_agent_assessments,
+    list_active_company_ids,
+)
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("nova.accounting_ai_audit")
@@ -20,9 +21,9 @@ logger = logging.getLogger("nova.accounting_ai_audit")
 
 def main() -> int:
     with SessionLocal() as db:
-        company_ids = list(db.scalars(
-            select(Company.id).where(Company.is_active.is_(True)).order_by(Company.id)
-        ).all())
+        # Fail-closed RLS: unscoped Company query returns no rows; the
+        # helper confines platform access to this id-only listing.
+        company_ids = list_active_company_ids(db)
     completed = 0
     for company_id in company_ids:
         try:

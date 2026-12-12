@@ -4,6 +4,7 @@
 
 import html
 import logging
+from uuid import uuid4
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_tokens import create_action_token, consume_action_token
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, platform_access_context, set_company_context
 from app.email_service import send_email
 from app.models import AuthActionToken, User
 from app.procurement.models import Company, CompanyMembership, AgentInstructionProfile
@@ -99,6 +100,16 @@ def _client_ip(request: Request) -> str:
 
 
 def _reclaim_stale_pending(db: Session, user: User) -> bool:
+    # Public submit path, no credential yet: queries/deletes are scoped
+    # to this one unverified applicant's sole stale registration and
+    # return no tenant data. Platform access is confined to this call.
+    with platform_access_context(
+        db, justification="registration reclaim: applicant's own stale pending rows"
+    ):
+        return _reclaim_stale_pending_inner(db, user)
+
+
+def _reclaim_stale_pending_inner(db: Session, user: User) -> bool:
     """Delete a dead pending registration so the email can re-register.
 
     A pending registration is reclaimable only when it can never be
@@ -208,6 +219,7 @@ def submit_company_registration(
         email_verified=False,
     )
     company = Company(
+        id=str(uuid4()),
         name=data.company_name,
         legal_name=data.legal_name,
         country=data.country,
@@ -215,6 +227,9 @@ def submit_company_registration(
         is_active=False,
     )
     db.add_all([user, company])
+    # Tenant context = the new company, so its row/membership/profiles
+    # satisfy WITH CHECK. Context is not authorization.
+    set_company_context(db, company.id)
 
     try:
         db.flush()
@@ -322,25 +337,35 @@ def approve_company_registration(
             detail="This approval link is invalid, expired, or already used.",
         )
 
-    membership = db.scalar(
-        select(CompanyMembership)
-        .where(
-            CompanyMembership.user_id == action_token.user_id,
-            CompanyMembership.is_active.is_(False),
+    # One-time approval token already verified above; fetch the pending
+    # registration it names, then work under that company's context.
+    with platform_access_context(
+        db, justification="registration approval: token-verified pending lookup"
+    ):
+        membership = db.scalar(
+            select(CompanyMembership)
+            .where(
+                CompanyMembership.user_id == action_token.user_id,
+                CompanyMembership.is_active.is_(False),
+            )
+            .order_by(CompanyMembership.created_at.desc())
+            .with_for_update()
         )
-        .order_by(CompanyMembership.created_at.desc())
-        .with_for_update()
-    )
+        company = (
+            db.scalar(
+                select(Company)
+                .where(Company.id == membership.company_id)
+                .with_for_update()
+            )
+            if membership is not None else None
+        )
     if membership is None:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No pending company registration was found for this approval link.",
         )
-
-    company = db.scalar(
-        select(Company).where(Company.id == membership.company_id).with_for_update()
-    )
+    set_company_context(db, membership.company_id)
     user = db.get(User, action_token.user_id)
     if company is None or user is None or company.is_active:
         db.rollback()
@@ -425,20 +450,25 @@ def reject_company_registration(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This approval link is invalid, expired, or already used.",
         )
-    membership = db.scalar(
-        select(CompanyMembership)
-        .where(
-            CompanyMembership.user_id == action_token.user_id,
-            CompanyMembership.is_active.is_(False),
+    with platform_access_context(
+        db, justification="registration rejection: token-verified pending lookup"
+    ):
+        membership = db.scalar(
+            select(CompanyMembership)
+            .where(
+                CompanyMembership.user_id == action_token.user_id,
+                CompanyMembership.is_active.is_(False),
+            )
+            .order_by(CompanyMembership.created_at.desc())
+            .with_for_update()
         )
-        .order_by(CompanyMembership.created_at.desc())
-        .with_for_update()
-    )
+        company = (
+            db.scalar(select(Company).where(Company.id == membership.company_id).with_for_update())
+            if membership is not None else None
+        )
     user = db.get(User, action_token.user_id)
-    company = (
-        db.scalar(select(Company).where(Company.id == membership.company_id).with_for_update())
-        if membership is not None else None
-    )
+    if membership is not None:
+        set_company_context(db, membership.company_id)
     if membership is None or user is None or company is None or company.is_active:
         db.rollback()
         raise HTTPException(

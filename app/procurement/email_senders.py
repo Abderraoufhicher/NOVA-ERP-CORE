@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
+from app.db import company_context, get_db, platform_access_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership, EmailSenderProfile, EmailSenderAudit, ProcurementRFQ
 from app.security import get_current_user
@@ -83,6 +83,36 @@ def _claimed_by_other_company(db: Session, company_id: str, email: str) -> bool:
     verify an address owns it platform-wide, and no other company may
     create, verify, or activate a profile for the same address.
     """
+    if db.get_bind().dialect.name == "postgresql":
+        # Cross-company by design; fail-closed RLS would hide other
+        # companies' claims. SECURITY DEFINER function (migration
+        # rlsfc20261213a) answers only this boolean, nothing else.
+        from sqlalchemy import text
+        from sqlalchemy.exc import ProgrammingError
+
+        try:
+            with db.begin_nested():
+                return bool(db.scalar(
+                    text(
+                        "SELECT nova_email_sender_claimed_by_other("
+                        ":email, :company_id)"
+                    ),
+                    {"email": email.strip().lower(), "company_id": company_id},
+                ))
+        except ProgrammingError:
+            # App deployed before the migration: function absent.
+            # Fall back to the direct query with company context cleared
+            # (old predicate bypasses on empty) + platform access (new
+            # predicate), so the claim check is correct in both orders.
+            with company_context(db, None), platform_access_context(
+                db,
+                justification="email sender claim check (pre-migration fallback)",
+            ):
+                return _claimed_by_other_company_query(db, company_id, email)
+    return _claimed_by_other_company_query(db, company_id, email)
+
+
+def _claimed_by_other_company_query(db: Session, company_id: str, email: str) -> bool:
     return db.scalar(select(EmailSenderProfile.id).where(
         EmailSenderProfile.company_id != company_id,
         func.lower(EmailSenderProfile.email) == email.strip().lower(),

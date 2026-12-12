@@ -18,6 +18,13 @@ def _columns(bind, table):
     return {column["name"] for column in sa.inspect(bind).get_columns(table)}
 
 
+def _has_index(bind, table, name):
+    return any(
+        item.get("name") == name
+        for item in sa.inspect(bind).get_indexes(table)
+    )
+
+
 def _has_fk(bind, table, name):
     return any(
         item.get("name") == name
@@ -126,6 +133,17 @@ def upgrade():
         nullable=False,
     )
 
+    if not _has_index(
+        bind,
+        "procurement_purchase_order_items",
+        "ix_procurement_purchase_order_items_company_id",
+    ):
+        op.create_index(
+            "ix_procurement_purchase_order_items_company_id",
+            "procurement_purchase_order_items",
+            ["company_id"],
+        )
+
     if not _has_fk(
         bind,
         "procurement_purchase_order_items",
@@ -230,5 +248,14 @@ def downgrade():
                 "procurement_purchase_order_items",
                 type_="foreignkey",
             )
+    if _has_index(
+        bind,
+        "procurement_purchase_order_items",
+        "ix_procurement_purchase_order_items_company_id",
+    ):
+        op.drop_index(
+            "ix_procurement_purchase_order_items_company_id",
+            table_name="procurement_purchase_order_items",
+        )
     if "company_id" in _columns(bind, "procurement_purchase_order_items"):
         op.drop_column("procurement_purchase_order_items", "company_id")

@@ -705,3 +705,183 @@
     width: 100%;
   }
 }
+
+
+/* Reference workspace shell — applied to the authenticated React workspace.
+   Keep the existing React sidebar and module outlet; only change their composition. */
+@media (min-width: 701px) {
+  .app-shell .nova-company {
+    width: min(1500px, calc(100% - 48px));
+    max-width: 1500px;
+    min-height: min(900px, calc(100vh - 48px));
+    margin: 24px auto;
+    padding: 0 !important;
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: 0;
+    overflow: clip;
+    border: 1px solid var(--nova-line, var(--border));
+    border-radius: 24px;
+    background: var(--surface, #fff);
+    box-shadow: 0 24px 80px rgba(48, 94, 130, .16), 0 3px 12px rgba(48, 94, 130, .07);
+  }
+
+  .app-shell .nova-company > .nova-company-header {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 88px;
+    margin: 0;
+    padding: 17px clamp(18px, 2.6vw, 36px);
+    border: 0;
+    border-bottom: 1px solid var(--nova-line, var(--border));
+    border-radius: 0;
+    background: var(--nova-header, var(--surface-2));
+  }
+
+  .app-shell .nova-company > .nova-company-alert,
+  .app-shell .nova-company > .nova-company-loading,
+  .app-shell .nova-company > .nova-company-panel {
+    grid-column: 2;
+    margin-inline: 24px;
+  }
+
+  .app-shell .nova-company > .nova-company-layout {
+    display: contents;
+  }
+
+  .app-shell .nova-company .nova-company-sidebar {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    position: relative;
+    top: auto;
+    align-self: stretch;
+    max-height: none;
+    min-height: 100%;
+    overflow-y: auto;
+    padding: 22px 16px;
+    border: 0;
+    border-inline-end: 1px solid var(--nova-line, var(--border));
+    border-radius: 0;
+    background: var(--nova-cream, var(--surface-2));
+    box-shadow: none;
+  }
+
+  .app-shell .nova-company .nova-company-content {
+    grid-column: 2;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: clamp(18px, 2.5vw, 34px);
+    border: 0;
+    border-radius: 0;
+    background: var(--surface, #fff);
+  }
+
+  .app-shell .nova-company .nova-sidebar-caption {
+    padding: 13px 12px 6px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 800;
+  }
+
+  .app-shell .nova-company .nova-sidebar-item {
+    min-height: 42px;
+    margin: 3px 0;
+    padding-inline: 12px;
+    border-radius: 11px;
+    white-space: nowrap;
+  }
+
+  .app-shell .nova-company .nova-sidebar-item.active {
+    color: #fff;
+    background: var(--nova-active, var(--accent));
+    box-shadow: 0 7px 16px color-mix(in srgb, var(--nova-active, var(--accent)) 24%, transparent);
+  }
+
+  .app-shell .nova-company .nova-mobile-nav { display: none; }
+
+  .app-shell .nova-company .nova-company-layout.sidebar-collapsed {
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+
+  .app-shell .nova-company .nova-company-layout.sidebar-collapsed .nova-company-sidebar {
+    padding-inline: 10px;
+  }
+
+  .app-shell .nova-company .nova-company-layout.sidebar-collapsed .nova-sidebar-caption,
+  .app-shell .nova-company .nova-company-layout.sidebar-collapsed .nova-sidebar-item span {
+    display: none;
+  }
+
+  .app-shell .nova-company .nova-company-layout.sidebar-collapsed .nova-sidebar-item {
+    justify-content: center;
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 700px) {
+  .app-shell .nova-company {
+    display: block;
+    width: 100%;
+    min-height: 100vh;
+    margin: 0;
+    padding: 10px 10px 105px !important;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .app-shell .nova-company > .nova-company-header {
+    min-height: 72px;
+    margin-bottom: 14px;
+    padding: 13px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+  .app-shell .nova-company > .nova-company-layout {
+    display: block;
+  }
+  .app-shell .nova-company .nova-company-sidebar {
+    position: fixed;
+    z-index: 90;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: min(290px, 86vw);
+    max-height: none;
+    padding: 18px 14px;
+    border: 1px solid var(--border);
+    border-radius: 0 16px 16px 0;
+    background: var(--surface);
+    box-shadow: 0 18px 45px rgba(31, 41, 55, .18);
+    transform: translateX(-110%);
+    transition: transform .22s ease;
+  }
+  [dir="rtl"] .app-shell .nova-company .nova-company-sidebar {
+    transform: translateX(110%);
+    border-radius: 16px 0 0 16px;
+  }
+  .app-shell .nova-company .nova-company-sidebar.is-open {
+    transform: translateX(0);
+  }
+  .app-shell .nova-company .nova-company-content {
+    display: block;
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  .app-shell .nova-company .nova-sidebar-backdrop {
+    position: fixed;
+    z-index: 89;
+    inset: 0;
+    border: 0;
+    background: rgba(31, 41, 55, .32);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .nova-company .nova-company-sidebar { transition: none; }
+}

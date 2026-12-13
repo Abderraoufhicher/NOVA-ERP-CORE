@@ -1411,3 +1411,78 @@ html body #root .app-shell.light .nova-company-content .nova-accounts-receivable
 html body #root .app-shell.dark .nova-company-content .nova-accounts-receivable [role="status"] {
   color: var(--success) !important; background: color-mix(in srgb,var(--success) 9%,var(--surface)) !important;
 }
+
+/* Remaining workspace panels: keep their controls, overlays and feedback aligned with the active palette. */
+html body #root .app-shell.light .nova-company-content .nova-agent-control .nova-agent-warning,
+html body #root .app-shell.dark .nova-company-content .nova-agent-control .nova-agent-warning {
+  border-color: color-mix(in srgb, var(--warning) 28%, var(--border)) !important;
+  background: color-mix(in srgb, var(--warning) 9%, var(--surface)) !important;
+  color: var(--text) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-agent-control .nova-agent-alert,
+html body #root .app-shell.dark .nova-company-content .nova-agent-control .nova-agent-alert {
+  border-color: color-mix(in srgb, var(--danger) 24%, var(--border)) !important;
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface)) !important;
+  color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-developer :is(.nova-developer-error,.nova-developer-success),
+html body #root .app-shell.dark .nova-company-content .nova-developer :is(.nova-developer-error,.nova-developer-success) {
+  background: transparent;
+}
+html body #root .app-shell.light .nova-company-content .nova-developer .nova-developer-error,
+html body #root .app-shell.dark .nova-company-content .nova-developer .nova-developer-error {
+  color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-developer .nova-developer-success,
+html body #root .app-shell.dark .nova-company-content .nova-developer .nova-developer-success {
+  color: var(--success) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-employees .nova-emp-status,
+html body #root .app-shell.dark .nova-company-content .nova-employees .nova-emp-status {
+  color: var(--success) !important;
+  background: color-mix(in srgb, var(--success) 12%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-employees .nova-emp-modal,
+html body #root .app-shell.dark .nova-company-content .nova-employees .nova-emp-modal {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-employees .nova-emp-modal-head,
+html body #root .app-shell.dark .nova-company-content .nova-employees .nova-emp-modal-head {
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-employees .nova-emp-modal-close,
+html body #root .app-shell.dark .nova-company-content .nova-employees .nova-emp-modal-close {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-report .nova-proc-report-btn,
+html body #root .app-shell.dark .nova-company-content .nova-proc-report .nova-proc-report-btn {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-report .nova-proc-report-error,
+html body #root .app-shell.dark .nova-company-content .nova-proc-report .nova-proc-report-error {
+  color: var(--danger) !important;
+  border-color: color-mix(in srgb, var(--danger) 24%, var(--border)) !important;
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-actions .nova-po-action-btn.primary,
+html body #root .app-shell.dark .nova-company-content .nova-po-actions .nova-po-action-btn.primary {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-actions .nova-po-action-btn.danger,
+html body #root .app-shell.dark .nova-company-content .nova-po-actions .nova-po-action-btn.danger {
+  color: var(--danger) !important;
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-actions .nova-po-action-error,
+html body #root .app-shell.dark .nova-company-content .nova-po-actions .nova-po-action-error {
+  color: var(--danger) !important;
+}

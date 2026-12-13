@@ -6,7 +6,8 @@ set -eu
 
 psql --set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   --set=migrator_password="$NOVA_MIGRATOR_PASSWORD" \
-  --set=runtime_password="$NOVA_RUNTIME_PASSWORD" <<'SQL'
+  --set=runtime_password="$NOVA_RUNTIME_PASSWORD" \
+  --set=db_name="$POSTGRES_DB" <<'SQL'
 SELECT format(
   'CREATE ROLE nova_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
   :'migrator_password'
@@ -19,7 +20,7 @@ SELECT format(
 
 ALTER DATABASE :"db_name" OWNER TO nova_migrator;
 ALTER SCHEMA public OWNER TO nova_migrator;
-GRANT CONNECT ON DATABASE :"POSTGRES_DB" TO nova_runtime;
+GRANT CONNECT ON DATABASE :"db_name" TO nova_runtime;
 GRANT USAGE ON SCHEMA public TO nova_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO nova_runtime;
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO nova_runtime;

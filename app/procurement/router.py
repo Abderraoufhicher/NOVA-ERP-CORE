@@ -194,6 +194,10 @@ def create_company(
             is_active=True,
         )
         db.add(membership)
+        db.flush()
+        # The new owner membership is now persisted and active; only now bind
+        # the same Session to the newly created company's tenant scope.
+        set_tenant_context(db, company.id)
         # Provision the six company-scoped NOVA workflow roles. These are
         # profiles for the shared platform runtime, not six new Agentverse agents.
         for agent_key in (

@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import Base, get_db, set_tenant_context
+from app.db import Base, get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.copilot_models import CompanyCopilotKnowledge, CompanyCopilotMessage
@@ -117,6 +117,7 @@ def detect_copilot_language(message: str, fallback: str = "en") -> str:
 
 
 def _member(db: Session, company_id: str, user: User):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(status_code=404, detail="Company not found")

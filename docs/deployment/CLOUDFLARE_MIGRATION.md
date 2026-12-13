@@ -81,3 +81,14 @@ The current `get_db()` implementation in `app/db.py` only creates and closes a S
 - The inspected security branch's `app/db.py` still has no transaction-scoped tenant context in `get_db()`.
 - `app/main.py` contains explicit active-membership checks in certain procurement/agent-event routes, but these route-level checks do not establish a global PostgreSQL RLS context for every request or background task. This review is not yet a complete route-by-route authorization audit.
 - The current Actions run for this branch's latest documentation commit is still `in_progress`; no passing result is claimed for that commit.
+
+
+## Authentication and company-context trace (additional static review)
+
+- `get_current_user()` in `app/security.py` authenticates JWT/API-key identities and returns a user. It does not resolve an active company, validate an active company membership globally, or establish PostgreSQL transaction-local tenant state.
+- `GET /auth/me` returns the user's company memberships (including inactive status) but does not select or persist an active company context.
+- A repository code search for `active_company_id`, `X-Company-ID`, `set_config`, and `SET LOCAL app.company_id` returned no matches on the indexed default-branch code search. This search result is not exhaustive proof for this feature branch; direct source inspection of the authentication dependency and DB session confirms no context setup in those paths.
+- Some procurement routes explicitly validate active membership for a supplied company ID. That is a route-specific authorization layer, not a global database tenant boundary.
+- The inspected legacy `/stores` and `/stores/{store_id}/products` handlers use role/owner checks and `db.get(Store, store_id)`; these are not company-membership/RLS-scoped paths in the inspected handlers. They need an explicit classification (global public marketplace data vs tenant-owned data) and a route/model ownership audit before asserting uniform tenant isolation.
+- The accounting audit daemon thread opens a fresh `SessionLocal()` and receives only `company_id`; it has no authenticated request context. If PostgreSQL RLS is enabled for those tables, the worker must establish a narrowly authorized tenant context inside its own transaction, or the task must be redesigned around a durable, verifiable service identity. Never inherit a request connection or trust an unvalidated company ID in a worker.
+- No code was changed in authentication, authorization, RLS policies, or database behavior during this review. These findings are blockers for a production multi-tenant cutover, not a claim that every endpoint is exploitable.

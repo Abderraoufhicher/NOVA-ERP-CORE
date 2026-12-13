@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import settings
-from app.db import get_db, set_tenant_context
+from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.security import get_current_user
 from app.platform_admin_models import PlatformAdminGrant
@@ -29,6 +29,9 @@ def require_scope(scope: str):
         owner_email = (settings.nova_platform_owner_email or "").strip().lower()
         if owner_email and (user.email or "").strip().lower() == owner_email:
             return user
+        # Delegated admins may resolve only their own grant before the
+        # separately authorized control-plane read is performed.
+        set_actor_context(db, user.id)
         grant = db.scalar(select(PlatformAdminGrant).where(
             PlatformAdminGrant.user_id == user.id, PlatformAdminGrant.is_active.is_(True)))
         if grant is None or scope not in (grant.scopes or []):

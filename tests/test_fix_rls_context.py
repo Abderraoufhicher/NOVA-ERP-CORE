@@ -120,6 +120,20 @@ def test_migration_table_list_matches_models():
     assert "ENABLE ROW LEVEL SECURITY" in ent_b_source
     assert "FORCE ROW LEVEL SECURITY" in ent_b_source
     assert "tenant_isolation" in ent_b_source
+    # Batch 3 (ent20261213c) covers the sales tables the same way.
+    ent_c_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions"
+        / "ent20261213c_sales_inventory.py"
+    )
+    spec_c = importlib.util.spec_from_file_location("ent_c_migration", ent_c_path)
+    ent_c = importlib.util.module_from_spec(spec_c)
+    spec_c.loader.exec_module(ent_c)
+    assert ent_c.down_revision == "ent20261213b"
+    ent_c_source = ent_c_path.read_text()
+    assert "ENABLE ROW LEVEL SECURITY" in ent_c_source
+    assert "FORCE ROW LEVEL SECURITY" in ent_c_source
+    assert "tenant_isolation" in ent_c_source
     model_tables = {
         name for name, table in Base.metadata.tables.items()
         if "company_id" in table.c
@@ -128,12 +142,17 @@ def test_migration_table_list_matches_models():
         set(migration.COMPANY_TABLES)
         | set(ent.NEW_TABLES)
         | set(ent_b.NEW_TABLES)
+        | set(ent_c.NEW_TABLES)
     )
     assert covered == model_tables
     # No table is double-covered or listed twice.
     assert not set(migration.COMPANY_TABLES) & set(ent.NEW_TABLES)
     assert not set(migration.COMPANY_TABLES) & set(ent_b.NEW_TABLES)
     assert not set(ent.NEW_TABLES) & set(ent_b.NEW_TABLES)
+    assert not set(ent_c.NEW_TABLES) & set(migration.COMPANY_TABLES)
+    assert not set(ent_c.NEW_TABLES) & set(ent.NEW_TABLES)
+    assert not set(ent_c.NEW_TABLES) & set(ent_b.NEW_TABLES)
+    assert len(ent_c.NEW_TABLES) == len(set(ent_c.NEW_TABLES))
     assert len(migration.COMPANY_TABLES) == len(set(migration.COMPANY_TABLES))
     assert len(ent.NEW_TABLES) == len(set(ent.NEW_TABLES))
     assert len(ent_b.NEW_TABLES) == len(set(ent_b.NEW_TABLES))

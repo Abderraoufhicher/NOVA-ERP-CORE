@@ -1247,3 +1247,20 @@ export async function getAccountingAIAgentReports(companyId) {
 export async function requestAccountingAIAgentAssessment(companyId, language = "ar") {
   return postJson(accountingAIAuditPath(companyId, "/agent-reports"), { language });
 }
+
+// SALES (enterprise batch 3): quotations -> orders -> delivery -> AR invoice
+const salesPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/sales${suffix}`;
+export async function getSalesCustomers(companyId) { return request(salesPath(companyId, "/customers")); }
+export async function getSalesItems(companyId) { return request(salesPath(companyId, "/items")); }
+export async function getSalesWarehouses(companyId) { return request(salesPath(companyId, "/warehouses")); }
+export async function getSalesQuotations(companyId) { return request(salesPath(companyId, "/quotations")); }
+export async function createSalesQuotation(companyId, payload) { return postJson(salesPath(companyId, "/quotations"), payload); }
+export async function salesQuotationAction(companyId, quotationId, action, payload = {}) {
+  return postJson(salesPath(companyId, `/quotations/${encodeURIComponent(quotationId)}/${action}`), payload);
+}
+export async function getSalesOrders(companyId) { return request(salesPath(companyId, "/orders")); }
+export async function createSalesOrder(companyId, payload) { return postJson(salesPath(companyId, "/orders"), payload); }
+export async function salesOrderAction(companyId, orderId, action, payload = {}) {
+  return postJson(salesPath(companyId, `/orders/${encodeURIComponent(orderId)}/${action}`), payload);
+}
+export async function getSalesReport(companyId) { return request(salesPath(companyId, "/reports/summary")); }

@@ -108,12 +108,16 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "procurement": OPERATE_APPROVE,
         "inventory": READ,
         "finance": READ,
+        # Read-only sales status: replenishment proposals originate
+        # from sales shortages (batch 3).
+        "sales": READ,
         "projects": READ,
         "quality": READ,
     },
     "procurement_user": {
         "procurement": OPERATE,
         "inventory": READ,
+        "sales": READ,
     },
     "requester": {
         "procurement": frozenset({"read", "create"}),

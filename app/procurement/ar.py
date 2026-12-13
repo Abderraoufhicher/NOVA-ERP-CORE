@@ -27,8 +27,10 @@ from app.procurement.tax_calculator import calculate_tax
 from app.security import get_current_user
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/receivables", tags=["Accounts Receivable"])
-READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
-WRITE_ROLES = ("company_admin", "accounts_manager")
+# finance_manager included per the enterprise permission matrix
+# (finance operate/approve); sales invoice issue/post delegates here.
+READ_ROLES = ("company_admin", "finance_manager", "accounts_manager", "accounts_clerk")
+WRITE_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 Q4 = Decimal("0.0001")
 Q8 = Decimal("0.00000001")
 
@@ -420,6 +422,18 @@ def list_invoices(company_id: str, status: str | None = None,
 def create_invoice(company_id: str, payload: InvoiceCreate,
                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user, write=True)
+    return create_invoice_record(company_id, payload, user, db)
+
+
+def create_invoice_record(company_id: str, payload: InvoiceCreate,
+                          user: User, db: Session, commit: bool = True):
+    """AR invoice creation without the endpoint role check.
+
+    Callers must enforce their own authorization first (the AR
+    endpoint checks finance write roles; the sales module checks
+    sales/finance roles). ``commit=False`` lets the caller link the
+    invoice to its source document in the same transaction.
+    """
     base = _base_currency(db, company_id)
     customer = db.scalar(select(ARCustomer).where(
         ARCustomer.company_id == company_id, ARCustomer.id == payload.customer_id
@@ -507,13 +521,17 @@ def create_invoice(company_id: str, payload: InvoiceCreate,
                 "withholding_amount": Decimal("0"), "tax_snapshot_json": snapshot,
             }
         else:
-            if line.discount_amount:
-                raise HTTPException(422, "Line discounts require a configured tax code")
-            line_subtotal = raw_amount
+            # Manual-tax lines support an explicit discount: the
+            # taxable base is the discounted amount (sales orders
+            # carry discounts without a configured tax code).
+            if line.discount_amount > raw_amount:
+                raise HTTPException(422, "Line discount cannot exceed the line amount")
+            line_subtotal = raw_amount - line.discount_amount
             line_tax = line.tax_amount.quantize(Q4, rounding=ROUND_HALF_UP)
             line_total = line_subtotal + line_tax
             tax_snapshot = {
-                "tax_code_id": None, "tax_rule_version_id": None, "taxable_base": None,
+                "tax_code_id": None, "tax_rule_version_id": None,
+                "taxable_base": line_subtotal,
                 "tax_rate": None, "tax_treatment": None, "tax_account_id_snapshot": None,
                 "recoverable_tax_amount": Decimal("0"), "nonrecoverable_tax_amount": Decimal("0"),
                 "withholding_amount": Decimal("0"), "tax_snapshot_json": None,
@@ -543,12 +561,15 @@ def create_invoice(company_id: str, payload: InvoiceCreate,
             nonrecoverable_tax_amount=snap["nonrecoverable_tax_amount"],
             withholding_amount=snap["withholding_amount"], tax_snapshot_json=snap["tax_snapshot_json"],
         ))
-    try:
-        db.commit()
-        db.refresh(row)
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "Invoice number or tax snapshot conflicts with existing company data")
+    if commit:
+        try:
+            db.commit()
+            db.refresh(row)
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Invoice number or tax snapshot conflicts with existing company data")
+    else:
+        db.flush()
     return _invoice_out(db, row)
 
 

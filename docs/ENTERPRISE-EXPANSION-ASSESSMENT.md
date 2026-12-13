@@ -242,3 +242,35 @@ PO number; seeded UoM catalog + conversions, ISO currency catalog +
 company default currency, description-based payment terms.
 Frontend: supplier classification/contact fields and PO computed
 status display. Not merged/deployed; production untouched.
+
+## 7. Batch 3 implemented: sales + inventory integration
+
+Migration `ent20261213c` (on `ent20261213b`), additive, RLS on the
+eleven new tenant tables. Sales quotations (AR customer, inventory
+item lines with discount/tax, validity with lazy expiry,
+draft/sent/accepted/rejected/expired, convert-to-order once) and
+sales orders (direct or from quote; submit → approve by
+sales_manager/general_manager/company_admin → confirm). Confirmation
+reserves stock through the existing inventory reservation movements
+(balance row locks; tracked items reserve all-or-nothing with
+explicit lot/serial allocations) and, on shortage, creates a
+submitted purchase request linked to the order line — procurement
+approval is mandatory, no purchase order is created automatically.
+Partial deliveries issue reserved stock through the existing issue
+movement + WAC costing/GL draft and release the reservation;
+cancellation releases reservations. Sales invoices are links to AR
+invoices created through AR's own creation path for delivered,
+uninvoiced quantity (partial invoicing with proportional
+discount/tax and exact residuals); finance issues/posts through
+AR/GL (credit limit and SoD unchanged), customer payments allocate
+through AR receipts, and sales returns restock through inventory
+`stock_return` movements with a linked AR credit note created by
+finance. Reports aggregate orders by customer/period/status with
+AR balances; document history reads the generic audit trail;
+approval-needed and shortage events notify the responsible roles.
+Permissions via the central matrix (procurement gained read-only
+sales status; `finance_manager` joined the AR read/write roles per
+the matrix). Frontend: minimal Sales section (list quotations/
+orders, create, status actions); delivery/invoice/payment/return
+screens and price lists are deferred. Not merged/deployed;
+production untouched.

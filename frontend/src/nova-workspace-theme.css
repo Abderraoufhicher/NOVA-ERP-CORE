@@ -554,6 +554,50 @@ html body #root .app-shell.dark .nova-mobile-item.active {
   color: var(--accent-strong) !important;
   background: var(--accent-soft) !important;
 }
+
+/* Dialogs, overlays and feedback surfaces must use the same active palette. */
+html body #root .app-shell.light .nova-company :is(.nova-floating-window,.nova-more-sheet,.nova-emp-modal,.nova-proc-preview-dialog,.nova-po-preview-dialog,.nova-quotes-preview-dialog,.nova-preview-dialog,.modal-content,[role="dialog"],[class*="-modal"]),
+html body #root .app-shell.dark .nova-company :is(.nova-floating-window,.nova-more-sheet,.nova-emp-modal,.nova-proc-preview-dialog,.nova-po-preview-dialog,.nova-quotes-preview-dialog,.nova-preview-dialog,.modal-content,[role="dialog"],[class*="-modal"]) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background-color: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company :is(.nova-floating-window-bar,.nova-more-heading,.nova-preview-header,.nova-preview-footer,.nova-emp-modal-head),
+html body #root .app-shell.dark .nova-company :is(.nova-floating-window-bar,.nova-more-heading,.nova-preview-header,.nova-preview-footer,.nova-emp-modal-head) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company :is(.nova-floating-window-controls button,.nova-more-close),
+html body #root .app-shell.dark .nova-company :is(.nova-floating-window-controls button,.nova-more-close) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company :is(.nova-company-alert,.nova-proc-alert,.nova-po-alert,.nova-quotes-alert,.nova-rfq-alert,.nova-accounts-alert,.nova-gl-error,.inv-alert,.nova-emp-alert,.nova-dash-error,[role="alert"]),
+html body #root .app-shell.dark .nova-company :is(.nova-company-alert,.nova-proc-alert,.nova-po-alert,.nova-quotes-alert,.nova-rfq-alert,.nova-accounts-alert,.nova-gl-error,.inv-alert,.nova-emp-alert,.nova-dash-error,[role="alert"]) {
+  border-color: var(--border);
+}
+html body #root .app-shell.light .nova-company :is(.nova-company-alert.error,.nova-proc-alert.error,.nova-po-alert.error,.nova-quotes-alert.error,.nova-rfq-alert.error,.nova-accounts-alert.error,.nova-emp-alert.error,.nova-dash-error,.nova-gl-error),
+html body #root .app-shell.dark .nova-company :is(.nova-company-alert.error,.nova-proc-alert.error,.nova-po-alert.error,.nova-quotes-alert.error,.nova-rfq-alert.error,.nova-accounts-alert.error,.nova-emp-alert.error,.nova-dash-error,.nova-gl-error) {
+  color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company :is(.nova-company-alert.success,.nova-proc-alert.success,.nova-po-alert.success,.nova-quotes-alert.success,.nova-rfq-alert.success,.nova-accounts-alert.success,.nova-emp-alert.success,.inv-success),
+html body #root .app-shell.dark .nova-company :is(.nova-company-alert.success,.nova-proc-alert.success,.nova-po-alert.success,.nova-quotes-alert.success,.nova-rfq-alert.success,.nova-accounts-alert.success,.nova-emp-alert.success,.inv-success) {
+  color: var(--success) !important;
+  background: color-mix(in srgb, var(--success) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company :is(.nova-company-alert.warning,.nova-proc-alert.warning,.nova-po-alert.warning,.nova-quotes-alert.warning,.nova-rfq-alert.warning,.nova-accounts-alert.warning,.nova-emp-alert.warning),
+html body #root .app-shell.dark .nova-company :is(.nova-company-alert.warning,.nova-proc-alert.warning,.nova-po-alert.warning,.nova-quotes-alert.warning,.nova-rfq-alert.warning,.nova-accounts-alert.warning,.nova-emp-alert.warning) {
+  color: var(--warning, #a66b16) !important;
+  background: color-mix(in srgb, var(--warning, #a66b16) 11%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company :is(.nova-floating-window-body,.nova-more-sheet) :is(p,small,label,li),
+html body #root .app-shell.dark .nova-company :is(.nova-floating-window-body,.nova-more-sheet) :is(p,small,label,li) {
+  color: var(--muted);
+}
+
 html body #root .app-shell.light .topbar,
 html body #root .app-shell.dark .topbar {
   color: var(--text) !important;

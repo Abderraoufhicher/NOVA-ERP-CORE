@@ -107,5 +107,7 @@ def test_runtime_role_guard_accepts_real_least_privilege_postgres_role():
         if runtime_engine is not None:
             runtime_engine.dispose()
         with admin_engine.begin() as connection:
+            connection.execute(text(f"REVOKE ALL PRIVILEGES ON DATABASE {quoted_database} FROM {quoted_role}"))
+            connection.execute(text(f"DROP OWNED BY {quoted_role}"))
             connection.execute(text(f"DROP ROLE IF EXISTS {quoted_role}"))
         admin_engine.dispose()

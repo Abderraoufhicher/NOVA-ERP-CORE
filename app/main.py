@@ -736,16 +736,27 @@ def list_agent_events(
             query = query.where(AgentEvent.event_type == event_type)
         if status:
             query = query.where(AgentEvent.payload["status"].as_string() == status)
-        events.extend(
-            db.scalars(
-                query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
-            ).all()
-        )
+        rows = db.scalars(
+            query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
+        ).all()
+        # Copy response fields before commit expires ORM instances and before
+        # the next company scope is installed on this Session.
+        events.extend({
+            "id": row.id,
+            "company_id": row.company_id,
+            "event_key": row.event_key,
+            "event_type": row.event_type,
+            "request_id": row.request_id,
+            "rfq_id": row.rfq_id,
+            "source_agent": row.source_agent,
+            "payload": row.payload,
+            "created_at": row.created_at,
+        } for row in rows)
         db.commit()
 
     return sorted(
         events,
-        key=lambda event: (event.created_at, event.id),
+        key=lambda event: (event["created_at"], event["id"]),
         reverse=True,
     )
 

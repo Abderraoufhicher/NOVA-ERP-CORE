@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db import set_tenant_context
+from app.db import set_actor_context, set_tenant_context
 
 
 @pytest.fixture(scope="module")
@@ -251,6 +251,57 @@ def test_session_tenant_context_cannot_switch_inside_active_transaction(rls_harn
             with pytest.raises(RuntimeError, match="active transaction"):
                 set_tenant_context(session, "company-b")
             session.rollback()
+        finally:
+            session.close()
+            conn.execute(text("RESET ROLE"))
+            conn.commit()
+
+
+
+def test_actor_context_is_transaction_local_and_reapplied_after_commit(rls_harness):
+    with rls_harness["engine"].connect() as conn:
+        conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
+        conn.commit()
+        session = Session(bind=conn)
+        try:
+            assert set_actor_context(session, 101) is True
+            assert session.execute(
+                text("SELECT current_setting('app.user_id', true)")
+            ).scalar_one() == "101"
+
+            session.commit()
+            assert session.execute(
+                text("SELECT current_setting('app.user_id', true)")
+            ).scalar_one() == "101"
+            session.commit()
+
+            with pytest.raises(RuntimeError, match="Cannot change authenticated actor"):
+                set_actor_context(session, 202)
+            session.rollback()
+        finally:
+            session.close()
+
+        fresh_session = Session(bind=conn)
+        try:
+            actor = fresh_session.execute(
+                text("SELECT current_setting('app.user_id', true)")
+            ).scalar_one_or_none()
+            assert actor in (None, "")
+        finally:
+            fresh_session.close()
+            conn.execute(text("RESET ROLE"))
+            conn.commit()
+
+
+def test_actor_context_rejects_invalid_user_ids(rls_harness):
+    with rls_harness["engine"].connect() as conn:
+        conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
+        conn.commit()
+        session = Session(bind=conn)
+        try:
+            for invalid in (0, -1, True, "101", None):
+                with pytest.raises(ValueError, match="authenticated user_id"):
+                    set_actor_context(session, invalid)
         finally:
             session.close()
             conn.execute(text("RESET ROLE"))

@@ -1572,6 +1572,74 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       }
     }
 
+    /* Higher-specificity bridge: keep the approved workspace shell above shared core defaults. */
+    .app-shell .nova-company {
+      width: 100%;
+      max-width: none;
+      padding: clamp(12px, 2.4vw, 30px) !important;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      background: linear-gradient(135deg, var(--accent-soft), var(--bg) 42%, var(--surface) 100%);
+      box-shadow: 0 18px 55px rgba(48,94,130,.10);
+    }
+    .app-shell .nova-company .nova-company-header {
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: linear-gradient(110deg, var(--surface), var(--surface-2));
+    }
+    .app-shell .nova-company .nova-company-heading h2 { color: var(--text); }
+    .app-shell .nova-company .nova-company-heading p { color: var(--muted); }
+    .app-shell .nova-company .nova-company-sidebar {
+      border: 1px solid var(--border);
+      border-radius: 17px;
+      background: var(--surface);
+    }
+    .app-shell .nova-company .nova-sidebar-caption { color: var(--muted); }
+    .app-shell .nova-company .nova-sidebar-item { color: var(--text); }
+    .app-shell .nova-company .nova-sidebar-item:hover {
+      color: var(--text);
+      background: var(--surface-2);
+    }
+    .app-shell .nova-company .nova-sidebar-item.active {
+      color: #fff;
+      background: var(--nova-active);
+      box-shadow: 0 7px 16px color-mix(in srgb, var(--nova-active) 24%, transparent);
+    }
+    .app-shell .nova-company .nova-company-content {
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: var(--surface);
+    }
+    .app-shell .nova-company .nova-company-panel {
+      border-color: var(--border);
+      border-radius: 16px;
+      background: var(--surface);
+    }
+    .app-shell .nova-company .nova-company-primary {
+      background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+    }
+    .app-shell .nova-company :is(.nova-company-picker select, .nova-company-refresh, .nova-company-field input, .nova-company-field select) {
+      border-color: var(--border);
+      background-color: var(--input);
+    }
+    .app-shell .nova-company .nova-company-refresh:hover {
+      color: var(--accent-strong);
+      background: var(--accent-soft);
+    }
+    .app-shell .nova-company .nova-floating-window-bar { background: var(--surface); }
+
+    @media (max-width: 700px) {
+      .app-shell .nova-company { padding: 10px 10px 105px !important; }
+      .app-shell .nova-company .nova-company-header { border-radius: 14px; }
+      .app-shell .nova-company .nova-company-sidebar { border-radius: 14px; }
+      .app-shell .nova-company .nova-company-content { border-radius: 14px; }
+      .app-shell .nova-company .nova-mobile-nav {
+        border-top-color: var(--border);
+        background: color-mix(in srgb, var(--surface) 97%, transparent);
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .nova-sidebar-item { transition: none; }
     }

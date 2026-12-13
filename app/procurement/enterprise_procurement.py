@@ -79,6 +79,15 @@ router = APIRouter(
 )
 
 WRITE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
+# Receiving goods is an inventory write: exactly the roles the
+# delegated inventory receipt flow accepts (inventory WRITE_ROLES).
+# Read-only procurement roles (accounts_*, board_member,
+# internal_auditor, general/finance manager, ...) must be rejected
+# before any PO lookup, not after it.
+RECEIVE_ROLES = (
+    "company_admin", "procurement_manager", "procurement_user",
+    "warehouse_manager", "warehouse_user", "operations_manager",
+)
 # Batch 7: GM/finance_manager may approve procurement (matrix
 # read+approve) but may not edit procurement documents (criteria,
 # cancel-remaining, close stay with procurement management).
@@ -1660,7 +1669,7 @@ def receive_po_by_number(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _require(db, company_id, user, READ_ROLES)
+    _require(db, company_id, user, RECEIVE_ROLES)
     kind, order = _find_po_by_number(
         db, company_id, payload.po_number, payload.purchase_order_type
     )

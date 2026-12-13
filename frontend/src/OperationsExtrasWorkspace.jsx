@@ -27,7 +27,16 @@ function Panel({ title, rows, error, loading, empty }) {
   );
 }
 
-export default function OperationsExtrasWorkspace({ company, language = "en" }) {
+export default function OperationsExtrasWorkspace({ company, language = "en", userRole = null }) {
+  // Backend gates: audit-events is company_admin/internal_auditor
+  // only, signatory creation is company_admin only, and receiving
+  // goods needs an inventory write role. Nav-visible roles outside
+  // those sets (company_admin_limited, general_manager,
+  // operations_manager, internal_auditor) must not load error panels
+  // or see forms that can only 403.
+  const canViewAudit = ["company_admin", "internal_auditor"].includes(userRole);
+  const canCreateSignatory = userRole === "company_admin";
+  const canReceive = ["company_admin", "procurement_manager", "procurement_user", "warehouse_manager", "warehouse_user", "operations_manager"].includes(userRole);
   const t = L[language] || L.en;
   const [data, setData] = useState({});
   const [errors, setErrors] = useState({});
@@ -41,14 +50,14 @@ export default function OperationsExtrasWorkspace({ company, language = "en" }) 
   const load = useCallback(async () => {
     if (!cid) return;
     setLoading(true);
-    const jobs = { audit: getAuditEvents, signatories: getSignatories, signatures: getDocumentSignatures, units: getUnitsOfMeasure, certificates: getQualityCertificates, replenishments: getSalesReplenishments };
+    const jobs = { ...(canViewAudit ? { audit: getAuditEvents } : {}), signatories: getSignatories, signatures: getDocumentSignatures, units: getUnitsOfMeasure, certificates: getQualityCertificates, replenishments: getSalesReplenishments };
     const next = {}; const errs = {};
     await Promise.all(Object.entries(jobs).map(async ([k, fn]) => {
       try { const r = await fn(cid); next[k] = Array.isArray(r) ? r : (r?.items || []); }
       catch (e) { errs[k] = e.message; next[k] = []; }
     }));
     setData(next); setErrors(errs); setLoading(false);
-  }, [cid]);
+  }, [cid, canViewAudit]);
   useEffect(() => { load(); }, [load]);
 
   async function act(fn, ok) { setMsg(""); try { const r = await fn(); setMsg(ok); return r; } catch (e) { setMsg(e.message); } }
@@ -57,13 +66,13 @@ export default function OperationsExtrasWorkspace({ company, language = "en" }) 
     <div dir={language === "ar" ? "rtl" : "ltr"}>
       <h2>{t.title}</h2>
       {msg && <p role="status">{msg}</p>}
-      <Panel title={t.audit} rows={data.audit} error={errors.audit} loading={loading} empty={t.empty} />
+      {canViewAudit && <Panel title={t.audit} rows={data.audit} error={errors.audit} loading={loading} empty={t.empty} />}
       <Panel title={t.signatories} rows={data.signatories} error={errors.signatories} loading={loading} empty={t.empty} />
-      <form onSubmit={async (e) => { e.preventDefault(); await act(() => createSignatory(cid, { user_id: Number(sig.user_id), display_name: sig.display_name }), "✓"); load(); }}>
+      {canCreateSignatory && <form onSubmit={async (e) => { e.preventDefault(); await act(() => createSignatory(cid, { user_id: Number(sig.user_id), display_name: sig.display_name }), "✓"); load(); }}>
         <input required placeholder="user_id" inputMode="numeric" value={sig.user_id} onChange={(e) => setSig({ ...sig, user_id: e.target.value })} />
         <input required placeholder="display_name" value={sig.display_name} onChange={(e) => setSig({ ...sig, display_name: e.target.value })} />
         <button type="submit">{t.add}</button>
-      </form>
+      </form>}
       <Panel title={t.signatures} rows={data.signatures} error={errors.signatures} loading={loading} empty={t.empty} />
       <Panel title={t.units} rows={data.units} error={errors.units} loading={loading} empty={t.empty} />
       <form onSubmit={async (e) => { e.preventDefault(); setConvResult(await act(() => convertUnit(cid, { quantity: Number(conv.quantity), from_unit: conv.from_unit, to_unit: conv.to_unit }), "✓")); }}>
@@ -78,7 +87,7 @@ export default function OperationsExtrasWorkspace({ company, language = "en" }) 
       <section className="nova-card"><h3>{t.receive}</h3>
         <input value={po} onChange={(e) => setPo(e.target.value)} placeholder="PO-…" />
         <button onClick={async () => setPoResult(await act(() => lookupPurchaseOrder(cid, po), "✓"))}>{t.lookup}</button>
-        <button onClick={async () => { await act(() => receivePurchaseOrderByNumber(cid, { po_number: po, receive_all_remaining: true }), "✓"); }}>{t.receiveAll}</button>
+        {canReceive && <button onClick={async () => { await act(() => receivePurchaseOrderByNumber(cid, { po_number: po, receive_all_remaining: true }), "✓"); }}>{t.receiveAll}</button>}
         {poResult && <pre style={{ overflowX: "auto" }}>{JSON.stringify(poResult, null, 2).slice(0, 3000)}</pre>}
       </section>
       <section className="nova-card"><h3>{t.password}</h3>

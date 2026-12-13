@@ -666,8 +666,9 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   // (viewer/requester/warehouse_manager/production_manager have matrix
   // read but no backend commercial access; accounts_clerk is the reverse).
   const canViewProcurement = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
-  // Inventory nav: matrix inventory-read roles (backend INVENTORY_READ_ROLES).
-  const canViewInventory = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "viewer", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  // Inventory nav: backend INVENTORY_READ_ROLES = matrix inventory-read
+  // union procurement READ_ROLES, minus viewer (accounts_clerk included).
+  const canViewInventory = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_clerk", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
   // Employees: membership managers plus hr_manager (read-only member list).
   const canViewEmployees = ["company_admin", "company_admin_limited", "procurement_manager", "hr_manager"].includes(currentMembershipRole);
   // Human Resources holds sensitive HR/payroll registers; the backend
@@ -805,7 +806,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "manufacturing": return <ManufacturingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "customerService": return <CustomerServiceWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "operationsExtras": return <OperationsExtrasWorkspace company={selectedCompany} language={language} />;
+      case "operationsExtras": return <OperationsExtrasWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "supportPlatform": return <PlatformWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

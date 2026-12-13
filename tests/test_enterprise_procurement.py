@@ -827,6 +827,25 @@ def test_payment_term_description_only_and_cross_company(ctx):
         assert ctx["client"].get(f"{_base(ctx)}{path}").status_code == 403
 
 
+def test_receive_by_number_requires_inventory_write_role(ctx):
+    # accounts_manager is in procurement READ_ROLES but may not
+    # receive goods; the gate fires before PO lookup, so even a
+    # nonexistent PO number yields 403 (no existence leak), while a
+    # procurement_user passes the gate and gets the honest 404.
+    _auth(ctx, "accounts_a")
+    denied = ctx["client"].post(
+        f"{_base(ctx)}/purchase-orders/receive-by-number",
+        json={"po_number": "NOPE-404", "receive_all_remaining": True},
+    )
+    assert denied.status_code == 403, denied.text
+    _auth(ctx, "user_a")
+    missing = ctx["client"].post(
+        f"{_base(ctx)}/purchase-orders/receive-by-number",
+        json={"po_number": "NOPE-404", "receive_all_remaining": True},
+    )
+    assert missing.status_code == 404, missing.text
+
+
 # ------------------------------------------------------------ migration
 
 

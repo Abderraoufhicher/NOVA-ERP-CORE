@@ -896,7 +896,9 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         receiptData,
       ] = await Promise.all([
         getWarehouses(company.id),
-        getInventoryBins(company.id),
+        // Bins are matrix-gated narrower than general stock reads
+        // (accounts_clerk has none): a 403 there must not fail the page.
+        getInventoryBins(company.id).catch(() => []),
         getInventoryItems(company.id),
         getInventoryBalances(company.id, warehouseFilter),
         getInventoryMovements(company.id, warehouseFilter, movementItemFilter),

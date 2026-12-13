@@ -573,10 +573,24 @@ export default function EmployeeManagement({
       setMembers(Array.isArray(memberRows) ? memberRows : []);
       setCurrentUser(user);
 
-      try {
-        const rows = await getEmployeePermissionAudit(companyId);
-        setAudit(Array.isArray(rows) ? rows : []);
-      } catch {
+      // Permission audit is membership-manager-only on the backend
+      // (company_admin/company_admin_limited/procurement_manager);
+      // hr_manager reads the member list but must not trigger a
+      // silent 403 here.
+      const ownRole = (Array.isArray(memberRows) ? memberRows : []).find(
+        (member) => String(member.user_id) === String(user?.id)
+      )?.role;
+      if (
+        ["company_admin", "company_admin_limited", "procurement_manager"]
+          .includes(ownRole)
+      ) {
+        try {
+          const rows = await getEmployeePermissionAudit(companyId);
+          setAudit(Array.isArray(rows) ? rows : []);
+        } catch {
+          setAudit([]);
+        }
+      } else {
         setAudit([]);
       }
     } catch (err) {

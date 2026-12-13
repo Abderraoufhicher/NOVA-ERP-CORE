@@ -21,6 +21,7 @@ from app.models import User
 from app.procurement.manual_purchase_orders import (
     ManualPurchaseOrder, ManualPurchaseOrderItem,
 )
+from app.procurement.general_ledger_models import LedgerAccount
 from app.procurement.models import Company, CompanyMembership, ProcurementSupplier
 from app.security import create_access_token
 
@@ -70,7 +71,8 @@ def ctx():
             item_description="Widget", quantity=Decimal(10), unit="ea",
             unit_price=Decimal(40), line_total=Decimal(400), currency="AED"))
         db.commit()
-        data = {"company": company.id, "tokens": tokens}
+        data = {"company": company.id, "tokens": tokens,
+                "session_factory": TestingSession}
 
     def override_db():
         with TestingSession() as db:
@@ -128,8 +130,13 @@ def test_inventory_read_matrix_edges(ctx):
     assert _get(ctx, "sales", "/inventory/bins").status_code == 200
     assert _get(ctx, "sales", "/inventory/movements").status_code == 200
     assert _get(ctx, "sales", "/inventory/receiving-orders").status_code == 403
+    # accounts_clerk has no matrix inventory read, so bin layout
+    # stays hidden; but it is in procurement READ_ROLES, so general
+    # stock reads (movements/warehouses/...) remain available, as
+    # tests/test_fix_read_roles.py requires.
     assert _get(ctx, "clerk", "/inventory/bins").status_code == 403
-    assert _get(ctx, "clerk", "/inventory/movements").status_code == 403
+    assert _get(ctx, "clerk", "/inventory/movements").status_code == 200
+    assert _get(ctx, "clerk", "/inventory/warehouses").status_code == 200
 
 
 def test_ap_reconciliation_fresh_company_no_load_order_409(ctx):
@@ -143,3 +150,27 @@ def test_ap_reconciliation_fresh_company_no_load_order_409(ctx):
     second = _get(ctx, "admin", "/accounts/reconciliation")
     assert second.status_code == 200
     assert second.json()["control_account_id"] == body["control_account_id"]
+
+
+def test_ap_reconciliation_not_configured_returns_nulls_not_zeros(ctx):
+    # Default AP code 2000 taken by a non-system account: the control
+    # account cannot be auto-provisioned, so balances/counts must be
+    # null (unknown), never fabricated zeros reading as "matched".
+    with ctx["session_factory"]() as db:
+        db.add(LedgerAccount(
+            company_id=ctx["company"], code="2000",
+            name="Custom payables", account_type="liability",
+            normal_balance="credit", system_key=None))
+        db.commit()
+    response = _get(ctx, "admin", "/accounts/reconciliation")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "not_configured"
+    assert body["control_account_id"] is None
+    for field in (
+        "gl_control_balance_base", "supplier_subledger_balance_base",
+        "difference_base", "source_journal_count",
+        "source_reversal_count", "partial_payment_count",
+        "partial_payment_unresolved_count",
+    ):
+        assert body[field] is None, field

@@ -58,12 +58,30 @@ WRITE_ROLES = (
     "warehouse_user",
     "operations_manager",
 )
-# Stock visibility is exactly the permission-matrix inventory-read
-# set (sales/quality/project/production/customer-service read stock
-# status; hr_manager/accounts_clerk/requester/employee do not).
-# Valuation/cost endpoints keep the narrower procurement READ_ROLES
-# (unit costs are commercial data, not stock status).
-INVENTORY_READ_ROLES = roles_with_access("inventory", "read")
+# Stock visibility is the union of the permission-matrix
+# inventory-read set (sales/quality/project/production/customer-
+# service read stock status) and the procurement READ_ROLES
+# (finance/procurement roles such as accounts_clerk keep the
+# warehouse/item/balance/movement/receipt reads they had before
+# the matrix migration), minus
+# ``viewer``: the matrix grants viewer inventory read, but viewer is
+# denied procurement commercial data and must not read stock either
+# (tests/test_fix_read_roles.py). hr_manager/requester/employee are
+# in neither set and stay denied. Valuation/cost endpoints keep the
+# narrower procurement READ_ROLES (unit costs are commercial data,
+# not stock status).
+_MATRIX_INVENTORY_READ_ROLES = tuple(
+    role for role in roles_with_access("inventory", "read")
+    if role != "viewer"
+)
+INVENTORY_READ_ROLES = tuple(sorted(
+    set(_MATRIX_INVENTORY_READ_ROLES) | set(READ_ROLES)
+))
+# Bin layout is narrower: matrix inventory-read only (minus viewer),
+# so accounts_clerk keeps general stock reads via READ_ROLES above
+# but does not see warehouse bin locations
+# (tests/test_e2e_defect_fixes.py).
+INVENTORY_BIN_READ_ROLES = _MATRIX_INVENTORY_READ_ROLES
 
 
 def make_id() -> str:

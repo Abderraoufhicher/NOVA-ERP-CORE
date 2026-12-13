@@ -37,9 +37,22 @@ git push -u origin feat/backend-frontend-completion-20261213
 gh pr create --base main --head feat/backend-frontend-completion-20261213 \
   --title "Backend-to-frontend completion" \
   --body "See docs/BACKEND-FRONTEND-COMPLETION-REPORT.md and docs/COMPLETION-MATRIX.md"
-# Restore from bundle if needed:
-git clone nova-erp-backend-frontend-completion-<head>.bundle restored
+# Restore from bundle if needed (check out the feature branch, not
+# whatever HEAD the bundle happens to record):
+git clone -b feat/backend-frontend-completion-20261213 \
+  nova-erp-backend-frontend-completion-<head>.bundle restored
 ```
+
+> **Warning — unrelated histories:** this branch and `main` share no
+> merge base (`git merge-base main HEAD` is empty), so a PR with
+> `--base main` will show the entire tree as added/changed and
+> GitHub may refuse or misrepresent the diff. Do not merge it
+> blindly. Reconcile first: decide the intended base (e.g. the
+> enterprise-expansion line this branch actually descends from),
+> or graft/rebase onto `main` in a dedicated reviewed step
+> (`git rebase --onto` / `--allow-unrelated-histories` merge only
+> with explicit approval), then re-run the full backend + frontend
+> suites on the reconciled tree before opening the PR.
 
 ## Status
 External Preview: **NOT READY** — no independent staging environment running

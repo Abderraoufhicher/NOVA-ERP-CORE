@@ -561,7 +561,7 @@ function updateInvoiceDate(value) {
         </small>
         {apReconciliation ? <>
           <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
-            <div className="nova-accounts-tag">{language === "ar" ? "الحالة" : "Status"}: {apReconciliation.status === "matched" ? (language === "ar" ? "متطابق" : "Matched") : apReconciliation.status === "review_required" ? (language === "ar" ? "يتطلب مراجعة" : language === "fr" ? "À vérifier" : "Review required") : (language === "ar" ? "يوجد فرق" : "Mismatch")}</div>
+            <div className="nova-accounts-tag">{language === "ar" ? "الحالة" : "Status"}: {apReconciliation.status === "matched" ? (language === "ar" ? "متطابق" : "Matched") : apReconciliation.status === "not_configured" ? (language === "ar" ? "غير مُهيأ" : language === "fr" ? "Non configuré" : "Not configured") : apReconciliation.status === "review_required" ? (language === "ar" ? "يتطلب مراجعة" : language === "fr" ? "À vérifier" : "Review required") : (language === "ar" ? "يوجد فرق" : "Mismatch")}</div>
             <div className="nova-accounts-tag">{language === "ar" ? "التاريخ" : "As of"}: {apReconciliation.as_of}</div>
             <div className="nova-accounts-tag">{language === "ar" ? "العملة الأساسية" : "Base currency"}: {apReconciliation.base_currency}</div>
             {apReconciliation.partial_payment_unresolved_count > 0 && <div className="nova-accounts-tag">{language === "ar" ? "دفعات تحتاج مراجعة" : "Payments requiring review"}: {apReconciliation.partial_payment_unresolved_count}</div>}
@@ -572,13 +572,13 @@ function updateInvoiceDate(value) {
               <th>{language === "ar" ? "رصيد دفتر الموردين" : "Supplier subledger"}</th>
               <th>{language === "ar" ? "الفرق" : "Difference"}</th>
             </tr></thead><tbody><tr>
-              <td>{Number(apReconciliation.gl_control_balance_base).toLocaleString()} {apReconciliation.base_currency}</td>
-              <td>{Number(apReconciliation.supplier_subledger_balance_base).toLocaleString()} {apReconciliation.base_currency}</td>
-              <td style={{fontWeight:700}}>{Number(apReconciliation.difference_base).toLocaleString()} {apReconciliation.base_currency}</td>
+              <td>{apReconciliation.gl_control_balance_base == null ? "—" : `${Number(apReconciliation.gl_control_balance_base).toLocaleString()} ${apReconciliation.base_currency}`}</td>
+              <td>{apReconciliation.supplier_subledger_balance_base == null ? "—" : `${Number(apReconciliation.supplier_subledger_balance_base).toLocaleString()} ${apReconciliation.base_currency}`}</td>
+              <td style={{fontWeight:700}}>{apReconciliation.difference_base == null ? "—" : `${Number(apReconciliation.difference_base).toLocaleString()} ${apReconciliation.base_currency}`}</td>
             </tr></tbody></table>
           </div>
           <small style={{display:"block",color:"var(--muted,#888)",marginTop:8}}>
-            {language === "ar" ? `قيود المصدر: ${apReconciliation.source_journal_count} · العكوس: ${apReconciliation.source_reversal_count}. الفرق يشير إلى حركة على حساب الموردين لا ترتبط بقيود فواتير/دفعات الموردين المشمولة بالتقرير؛ لا تُنشئ قيد تصحيح قبل التحقيق.` : `Source journals: ${apReconciliation.source_journal_count} · Reversals: ${apReconciliation.source_reversal_count}. Investigate any unattributed control-account activity before posting an adjustment.`}
+            {apReconciliation.status === "not_configured" ? (apReconciliation.note || "") : language === "ar" ? `قيود المصدر: ${apReconciliation.source_journal_count} · العكوس: ${apReconciliation.source_reversal_count}. الفرق يشير إلى حركة على حساب الموردين لا ترتبط بقيود فواتير/دفعات الموردين المشمولة بالتقرير؛ لا تُنشئ قيد تصحيح قبل التحقيق.` : `Source journals: ${apReconciliation.source_journal_count} · Reversals: ${apReconciliation.source_reversal_count}. Investigate any unattributed control-account activity before posting an adjustment.`}
           </small>
           {apReconciliation.partial_payment_details?.length > 0 && <>
             <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>

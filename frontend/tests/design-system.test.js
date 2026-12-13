@@ -74,8 +74,9 @@ test("new workspaces contain no placeholder or dead buttons", () => {
 test("procurement/inventory/HR nav visibility matches backend access", () => {
   const jsx = read("CompanyWorkspace.jsx");
   const expected = {
-    // Matrix inventory-read, exactly (backend INVENTORY_READ_ROLES).
-    canViewInventory: ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_operator", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "sales_manager", "sales_user", "viewer", "warehouse_manager", "warehouse_user"],
+    // Backend INVENTORY_READ_ROLES: matrix inventory-read union
+    // procurement READ_ROLES, minus viewer.
+    canViewInventory: ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_operator", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "sales_manager", "sales_user", "warehouse_manager", "warehouse_user"],
     // Matrix procurement-read intersected with backend commercial
     // READ_ROLES: no shown section may 403 on load.
     canViewProcurement: ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "project_manager", "quality_manager"],
@@ -114,4 +115,20 @@ test("sales workspace shows a loading indicator instead of the empty state", () 
   const jsx = read("SalesWorkspace.jsx");
   assert.match(jsx, /const \[loading, setLoading\] = useState\(true\);/);
   assert.match(jsx, /loading \? <p role="status">\{t\.loading\}<\/p> : <p>\{t\.empty\}<\/p>/);
+});
+
+test("operations extras gates audit/signatory/receive by backend roles", () => {
+  const jsx = read("OperationsExtrasWorkspace.jsx");
+  assert.match(jsx, /canViewAudit = \["company_admin", "internal_auditor"\]\.includes\(userRole\)/);
+  assert.match(jsx, /canCreateSignatory = userRole === "company_admin"/);
+  assert.match(jsx, /\.\.\.\(canViewAudit \? \{ audit: getAuditEvents \} : \{\}\)/);
+  assert.match(jsx, /\{canViewAudit && <Panel title=\{t\.audit\}/);
+  assert.match(jsx, /\{canCreateSignatory && <form/);
+  const shell = read("CompanyWorkspace.jsx");
+  assert.match(shell, /<OperationsExtrasWorkspace company=\{selectedCompany\} language=\{language\} userRole=\{currentMembershipRole\} \/>/);
+});
+
+test("employees page only loads permission audit for membership managers", () => {
+  const jsx = read("EmployeeManagement.jsx");
+  assert.match(jsx, /\["company_admin", "company_admin_limited", "procurement_manager"\][\s\S]{0,80}\.includes\(ownRole\)/);
 });

@@ -2005,8 +2005,10 @@ def supplier_ap_gl_reconciliation(
         ))
     if payable_account is None:
         # Default code is taken by a non-system account, so the control
-        # account cannot be auto-provisioned; report an honest empty
-        # reconciliation rather than failing the whole Accounts load.
+        # account cannot be auto-provisioned; report an honest
+        # not_configured reconciliation rather than failing the whole
+        # Accounts load. Balances/counts are null, never fabricated
+        # zeros that would read as a matched reconciliation.
         return {
             "as_of": cutoff,
             "status": "not_configured",
@@ -2015,13 +2017,13 @@ def supplier_ap_gl_reconciliation(
             "control_account_code": None,
             "control_account_name": None,
             "base_currency": company.currency,
-            "gl_control_balance_base": "0.0000",
-            "supplier_subledger_balance_base": "0.0000",
-            "difference_base": "0.0000",
-            "source_journal_count": 0,
-            "source_reversal_count": 0,
-            "partial_payment_count": 0,
-            "partial_payment_unresolved_count": 0,
+            "gl_control_balance_base": None,
+            "supplier_subledger_balance_base": None,
+            "difference_base": None,
+            "source_journal_count": None,
+            "source_reversal_count": None,
+            "partial_payment_count": None,
+            "partial_payment_unresolved_count": None,
             "partial_payment_counts": {},
             "partial_payment_details_truncated": False,
             "partial_payment_details": [],

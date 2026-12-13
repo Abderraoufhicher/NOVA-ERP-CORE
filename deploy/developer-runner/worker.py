@@ -84,6 +84,13 @@ def _run_bounded(command, *, cwd, env, timeout, max_output_bytes):
                 if room:
                     buffer.extend(chunk[:room])
 
+        # A child may close both output streams and continue running. Do not
+        # let an empty selector map bypass the wall-clock deadline.
+        if not timed_out:
+            try:
+                process.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                timed_out = True
         if timed_out:
             try:
                 os.killpg(process.pid, signal.SIGKILL)

@@ -83,3 +83,19 @@ def test_bounded_runner_kills_timed_out_process_group(tmp_path):
     assert timed_out
     assert return_code is not None
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="The runner deliberately requires root to drop child jobs to uid 65534")
+def test_bounded_runner_enforces_deadline_after_child_closes_output(tmp_path):
+    code = "import os,time; os.close(1); os.close(2); time.sleep(30)"
+    started = time.monotonic()
+    return_code, stdout, stderr, timed_out = worker._run_bounded(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={"PATH": os.environ.get("PATH", "")},
+        timeout=0.25,
+        max_output_bytes=1024,
+    )
+    assert timed_out
+    assert return_code is not None
+    assert time.monotonic() - started < 5

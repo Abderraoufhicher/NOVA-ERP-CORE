@@ -1,5 +1,5 @@
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -183,4 +183,30 @@ def assert_runtime_role_is_not_privileged(database_engine=engine) -> None:
             "must not be superuser, have BYPASSRLS, or belong to a role with "
             "either attribute. Use separate least-privilege credentials for "
             "schema migrations."
+        )
+
+
+
+def assert_metadata_tables_exist(database_engine=engine, metadata=Base.metadata, inspector_factory=inspect) -> None:
+    """Fail closed if PostgreSQL is missing any table registered by the API models.
+
+    This complements the Alembic-head check: a current revision number alone
+    does not prove that legacy metadata-created tables were adopted by migrations.
+    """
+    if database_engine.dialect.name != "postgresql":
+        return
+
+    inspector = inspector_factory(database_engine)
+    missing = sorted(
+        table.fullname
+        for table in metadata.sorted_tables
+        if not inspector.has_table(table.name, schema=table.schema)
+    )
+    if missing:
+        preview = ", ".join(missing[:20])
+        suffix = " …" if len(missing) > 20 else ""
+        raise RuntimeError(
+            "NOVA PostgreSQL schema is missing application tables registered "
+            f"in SQLAlchemy metadata: {preview}{suffix}. Adopt/create these "
+            "tables through reviewed Alembic migrations before starting the API."
         )

@@ -497,9 +497,9 @@ html body #root .app-shell .nova-sidebar-item.active {
   color: #3E777A !important;
   background: #EAF3F3 !important;
   font-weight: 750 !important;
-  box-shadow: inset 3px 0 0 #4F8F91 !important;
+  box-shadow: inset 3px 0 0 var(--accent) !important;
 }
-html body #root .app-shell .nova-sidebar-item.active svg { color: #4F8F91 !important; }
+html body #root .app-shell .nova-sidebar-item.active svg { color: currentColor !important; }
 html body #root .app-shell .nova-company-content {
   min-width: 0 !important;
   padding: 2px 0 32px !important;
@@ -557,7 +557,7 @@ html body #root .app-shell .nova-company-content :is(.nova-dash-card,.nova-dash-
   padding: 19px !important;
 }
 html body #root .app-shell .nova-dash-card-head { color: #718093 !important; }
-html body #root .app-shell .nova-dash-card-head svg { color: #4F8F91 !important; }
+html body #root .app-shell .nova-dash-card-head svg { color: var(--accent) !important; }
 html body #root .app-shell .nova-dash-total {
   color: #263B53 !important;
   font-size: clamp(26px,2.5vw,34px) !important;

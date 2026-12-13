@@ -28,7 +28,7 @@ export default function OpeningBalancesWorkspace({company,language="en",userRole
  return <section className="nova-module-card" style={{display:"grid",gap:16}}>
   <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2>{t.title}</h2><p>{t.sub}</p></div><button type="button" disabled={busy} onClick={refresh}>{t.refresh}</button></header>
   <p className="nova-muted" style={{padding:12,borderRadius:10,background:"var(--surface-muted,rgba(120,120,120,.08))"}}>{t.note}<br/>{t.limit}</p>
-  {error&&<p role="alert" style={{color:"var(--danger,#b42318)"}}>{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {error&&<p role="alert" style={{color:"var(--danger,#b42318)"}}>{error}</p>}{notice&&<p role="status" style={{color:"var(--success,#16803c)",background:"color-mix(in srgb,var(--success,#16803c) 9%,var(--surface,white))",borderRadius:8,padding:"8px 10px"}}>{notice}</p>}
   {canWrite&&<div className="nova-card" style={{padding:16,display:"grid",gap:12}}>
    <h3>{t.batch}</h3>
    <form onSubmit={e=>{e.preventDefault();run(()=>{const payload={batch_number:form.batch_number,opening_date:form.opening_date,currency:form.currency,exchange_rate:form.exchange_rate,lines:form.lines.map(x=>({...x,debit:x.debit||"0",credit:x.credit||"0"}))};return editingBatchId?updateOpeningBalanceBatch(company.id,editingBatchId,payload):createOpeningBalanceBatch(company.id,payload)}).then(r=>{if(r){setEditingBatchId(null);setForm(v=>({...v,batch_number:"",lines:[{account_id:"",description:"",debit:"",credit:""}]}))}})}} style={{display:"grid",gap:10}}>

@@ -253,3 +253,47 @@ def test_owner_decision_invalidates_only_the_selected_company_token(
     approved_b = client.post("/auth/company-registration-approval", json={"token": token_b})
     assert approved_b.status_code == 200
     assert approved_b.json()["status"] == "approved"
+
+
+def test_owner_queue_keeps_pending_requests_visible_after_approval_token_expires(
+    registration_client,
+):
+    client, engine, sent_emails = registration_client
+
+    with Session(engine) as db:
+        applicant = User(
+            email="expired-link-applicant@example.com",
+            full_name="Expired Link Applicant",
+            hashed_password="unused",
+            role="client",
+            email_verified=False,
+        )
+        company = Company(name="Expired Link Pending Company", is_active=False)
+        db.add_all([applicant, company])
+        db.flush()
+        db.add(CompanyMembership(
+            company_id=company.id,
+            user_id=applicant.id,
+            role="company_admin",
+            is_active=False,
+        ))
+        from app.auth_tokens import create_action_token
+        create_action_token(
+            db,
+            applicant.id,
+            "company_approval",
+            7 * 24 * 60,
+            company_id=company.id,
+        )
+        token_row = db.scalar(select(AuthActionToken).where(
+            AuthActionToken.user_id == applicant.id,
+            AuthActionToken.purpose == "company_approval",
+        ))
+        from datetime import datetime, timedelta, timezone
+        token_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+        company_id = company.id
+
+    response = client.get("/platform-admin/company-registration-requests")
+    assert response.status_code == 200
+    assert any(item["company_id"] == company_id for item in response.json())

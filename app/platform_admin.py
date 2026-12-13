@@ -1,7 +1,7 @@
 """Owner-controlled delegated platform administrators with explicit read-only scopes."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db, set_actor_context, set_tenant_context
@@ -159,34 +159,21 @@ class RegistrationDecision(BaseModel):
 def list_company_registration_requests(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_owner(user)
     from app.procurement.models import Company, CompanyMembership
-    now = datetime.now(timezone.utc)
+    # Registration visibility must not depend on an approval token being
+    # present, unused, or unexpired. The owner must still see pending requests
+    # whose email link expired or whose legacy token cannot be company-bound.
     rows = db.execute(
-        select(Company, CompanyMembership, User, AuthActionToken)
+        select(Company, CompanyMembership, User)
         .join(CompanyMembership, CompanyMembership.company_id == Company.id)
         .join(User, User.id == CompanyMembership.user_id)
-        .join(AuthActionToken, AuthActionToken.user_id == User.id)
         .where(
             Company.is_active.is_(False),
             CompanyMembership.is_active.is_(False),
-            AuthActionToken.purpose == "company_approval",
-            AuthActionToken.used_at.is_(None),
-            AuthActionToken.expires_at > now,
-            or_(
-                AuthActionToken.company_id == Company.id,
-                # Legacy unbound links are shown for manual owner review only;
-                # the public endpoint rejects them because they cannot select
-                # one exact company safely.
-                AuthActionToken.company_id.is_(None),
-            ),
         )
         .order_by(Company.created_at.desc())
     ).all()
-    seen = set()
     requests = []
-    for company, membership, applicant, token in rows:
-        if company.id in seen:
-            continue
-        seen.add(company.id)
+    for company, membership, applicant in rows:
         requests.append({
             "company_id": company.id,
             "company_name": company.name,

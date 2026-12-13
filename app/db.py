@@ -46,19 +46,55 @@ def get_db():
 
 
 
+_ACTOR_CONTEXT_INFO_KEY = "nova.actor_user_id"
 _TENANT_CONTEXT_INFO_KEY = "nova.tenant_company_id"
 
 
 @event.listens_for(Session, "after_begin")
-def _apply_transaction_local_tenant_context(session, transaction, connection):
-    """Reapply the verified tenant context at every new PostgreSQL transaction."""
-    company_id = session.info.get(_TENANT_CONTEXT_INFO_KEY)
-    if company_id is None or connection.dialect.name != "postgresql":
+def _apply_transaction_local_security_context(session, transaction, connection):
+    """Reapply verified actor and tenant contexts in every PostgreSQL transaction."""
+    if connection.dialect.name != "postgresql":
         return
-    connection.execute(
-        text("SELECT set_config('app.company_id', :company_id, true)"),
-        {"company_id": company_id},
+
+    actor_user_id = session.info.get(_ACTOR_CONTEXT_INFO_KEY)
+    if actor_user_id is not None:
+        connection.execute(
+            text("SELECT set_config('app.user_id', :user_id, true)"),
+            {"user_id": str(actor_user_id)},
+        )
+
+    company_id = session.info.get(_TENANT_CONTEXT_INFO_KEY)
+    if company_id is not None:
+        connection.execute(
+            text("SELECT set_config('app.company_id', :company_id, true)"),
+            {"company_id": company_id},
+        )
+
+
+def set_actor_context(db: Session, user_id: int) -> bool:
+    """Bind a Session to one authenticated actor for membership resolution.
+
+    Call only with the internal ID from a successfully authenticated User.
+    The actor cannot be changed during the lifetime of this Session. The
+    PostgreSQL setting is transaction-local and is never stored on a pooled
+    connection.
+    """
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise ValueError("A positive authenticated user_id is required")
+
+    if db.get_bind().dialect.name != "postgresql":
+        return False
+
+    current_user_id = db.info.get(_ACTOR_CONTEXT_INFO_KEY)
+    if current_user_id is not None and current_user_id != user_id:
+        raise RuntimeError("Cannot change authenticated actor within one Session")
+
+    db.info[_ACTOR_CONTEXT_INFO_KEY] = user_id
+    db.execute(
+        text("SELECT set_config('app.user_id', :user_id, true)"),
+        {"user_id": str(user_id)},
     )
+    return True
 
 
 def set_tenant_context(db: Session, company_id: str) -> bool:

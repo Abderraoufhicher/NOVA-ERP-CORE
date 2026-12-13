@@ -587,6 +587,15 @@ def ingest_biometric_punch(
     device = next((row for row in devices if hmac.compare_digest(row.token_hash, supplied_hash)), None)
     if device is None:
         raise HTTPException(401, "Invalid or revoked biometric device token")
+
+    # The bearer token is now verified against a device registered to this exact
+    # company and module. Bind all subsequent tenant-table reads/writes in this
+    # transaction (including after commits via the Session after_begin hook).
+    # The initial device-token lookup remains a bootstrap operation and must be
+    # covered by a narrowly scoped RLS policy/function when database RLS is
+    # introduced; this context call does not solve that bootstrap boundary.
+    set_tenant_context(db, company_id)
+
     if not hmac.compare_digest(device.device_name, payload.device_id):
         raise HTTPException(403, "Device ID does not match the registered device")
     company = db.get(Company, company_id)

@@ -1174,3 +1174,24 @@ html body #root .app-shell.dark .nova-company-content .nova-document-action-bar 
   background: var(--success) !important;
 }
 
+
+
+/* Bank statement selection is explicit and palette-aware. */
+html body #root .app-shell.light .nova-company-content .nova-banking-workspace .nova-bank-statement-btn,
+html body #root .app-shell.dark .nova-company-content .nova-banking-workspace .nova-bank-statement-btn {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-banking-workspace .nova-bank-statement-btn:hover,
+html body #root .app-shell.dark .nova-company-content .nova-banking-workspace .nova-bank-statement-btn:hover {
+  color: var(--accent-strong) !important;
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-banking-workspace .nova-bank-statement-btn.active,
+html body #root .app-shell.dark .nova-company-content .nova-banking-workspace .nova-bank-statement-btn.active {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}

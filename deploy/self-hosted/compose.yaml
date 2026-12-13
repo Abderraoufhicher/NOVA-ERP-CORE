@@ -32,6 +32,8 @@ services:
     environment:
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL to the dedicated migration login}
       DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL to the dedicated migration login}
+      # Settings validation requires SECRET_KEY even though Alembic does not use it.
+      SECRET_KEY: ${SECRET_KEY:?Set a unique SECRET_KEY in deploy/self-hosted/.env}
     depends_on:
       db:
         condition: service_healthy

@@ -25,12 +25,80 @@ def _has_fk(bind, table, name):
 def upgrade():
     bind = op.get_bind()
     tables = set(sa.inspect(bind).get_table_names())
-    required = {"accounts_cheque_requests", "accounts_cheque_request_attachments"}
-    missing = required - tables
-    if missing:
-        raise RuntimeError(
-            "Cheque attachment tenant migration stopped; missing tables: "
-            + ", ".join(sorted(missing))
+    # These two Accounts tables were present in the ORM but had no creating
+    # Alembic revision. Create their canonical base schema here before applying
+    # the tenant-integrity constraints below. This is idempotent for databases
+    # where either table already exists.
+    if "accounts_cheque_requests" not in tables:
+        op.create_table(
+            "accounts_cheque_requests",
+            sa.Column("id", sa.String(length=36), primary_key=True),
+            sa.Column("company_id", sa.String(length=36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("invoice_id", sa.String(length=36), sa.ForeignKey("accounts_invoices.id", ondelete="RESTRICT"), nullable=False),
+            sa.Column("installment_id", sa.String(length=36), sa.ForeignKey("accounts_installments.id", ondelete="RESTRICT"), nullable=True),
+            sa.Column("request_number", sa.String(length=40), nullable=False),
+            sa.Column("supplier_name_snapshot", sa.String(length=200), nullable=False),
+            sa.Column("invoice_number_snapshot", sa.String(length=100), nullable=False),
+            sa.Column("purchase_order_number_snapshot", sa.String(length=80), nullable=True),
+            sa.Column("amount", sa.Numeric(18, 4), nullable=False),
+            sa.Column("currency", sa.String(length=3), nullable=False),
+            sa.Column("reason", sa.Text(), nullable=False),
+            sa.Column("status", sa.String(length=40), nullable=False, server_default="pending_procurement_approval"),
+            sa.Column("created_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
+            sa.Column("reviewed_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
+            sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("review_note", sa.Text(), nullable=True),
+            sa.Column("executed_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
+            sa.Column("executed_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("cheque_number", sa.String(length=100), nullable=True),
+            sa.Column("execution_note", sa.Text(), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("company_id", "id", name="uq_cheque_request_company_id"),
+            sa.UniqueConstraint("company_id", "request_number", name="uq_cheque_request_company_number"),
+            sa.ForeignKeyConstraint(
+                ["company_id", "invoice_id"],
+                ["accounts_invoices.company_id", "accounts_invoices.id"],
+                name="fk_cheque_request_company_invoice",
+                ondelete="RESTRICT",
+            ),
+            sa.ForeignKeyConstraint(
+                ["invoice_id", "installment_id"],
+                ["accounts_installments.invoice_id", "accounts_installments.id"],
+                name="fk_cheque_request_invoice_installment",
+                ondelete="RESTRICT",
+            ),
+        )
+        op.create_index("ix_accounts_cheque_requests_company_id", "accounts_cheque_requests", ["company_id"])
+        op.create_index("ix_accounts_cheque_requests_invoice_id", "accounts_cheque_requests", ["invoice_id"])
+        op.create_index("ix_accounts_cheque_requests_installment_id", "accounts_cheque_requests", ["installment_id"])
+        op.create_index("ix_accounts_cheque_requests_status", "accounts_cheque_requests", ["status"])
+
+    if "accounts_cheque_request_attachments" not in tables:
+        op.create_table(
+            "accounts_cheque_request_attachments",
+            sa.Column("id", sa.String(length=36), primary_key=True),
+            sa.Column("company_id", sa.String(length=36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
+            sa.Column("cheque_request_id", sa.String(length=36), nullable=False),
+            sa.Column("original_filename", sa.String(length=255), nullable=False),
+            sa.Column("content_type", sa.String(length=100), nullable=False),
+            sa.Column("file_size", sa.Integer(), nullable=False),
+            sa.Column("file_data", sa.LargeBinary(), nullable=False),
+            sa.Column("uploaded_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+            sa.UniqueConstraint("company_id", "cheque_request_id", name="uq_cheque_attachment_company_request"),
+            sa.ForeignKeyConstraint(
+                ["company_id", "cheque_request_id"],
+                ["accounts_cheque_requests.company_id", "accounts_cheque_requests.id"],
+                name="fk_cheque_attachment_company_request",
+                ondelete="CASCADE",
+            ),
+        )
+        op.create_index("ix_accounts_cheque_request_attachments_company_id", "accounts_cheque_request_attachments", ["company_id"])
+        op.create_index(
+            "ix_accounts_cheque_request_attachments_cheque_request_id",
+            "accounts_cheque_request_attachments",
+            ["cheque_request_id"],
+            unique=True,
         )
 
     count = int(bind.execute(sa.text("""

@@ -1,6 +1,8 @@
 import importlib.util
 import os
 import pathlib
+import sys
+import time
 import pytest
 
 ROOT = pathlib.Path(__file__).parents[1]
@@ -44,3 +46,40 @@ def test_compile_error_is_reported():
     result = worker.execute_job({"job_id": "test-4", "files": {"src/main.py": "def broken(:\n"}})
     assert result["status"] == "failed"
     assert result["phase"] == "compile"
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="The runner deliberately requires root to drop child jobs to uid 65534")
+def test_bounded_runner_caps_output_while_draining_both_pipes(tmp_path):
+    code = "import sys; sys.stdout.write('o' * 200000); sys.stderr.write('e' * 200000)"
+    return_code, stdout, stderr, timed_out = worker._run_bounded(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={"PATH": os.environ.get("PATH", "")},
+        timeout=5,
+        max_output_bytes=1024,
+    )
+    assert return_code == 0
+    assert not timed_out
+    assert len(stdout) == 1024
+    assert len(stderr) == 1024
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="The runner deliberately requires root to drop child jobs to uid 65534")
+def test_bounded_runner_kills_timed_out_process_group(tmp_path):
+    worker_timeout = 0.25
+    code = (
+        "import subprocess,sys,time; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        "time.sleep(30)"
+    )
+    started = time.monotonic()
+    return_code, stdout, stderr, timed_out = worker._run_bounded(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={"PATH": os.environ.get("PATH", "")},
+        timeout=worker_timeout,
+        max_output_bytes=1024,
+    )
+    assert timed_out
+    assert return_code is not None
+    assert time.monotonic() - started < 5

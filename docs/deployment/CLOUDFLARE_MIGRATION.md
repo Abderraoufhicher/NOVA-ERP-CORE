@@ -73,3 +73,11 @@ These findings are source-level observations. They do not establish that any dep
 ## RLS verification boundary
 
 The current `get_db()` implementation in `app/db.py` only creates and closes a SQLAlchemy session; it does not itself establish tenant context. No RLS migration file appears in this branch's `migrations/versions` directory. This is not proof that no route-level context exists, nor proof of the deployed database policy state. It means the complete context lifecycle and the separate fail-closed RLS work must be reviewed together before any database proxy or container cutover. Keep that security work on its own branch until explicitly reconciled; do not cherry-pick or merge it into this migration branch automatically.
+
+
+## Follow-up repository inspection (2026-12-13)
+
+- The linked repository currently exposes branches `infra/cloudflare-migration-20261213`, `security/critical-audit-remediation-20261212`, and `security/critical-audit-remediation-20261212-pr43`; a branch named `rls-fail-closed` is not currently present in the repository refs returned by GitHub. Do not assume the earlier local branch or its changes were pushed.
+- The inspected security branch's `app/db.py` still has no transaction-scoped tenant context in `get_db()`.
+- `app/main.py` contains explicit active-membership checks in certain procurement/agent-event routes, but these route-level checks do not establish a global PostgreSQL RLS context for every request or background task. This review is not yet a complete route-by-route authorization audit.
+- The current Actions run for this branch's latest documentation commit is still `in_progress`; no passing result is claimed for that commit.

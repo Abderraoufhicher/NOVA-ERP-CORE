@@ -64,8 +64,8 @@ export default function TaxConfigurationWorkspace({company,language="en",userRol
  const btn={padding:"10px 14px",borderRadius:9,border:"1px solid var(--nova-border,#d5d9e2)",cursor:"pointer",fontWeight:700};
  return <section className="nova-tax-config" style={{display:"grid",gap:16}}>
   <header><h2 style={{margin:"0 0 6px"}}>{t.title}</h2><p style={{margin:0,opacity:.75}}>{t.subtitle}</p></header>
-  <div style={{...card,background:"rgba(126,92,220,.08)"}}><strong>{t.warning}</strong></div>
-  {error&&<div role="alert" style={{...card,color:"#b42318"}}>{error}</div>}{notice&&<div role="status" style={{...card,color:"#067647"}}>{notice}</div>}
+  <div style={{...card,color:"var(--warning,#a66b16)",borderColor:"color-mix(in srgb,var(--warning,#a66b16) 35%,var(--nova-border,#dce1e8))",background:"color-mix(in srgb,var(--warning,#a66b16) 10%,var(--nova-card,#fff))"}}><strong>{t.warning}</strong></div>
+  {error&&<div role="alert" style={{...card,color:"var(--danger,#b42318)",borderColor:"var(--danger,#b42318)",background:"color-mix(in srgb,var(--danger,#b42318) 9%,var(--nova-card,#fff))"}}>{error}</div>}{notice&&<div role="status" style={{...card,color:"var(--success,#067647)",borderColor:"var(--success,#067647)",background:"color-mix(in srgb,var(--success,#067647) 9%,var(--nova-card,#fff))"}}>{notice}</div>}
   {data&&<>
    <form onSubmit={submitProfile} style={card}>
     <h3 style={{margin:0}}>{t.profile}</h3>
@@ -126,7 +126,7 @@ export default function TaxConfigurationWorkspace({company,language="en",userRol
      {canWrite&&<button style={btn} disabled={busy||data.profile.status!=="active"}>{rw.prepare}</button>}
     </form>
     {taxReturns.length===0?<span>{rw.none}</span>:<div style={{display:"grid",gap:7}}>
-     {taxReturns.map(x=><button key={x.id} type="button" onClick={()=>{setSelectedReturnId(x.id);setReturnAdjustment(String(x.adjustment_amount_base||"0"));setReturnAdjustmentReason(x.adjustment_reason||"");setCarryForwardAmount(String(x.carry_forward_credit_applied_base||"0"));setCarryForwardSource(x.carry_forward_source_return_id||"")}} style={{...btn,textAlign:"start",background:selectedReturnId===x.id?"rgba(126,92,220,.12)":"transparent"}}>
+     {taxReturns.map(x=><button key={x.id} type="button" onClick={()=>{setSelectedReturnId(x.id);setReturnAdjustment(String(x.adjustment_amount_base||"0"));setReturnAdjustmentReason(x.adjustment_reason||"");setCarryForwardAmount(String(x.carry_forward_credit_applied_base||"0"));setCarryForwardSource(x.carry_forward_source_return_id||"")}} style={{...btn,textAlign:"start",color:"var(--text,inherit)",borderColor:selectedReturnId===x.id?"var(--accent)":"var(--nova-border,#d5d9e2)",background:selectedReturnId===x.id?"var(--accent-soft)":"transparent",boxShadow:selectedReturnId===x.id?"inset 3px 0 0 var(--accent)":"none"}}>
       <strong>{x.period_start} – {x.period_end} · r{x.revision_number}</strong>
       <span style={{display:"block",fontSize:12,opacity:.75}}>{x.status==="draft"?rw.statusDraft:x.status==="reviewed"?rw.statusReviewed:x.status==="approved"?rw.statusApproved:rw.statusVoid} · {rw.net}: {x.net_tax_payable_base} {x.base_currency} · {rw.credit}: {x.credit_to_carry_forward_base}</span>
      </button>)}

@@ -66,7 +66,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal
+from app.db import Base, engine, get_db, SessionLocal, assert_runtime_role_is_not_privileged
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership
 from app.order_service import (
@@ -91,6 +91,9 @@ from app.security import get_current_user, require_roles, _get_redis_client
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize shared platform resources during the FastAPI lifespan."""
+    # FORCE ROW LEVEL SECURITY does not constrain PostgreSQL superusers or
+    # BYPASSRLS roles. Never serve tenant data with such runtime credentials.
+    assert_runtime_role_is_not_privileged(engine)
     Base.metadata.create_all(bind=engine)
     if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
         from scripts.seed_agent_service import main as seed_agent_service

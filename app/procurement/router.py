@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db, set_tenant_context
+from app.procurement.company_bootstrap import provision_default_agent_profiles
 from app.config import settings
 from app.models import User
 from app.procurement.models import (
@@ -198,22 +199,9 @@ def create_company(
         # The new owner membership is now persisted and active; only now bind
         # the same Session to the newly created company's tenant scope.
         set_tenant_context(db, company.id)
-        # Provision the six company-scoped NOVA workflow roles. These are
-        # profiles for the shared platform runtime, not six new Agentverse agents.
-        for agent_key in (
-            "procurement_manager",
-            "quotation_analysis",
-            "negotiation",
-            "purchase_orders",
-            "supplier_follow_up",
-            "inventory_demand_forecasting",
-        ):
-            db.add(AgentInstructionProfile(
-                company_id=company.id,
-                agent_key=agent_key,
-                instructions="",
-                updated_by=user.id,
-            ))
+        # Provision the fixed default agent profiles through the same
+        # idempotent helper used by the two approved-registration paths.
+        provision_default_agent_profiles(db, company.id, user.id)
         db.commit()
         db.refresh(company)
     except IntegrityError:

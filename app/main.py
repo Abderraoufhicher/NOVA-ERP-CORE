@@ -68,7 +68,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal
+from app.db import Base, engine, get_db, SessionLocal, assert_runtime_role_is_not_privileged
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership
 from app.order_service import (
@@ -92,7 +92,10 @@ from app.security import get_current_user, require_roles, _get_redis_client
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize resources without allowing ORM DDL to manage production PostgreSQL."""
+    """Initialize resources without allowing unsafe PostgreSQL runtime credentials."""
+    # RLS never constrains superusers or roles with BYPASSRLS. Refuse to serve
+    # requests until the API uses a least-privilege PostgreSQL login.
+    assert_runtime_role_is_not_privileged(engine)
     if engine.dialect.name == "postgresql":
         # PostgreSQL schema changes are owned by Alembic, never create_all().
         alembic_config = AlembicConfig("alembic.ini")

@@ -29,6 +29,7 @@ from app.procurement.accounts_models import (
     ChequeRequest, ChequeRequestAttachment,
 )
 from app.procurement.bank_models import BankAccount
+from app.procurement.finance_models import SupplierAdvanceApplication
 from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
@@ -63,8 +64,17 @@ def _attachment_content_disposition(value: str | None) -> str:
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
-CLERK_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
-MANAGER_ROLES = ("company_admin", "accounts_manager")
+# Enterprise batch 5: finance_manager operates/approves finance and
+# may prepare/post GL journals; general_manager reads and approves.
+# Procurement roles are deliberately absent: they cannot approve or
+# post supplier invoices.
+CLERK_ROLES = ("company_admin", "finance_manager", "general_manager",
+               "accounts_manager", "accounts_clerk")
+MANAGER_ROLES = ("company_admin", "finance_manager", "accounts_manager")
+APPROVER_ROLES = ("company_admin", "finance_manager", "general_manager",
+                  "accounts_manager")
+# Only these roles may approve an invoice above the PO-eligible amount.
+OVER_PO_EXCEPTION_ROLES = ("finance_manager", "general_manager")
 
 
 def _ap_base_currency_amount(amount: Decimal, exchange_rate: Decimal) -> Decimal:
@@ -87,7 +97,14 @@ def _ap_installment_carrying_base_amount(
     if not installments or all(row.id != installment.id for row in installments):
         raise HTTPException(409, "The installment is not part of the supplier invoice payment schedule")
 
-    expected_total = _invoice_net_payable_amount(db, invoice)
+    # A schedule created after an unallocated advance application is
+    # net of that application; the remaining AP carrying value is too.
+    expected_total = (
+        _invoice_net_payable_amount(db, invoice)
+        - _advance_applied_total(db, invoice.company_id,
+                                 invoice_id=invoice.id,
+                                 unallocated_only=True)
+    ).quantize(Decimal("0.0001"))
     scheduled_total = sum(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in installments),
         Decimal("0"),
@@ -127,6 +144,27 @@ def _active_installment_payment_total(db: Session, company_id: str, installment_
             AccountsInstallmentPayment.status != "reversed",
         )).all()
     ), Decimal("0"))
+
+
+def _advance_applied_total(db: Session, company_id: str, *,
+                           invoice_id: str | None = None,
+                           installment_id: str | None = None,
+                           unallocated_only: bool = False) -> Decimal:
+    """Active (non-reversed) supplier-advance applications."""
+    stmt = select(SupplierAdvanceApplication).where(
+        SupplierAdvanceApplication.company_id == company_id,
+        SupplierAdvanceApplication.status == "applied")
+    if invoice_id:
+        stmt = stmt.where(
+            SupplierAdvanceApplication.invoice_id == invoice_id)
+    if installment_id:
+        stmt = stmt.where(
+            SupplierAdvanceApplication.installment_id == installment_id)
+    if unallocated_only:
+        stmt = stmt.where(
+            SupplierAdvanceApplication.installment_id.is_(None))
+    return sum((Decimal(str(row.amount)).quantize(Decimal("0.0001"))
+                for row in db.scalars(stmt).all()), Decimal("0"))
 
 
 def _reject_payment_if_cheque_reserved(db: Session, company_id: str, installment_id: str):
@@ -380,9 +418,19 @@ def preview_invoice_inventory_tax_replay(
     )
 
 
+def _approval_state(row: AccountsInvoice) -> str:
+    if row.status == "pending_review":
+        return ("pending_approval" if row.submitted_for_approval_at
+                else "registered")
+    return row.status
+
+
 def _out(row: AccountsInvoice, db: Session | None = None):
     withholding_total = _invoice_withholding_total(db, row.id) if db is not None else Decimal("0")
     reverse_charge_total = _invoice_reverse_charge_total(db, row.id) if db is not None else Decimal("0")
+    advance_applied = (
+        _advance_applied_total(db, row.company_id, invoice_id=row.id)
+        if db is not None else Decimal("0"))
     return {
         "id": row.id, "company_id": row.company_id,
         "purchase_order_id": row.purchase_order_id,
@@ -395,6 +443,18 @@ def _out(row: AccountsInvoice, db: Session | None = None):
         "net_payable_amount": str((Decimal(str(row.total_amount)) - withholding_total).quantize(Decimal("0.0001"))),
         "reverse_charge_total": str(reverse_charge_total),
         "status": row.status,
+        "approval_state": _approval_state(row),
+        "submitted_for_approval_by": row.submitted_for_approval_by,
+        "submitted_for_approval_at": row.submitted_for_approval_at,
+        "advance_applied_amount": str(advance_applied.quantize(Decimal("0.0001"))),
+        "over_po_exception": (
+            {
+                "approved_by": row.over_po_exception_approved_by,
+                "approved_at": row.over_po_exception_approved_at,
+                "reason": row.over_po_exception_reason,
+                "eligible_amount": str(row.over_po_eligible_amount),
+                "cumulative_amount": str(row.over_po_cumulative_amount),
+            } if row.over_po_exception_approved_by else None),
         "match_status": row.match_status, "match_notes": row.match_notes,
         "original_filename": row.original_filename, "content_type": row.content_type,
         "file_size": row.file_size, "uploaded_by": row.uploaded_by,
@@ -687,6 +747,12 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
 
 class InvoiceReview(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
+    # Approve above the PO-eligible amount (cumulative billed exceeds
+    # the PO total incl. tax/discount/amendments, or exceeds received
+    # value). Only finance_manager / general_manager, reason required
+    # and recorded on the invoice.
+    over_po_exception: bool = False
+    exception_reason: str | None = Field(default=None, max_length=2000)
 
 
 class InvoiceLineInput(BaseModel):
@@ -1481,14 +1547,27 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
                 paid_amount = Decimal(str(row.amount)) if active_entry.status == "posted" else Decimal("0")
                 pending_amount = Decimal("0") if active_entry.status == "posted" else Decimal(str(row.amount))
     installment_amount = Decimal(str(row.amount)).quantize(Decimal("0.0001"))
+    advance_applied = Decimal("0")
+    if db is not None:
+        advance_company_id = db.scalar(select(AccountsInvoice.company_id).where(
+            AccountsInvoice.id == row.invoice_id))
+        if advance_company_id:
+            advance_applied = _advance_applied_total(
+                db, advance_company_id, installment_id=row.id)
+        if advance_applied > 0 and pending_amount == 0:
+            if paid_amount + advance_applied >= installment_amount:
+                status = "paid"
+            elif paid_amount == 0:
+                status = "partially_paid"
     return {
         "id": row.id, "invoice_id": row.invoice_id,
         "amount": row.amount, "due_date": row.due_date,
         "status": status,
         "paid_amount": str(paid_amount.quantize(Decimal("0.0001"))),
+        "advance_applied_amount": str(advance_applied.quantize(Decimal("0.0001"))),
         "pending_ledger_amount": str(pending_amount.quantize(Decimal("0.0001"))),
-        "remaining_amount": str(max(Decimal("0"), installment_amount - paid_amount)),
-        "available_amount": str(max(Decimal("0"), installment_amount - paid_amount - pending_amount)),
+        "remaining_amount": str(max(Decimal("0"), installment_amount - paid_amount - advance_applied)),
+        "available_amount": str(max(Decimal("0"), installment_amount - paid_amount - pending_amount - advance_applied)),
         "payments": payments_out,
         "payment_journal_id": payment_journal_id, "payment_journal_status": payment_journal_status,
         "external_payment_reference": row.external_payment_reference,
@@ -1545,8 +1624,13 @@ def supplier_ap_aging(
         ).order_by(AccountsInstallment.due_date, AccountsInstallment.id)).all()
 
         if not installments:
-            # Invoice total is already net of withholding and reverse charge.
-            unscheduled = _invoice_net_payable_amount(db, invoice)
+            # Invoice total is already net of withholding and reverse
+            # charge; applied supplier advances already settled part.
+            unscheduled = (
+                _invoice_net_payable_amount(db, invoice)
+                - _advance_applied_total(db, company_id,
+                                         invoice_id=invoice.id)
+            ).quantize(Decimal("0.0001"))
             if unscheduled:
                 key = (invoice.currency, "unscheduled")
                 totals[key] = totals.get(key, Decimal("0")) + unscheduled
@@ -1605,6 +1689,19 @@ def supplier_ap_aging(
                     ) or 0
                     settled += Decimal(str(reversal_net))
 
+            for application in db.scalars(select(SupplierAdvanceApplication).where(
+                    SupplierAdvanceApplication.company_id == company_id,
+                    SupplierAdvanceApplication.installment_id == installment.id,
+                    SupplierAdvanceApplication.status == "applied",
+                    SupplierAdvanceApplication.application_date <= cutoff)).all():
+                application_journal = db.scalar(select(JournalEntry).where(
+                    JournalEntry.company_id == company_id,
+                    JournalEntry.id == application.journal_entry_id,
+                    JournalEntry.status == "posted",
+                    JournalEntry.entry_date <= cutoff)) \
+                    if application.journal_entry_id else None
+                if application_journal is not None:
+                    settled += Decimal(str(application.amount))
             outstanding = (Decimal(str(installment.amount)) - settled).quantize(Decimal("0.0001"))
             if outstanding == 0:
                 continue
@@ -2140,10 +2237,17 @@ def schedule_installments(company_id: str, invoice_id: str, payload: Installment
     if existing:
         raise HTTPException(409, "A payment schedule already exists; existing installments cannot be overwritten")
     total = sum((item.amount for item in payload.installments), Decimal("0"))
-    # Invoice total already represents the net supplier payable.
-    expected_payable = _invoice_net_payable_amount(db, invoice)
+    # Invoice total already represents the net supplier payable; an
+    # advance applied before scheduling already settled part of it.
+    expected_payable = (
+        _invoice_net_payable_amount(db, invoice)
+        - _advance_applied_total(db, company_id, invoice_id=invoice.id,
+                                 unallocated_only=True)
+    ).quantize(Decimal("0.0001"))
+    if expected_payable <= 0:
+        raise HTTPException(409, "This invoice is fully settled by supplier advances; no payment schedule is needed")
     if total != expected_payable:
-        raise HTTPException(422, "Installment amounts must add up exactly to the supplier net payable after withholding")
+        raise HTTPException(422, "Installment amounts must add up exactly to the supplier net payable after withholding and applied supplier advances")
     rows = []
     for item in payload.installments:
         row = AccountsInstallment(
@@ -2372,7 +2476,9 @@ def record_installment_partial_payment(
         Decimal("0"),
     )
     invoice_total = _invoice_net_payable_amount(db, invoice)
-    if scheduled_total != invoice_total:
+    unallocated_applied = _advance_applied_total(
+        db, company_id, invoice_id=invoice.id, unallocated_only=True)
+    if scheduled_total + unallocated_applied != invoice_total:
         raise HTTPException(409, "The installment schedule no longer equals the supplier invoice net payable")
 
     invoice_active_total = Decimal("0")
@@ -2394,8 +2500,12 @@ def record_installment_partial_payment(
     amount = payload.amount.quantize(Decimal("0.0001"))
     installment_amount = Decimal(str(installment.amount)).quantize(Decimal("0.0001"))
     current_total = _active_installment_payment_total(db, company_id, installment.id)
-    if current_total + amount > installment_amount:
-        raise HTTPException(422, "The payment exceeds the remaining amount of this installment")
+    applied_here = _advance_applied_total(
+        db, company_id, installment_id=installment.id)
+    if current_total + applied_here + amount > installment_amount:
+        raise HTTPException(422, "The payment exceeds the remaining amount of this installment after applied supplier advances")
+    invoice_active_total += _advance_applied_total(
+        db, company_id, invoice_id=invoice.id)
     if invoice_active_total + amount > invoice_total:
         raise HTTPException(422, "The payment would exceed the remaining supplier invoice payable")
 
@@ -3020,8 +3130,43 @@ def download_invoice(company_id: str, invoice_id: str, db: Session = Depends(get
         headers={"Content-Disposition": _attachment_content_disposition(row.original_filename)})
 
 
+def _po_eligible_amounts(db: Session, row: AccountsInvoice) -> dict:
+    """PO-eligible ceiling for cumulative supplier billing.
+
+    The PO header total already reflects line/header discounts, tax
+    and every approved amendment (amendments recompute it), so it is
+    the eligible amount. Partial invoices accumulate against it.
+    """
+    if row.purchase_order_id:
+        po = db.scalar(select(PurchaseOrder).where(
+            PurchaseOrder.id == row.purchase_order_id,
+            PurchaseOrder.company_id == row.company_id))
+        po_filter = AccountsInvoice.purchase_order_id == row.purchase_order_id
+    elif row.manual_purchase_order_id:
+        po = db.scalar(select(ManualPurchaseOrder).where(
+            ManualPurchaseOrder.id == row.manual_purchase_order_id,
+            ManualPurchaseOrder.company_id == row.company_id))
+        po_filter = (
+            AccountsInvoice.manual_purchase_order_id
+            == row.manual_purchase_order_id)
+    else:
+        return {"eligible_amount": None, "cumulative_amount": None,
+                "excess_amount": Decimal("0")}
+    cumulative = Decimal(str(db.scalar(
+        select(func.coalesce(func.sum(AccountsInvoice.total_amount), 0))
+        .where(AccountsInvoice.company_id == row.company_id, po_filter,
+               AccountsInvoice.status.notin_(("rejected", "reversed"))))
+        or 0)).quantize(Decimal("0.0001"))
+    eligible = (Decimal(str(po.total_amount)).quantize(Decimal("0.0001"))
+                if po is not None else None)
+    excess = (max(Decimal("0"), cumulative - eligible)
+              if eligible is not None else Decimal("0"))
+    return {"eligible_amount": eligible, "cumulative_amount": cumulative,
+            "excess_amount": excess}
+
+
 def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Session, user: User, decision: str):
-    _member(db, company_id, user, MANAGER_ROLES)
+    member = _member(db, company_id, user, APPROVER_ROLES)
     row = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id, AccountsInvoice.company_id == company_id
     ).with_for_update())
@@ -3029,12 +3174,51 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
         raise HTTPException(404, "Invoice not found")
     if row.status != "pending_review":
         raise HTTPException(409, "Only pending invoices can be reviewed")
-    _enforce_maker_checker(db, company_id, user, (row.uploaded_by,), MANAGER_ROLES,
-                           "approve or reject")
+    _enforce_maker_checker(
+        db, company_id, user,
+        (row.uploaded_by, row.submitted_for_approval_by),
+        APPROVER_ROLES, "approve or reject")
     if decision == "approved":
         _refresh_match(db, row)
-    if decision == "approved" and row.match_status not in ("matched", "po_only", "price_variance"):
-        raise HTTPException(409, "Resolve purchase order matching exceptions and wait for GRN before approval")
+        amounts = _po_eligible_amounts(db, row)
+        over_eligible = (
+            amounts["excess_amount"] > 0
+            or row.match_status == "awaiting_receipt")
+        if row.match_status not in ("matched", "po_only", "price_variance") \
+                or amounts["excess_amount"] > 0:
+            # Above the PO-eligible amount (or ahead of receipts) the
+            # invoice can only be approved as a recorded exception by
+            # finance_manager / general_manager. Other match failures
+            # (currency, arithmetic, wrong PO) are never exceptionable.
+            if not payload.over_po_exception:
+                if amounts["excess_amount"] > 0:
+                    raise HTTPException(
+                        409,
+                        "Cumulative supplier invoices "
+                        f"({amounts['cumulative_amount']}) exceed the "
+                        f"PO-eligible amount ({amounts['eligible_amount']}); "
+                        "a finance_manager or general_manager may approve "
+                        "with over_po_exception and a recorded reason")
+                raise HTTPException(409, "Resolve purchase order matching exceptions and wait for GRN before approval")
+            if member.role not in OVER_PO_EXCEPTION_ROLES:
+                raise HTTPException(
+                    403, "Only finance_manager or general_manager may "
+                         "approve an over-PO exception")
+            if not (payload.exception_reason
+                    and payload.exception_reason.strip()):
+                raise HTTPException(
+                    422, "An exception reason is required to approve "
+                         "above the PO-eligible amount")
+            if not over_eligible or row.match_status not in (
+                    "exception", "awaiting_receipt"):
+                raise HTTPException(
+                    409, "This matching failure cannot be approved as "
+                         "an over-PO exception")
+            row.over_po_exception_approved_by = user.id
+            row.over_po_exception_approved_at = datetime.now(timezone.utc)
+            row.over_po_exception_reason = payload.exception_reason.strip()
+            row.over_po_eligible_amount = amounts["eligible_amount"]
+            row.over_po_cumulative_amount = amounts["cumulative_amount"]
     if decision == "approved" and row.match_status in ("po_only", "price_variance") and not (payload.note and payload.note.strip()):
         if row.match_status == "price_variance":
             raise HTTPException(422, "A manager review note is required to approve an invoice with a purchase-price variance")
@@ -3045,6 +3229,29 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
     row.review_note = payload.note.strip() if payload.note else None
     db.commit()
     db.refresh(row)
+    return _out(row, db)
+
+
+@router.post("/{invoice_id}/submit-for-approval")
+def submit_invoice_for_approval(company_id: str, invoice_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """registered -> pending_approval (legacy status stays
+    pending_review; approval_state exposes the staging)."""
+    _member(db, company_id, user)
+    row = db.scalar(select(AccountsInvoice).where(
+        AccountsInvoice.id == invoice_id,
+        AccountsInvoice.company_id == company_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Invoice not found")
+    if row.status != "pending_review":
+        raise HTTPException(
+            409, "Only a registered (pending review) invoice can be "
+                 "submitted for approval")
+    if row.submitted_for_approval_at is None:
+        row.submitted_for_approval_by = user.id
+        row.submitted_for_approval_at = datetime.now(timezone.utc)
+        _refresh_match(db, row)
+        db.commit()
+        db.refresh(row)
     return _out(row, db)
 
 
@@ -3823,6 +4030,8 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
     )
     if active_installment_payment:
         raise HTTPException(409, "An active supplier payment already exists for this installment; reconcile or reverse it before requesting a cheque")
+    if _advance_applied_total(db, company_id, installment_id=installment.id) > 0:
+        raise HTTPException(409, "A supplier advance was applied to this installment; pay the remaining balance by partial payment instead of a full-installment cheque")
     if payload.amount != Decimal(str(installment.amount)):
         raise HTTPException(422, "Cheque request amount must equal the installment amount; partial installment payments are not supported")
     duplicate = db.scalar(

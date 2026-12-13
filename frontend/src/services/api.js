@@ -1282,3 +1282,24 @@ export async function getSupplierPurchaseHistory(companyId, supplierId, projectI
   const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
   return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/purchase-history${query}`);
 }
+
+// FINANCE + FIXED ASSETS (enterprise batch 5)
+const financePath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/finance${suffix}`;
+const fixedAssetsPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/fixed-assets${suffix}`;
+export async function getSupplierAdvances(companyId) { return request(financePath(companyId, "/supplier-advances")); }
+export async function createSupplierAdvance(companyId, payload) { return postJson(financePath(companyId, "/supplier-advances"), payload); }
+export async function applySupplierAdvance(companyId, advanceId, payload) {
+  return postJson(financePath(companyId, `/supplier-advances/${encodeURIComponent(advanceId)}/apply`), payload);
+}
+export async function getSupplierAdvancesOutstanding(companyId) { return request(financePath(companyId, "/supplier-advances/outstanding")); }
+export async function getPayablesReceivables(companyId, params = {}) {
+  const query = new URLSearchParams(params).toString();
+  return request(financePath(companyId, `/payables-receivables${query ? `?${query}` : ""}`));
+}
+export async function getFixedAssets(companyId) { return request(fixedAssetsPath(companyId)); }
+export async function createFixedAsset(companyId, payload) { return postJson(fixedAssetsPath(companyId), payload); }
+export async function capitalizeFixedAsset(companyId, payload) { return postJson(fixedAssetsPath(companyId, "/capitalize"), payload); }
+export async function runDepreciation(companyId, payload) { return postJson(fixedAssetsPath(companyId, "/depreciation-runs"), payload); }
+export async function fixedAssetAction(companyId, assetId, action, payload = {}) {
+  return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/${action}`), payload);
+}

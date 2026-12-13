@@ -25,8 +25,11 @@ from app.procurement.general_ledger_models import (
 from app.security import get_current_user
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/ledger", tags=["General Ledger"])
-READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
-WRITE_ROLES = ("company_admin", "accounts_manager")
+# Enterprise batch 5: finance_manager is a finance poster (matrix
+# finance OPERATE_APPROVE); general_manager reads. Procurement roles
+# still have no GL access, so they cannot post supplier invoices.
+READ_ROLES = ("company_admin", "finance_manager", "general_manager", "accounts_manager", "accounts_clerk")
+WRITE_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 Q4 = Decimal("0.0001")
 Q8 = Decimal("0.00000001")
 
@@ -36,7 +39,13 @@ DEFAULT_ACCOUNTS = (
     ("1100", "Trade receivables", "asset", "debit", "accounts_receivable"),
     ("1200", "Inventory", "asset", "debit", "inventory"),
     ("1300", "Prepayments", "asset", "debit", "prepayments"),
+    ("1350", "Supplier advances", "asset", "debit", "supplier_advances"),
     ("1400", "Input VAT recoverable", "asset", "debit", "vat_input"),
+    ("1500", "Fixed assets at cost", "asset", "debit", "fixed_assets"),
+    # Contra-asset: credited by depreciation journals, so its balance
+    # nets against fixed assets. Normal balance stays debit because
+    # ck_ledger_account_normal_side ties it to the account type.
+    ("1510", "Accumulated depreciation", "asset", "debit", "accumulated_depreciation"),
     ("2000", "Trade payables", "liability", "credit", "accounts_payable"),
     ("2100", "Tax payable", "liability", "credit", "tax_payable"),
     ("2200", "Accrued expenses", "liability", "credit", "accruals"),
@@ -50,7 +59,11 @@ DEFAULT_ACCOUNTS = (
     ("4100", "Other income", "revenue", "credit", "other_income"),
     ("5000", "Cost of goods sold", "expense", "debit", "cogs"),
     ("5100", "Inventory purchase price variance", "expense", "debit", "purchase_price_variance"),
+    ("4200", "Gain on asset disposal", "revenue", "credit", "asset_disposal_gain"),
     ("6000", "Operating expenses", "expense", "debit", "operating_expenses"),
+    ("6100", "Depreciation expense", "expense", "debit", "depreciation_expense"),
+    ("6110", "Impairment loss", "expense", "debit", "impairment_loss"),
+    ("6120", "Loss on asset disposal", "expense", "debit", "asset_disposal_loss"),
     ("6200", "Salaries and wages", "expense", "debit", "payroll_expense"),
     ("7000", "Foreign exchange gain", "revenue", "credit", "fx_gain"),
     ("7100", "Foreign exchange loss", "expense", "debit", "fx_loss"),
@@ -65,7 +78,10 @@ DEFAULT_ACCOUNTS = (
 # year_end_close is deliberately exempt: it has its own prepare/finalize
 # controlled workflow with period locking.
 _SYSTEM_REFERENCE_TYPES = frozenset({
-    "supplier_invoice", "supplier_payment", "ar_invoice", "ar_payment",
+    "supplier_invoice", "supplier_payment", "supplier_advance",
+    "supplier_advance_application", "fixed_asset_depreciation",
+    "fixed_asset_disposal", "fixed_asset_impairment",
+    "fixed_asset_acquisition", "ar_invoice", "ar_payment",
     "ar_credit_note", "payroll_run", "expense_claim", "opening_balance",
     "opening_balance_batch", "inventory_cost", "bank_transfer",
     "bank_statement_line", "bank_fx_revaluation", "year_end_close",
@@ -77,7 +93,10 @@ _SYSTEM_REFERENCE_TYPES = frozenset({
 _RESERVED_IDEMPOTENCY_PREFIXES = (
     "reversal:", "year-end-close:", "bank-transfer:", "bank-statement-line:",
     "inventory_cost:", "inventory-cost:", "bank-fx-entry:", "bank-fx:",
-    "ap-invoice:", "ap-payment:", "ar-invoice:", "ar-payment:",
+    "ap-invoice:", "ap-payment:", "supplier-advance:", "advance-application:",
+    "fixed-asset-depreciation:", "fixed-asset-disposal:",
+    "fixed-asset-impairment:", "fixed-asset-acquisition:",
+    "ar-invoice:", "ar-payment:",
     "ar-credit-note:", "opening-balance:", "opening_balance_batch:",
     "nova-inventory-opening:", "nova-stock-", "nova-tax-return-reversal:",
 )
@@ -246,9 +265,12 @@ def create_account(company_id: str, payload: AccountCreate, user: User = Depends
     system_key = payload.system_key.strip().lower() if payload.system_key else None
     allowed_system_keys = {
         "cash", "bank", "accounts_receivable", "inventory", "prepayments",
+        "supplier_advances", "fixed_assets", "accumulated_depreciation",
         "vat_input", "accounts_payable", "tax_payable", "accruals", "equity",
         "retained_earnings", "opening_balance_equity", "sales", "other_income", "cogs",
         "operating_expenses", "purchase_price_variance", "fx_gain", "fx_loss",
+        "depreciation_expense", "impairment_loss", "asset_disposal_gain",
+        "asset_disposal_loss",
         "payroll_payable", "employee_reimbursements_payable", "payroll_deductions_payable", "payroll_expense",
     }
     if system_key and system_key not in allowed_system_keys:
@@ -263,11 +285,15 @@ def create_account(company_id: str, payload: AccountCreate, user: User = Depends
     expected_system_type = {
         "cash": "asset", "bank": "asset", "accounts_receivable": "asset",
         "inventory": "asset", "prepayments": "asset", "vat_input": "asset",
+        "supplier_advances": "asset", "fixed_assets": "asset",
+        "accumulated_depreciation": "asset",
         "accounts_payable": "liability", "tax_payable": "liability", "accruals": "liability",
         "payroll_payable": "liability", "employee_reimbursements_payable": "liability", "payroll_deductions_payable": "liability",
         "equity": "equity", "retained_earnings": "equity", "opening_balance_equity": "equity",
         "sales": "revenue", "other_income": "revenue", "fx_gain": "revenue",
         "cogs": "expense", "operating_expenses": "expense",
+        "depreciation_expense": "expense", "impairment_loss": "expense",
+        "asset_disposal_loss": "expense", "asset_disposal_gain": "revenue",
         "purchase_price_variance": "expense", "fx_loss": "expense", "payroll_expense": "expense",
     }
     if system_key and kind != expected_system_type[system_key]:
@@ -632,7 +658,10 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
         raise HTTPException(422, "Currency must be a three-letter ISO code")
     reference_type = (payload.reference_type or "").strip().lower()
     if reference_type in (
-        "supplier_invoice", "supplier_payment", "ar_invoice", "ar_payment",
+        "supplier_invoice", "supplier_payment", "supplier_advance",
+        "supplier_advance_application", "fixed_asset_depreciation",
+        "fixed_asset_disposal", "fixed_asset_impairment",
+        "fixed_asset_acquisition", "ar_invoice", "ar_payment",
         "ar_credit_note", "reversal", "payroll_run", "expense_claim",
         "opening_balance", "opening_balance_batch", "inventory_cost",
         "year_end_close", "bank_fx_revaluation",
@@ -977,7 +1006,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
         return _entry_out(db, row)
     # AP/AR control balances must only move through their subledger workflows.
     # Reversals remain allowed so legacy/manual postings can be corrected.
-    if row.reference_type not in ("supplier_invoice", "supplier_payment", "ar_invoice", "ar_payment", "ar_credit_note", "reversal"):
+    if row.reference_type not in ("supplier_invoice", "supplier_payment", "supplier_advance_application", "ar_invoice", "ar_payment", "ar_credit_note", "reversal"):
         control_account_line = db.scalar(
             select(JournalLine.id)
             .join(LedgerAccount, LedgerAccount.id == JournalLine.account_id)
@@ -1184,6 +1213,57 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
         ))
         if reversed_invoice:
             raise HTTPException(409, "The supplier invoice journal has been reversed")
+    elif row.reference_type in ("supplier_advance",
+                                "supplier_advance_application",
+                                "fixed_asset_depreciation",
+                                "fixed_asset_disposal",
+                                "fixed_asset_impairment",
+                                "fixed_asset_acquisition"):
+        # Enterprise batch 5 subledger guards: a cancelled advance, a
+        # reversed application or a disposed asset must not let its
+        # stale draft journal post afterwards.
+        from app.procurement.finance_models import (
+            FixedAsset, FixedAssetDepreciationRun, SupplierAdvance,
+            SupplierAdvanceApplication)
+        if row.reference_type == "supplier_advance":
+            advance = db.scalar(select(SupplierAdvance).where(
+                SupplierAdvance.company_id == company_id,
+                SupplierAdvance.id == row.reference_id).with_for_update())
+            if advance is None or advance.status == "cancelled" \
+                    or advance.journal_entry_id != row.id:
+                raise HTTPException(409, "The supplier advance is cancelled or no longer linked to this journal")
+        elif row.reference_type == "supplier_advance_application":
+            applications = db.scalars(
+                select(SupplierAdvanceApplication).where(
+                    SupplierAdvanceApplication.company_id == company_id,
+                    SupplierAdvanceApplication.journal_entry_id == row.id,
+                ).with_for_update()).all()
+            if not applications or any(
+                    a.status != "applied" for a in applications):
+                raise HTTPException(409, "The advance application was reversed; its journal cannot post")
+            source_invoice = db.scalar(select(AccountsInvoice).where(
+                AccountsInvoice.company_id == company_id,
+                AccountsInvoice.id == applications[0].invoice_id,
+            ).with_for_update())
+            if source_invoice is None or source_invoice.status != "approved":
+                raise HTTPException(409, "The supplier invoice is no longer approved for advance application")
+        elif row.reference_type == "fixed_asset_depreciation":
+            run = db.scalar(select(FixedAssetDepreciationRun).where(
+                FixedAssetDepreciationRun.company_id == company_id,
+                FixedAssetDepreciationRun.journal_entry_id == row.id,
+            ).with_for_update())
+            if run is None or run.status != "prepared":
+                raise HTTPException(409, "The depreciation run is missing or reversed")
+        else:
+            asset = db.scalar(select(FixedAsset).where(
+                FixedAsset.company_id == company_id,
+                FixedAsset.id == row.reference_id).with_for_update())
+            if asset is None:
+                raise HTTPException(409, "The fixed asset source is missing")
+            if row.reference_type == "fixed_asset_disposal" and (
+                    asset.disposal_journal_entry_id != row.id
+                    or asset.status not in ("disposed", "sold")):
+                raise HTTPException(409, "The asset disposal is no longer linked to this journal")
     elif row.reference_type == "ar_invoice":
         from app.procurement.ar_models import ARInvoice
         source_invoice = db.scalar(select(ARInvoice).where(
@@ -1895,6 +1975,20 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                     AccountsInstallment.paid_at.is_not(None),
                 ),
             ).limit(1))
+            from app.procurement.finance_models import (
+                SupplierAdvanceApplication)
+            active_advance_application = db.scalar(
+                select(SupplierAdvanceApplication.id).where(
+                    SupplierAdvanceApplication.company_id == company_id,
+                    SupplierAdvanceApplication.invoice_id
+                    == original_for_fx.reference_id,
+                    SupplierAdvanceApplication.status == "applied",
+                ).limit(1))
+            if active_advance_application:
+                raise HTTPException(
+                    409,
+                    "Reverse applied supplier advances before posting the supplier invoice reversal",
+                )
             if active_partial_payment or legacy_paid_installment:
                 raise HTTPException(
                     409,
@@ -2332,6 +2426,8 @@ def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, us
     )
     if payload.entry_date < original.entry_date:
         raise HTTPException(422, "A journal reversal cannot be dated before its original posting")
+    if original.reference_type in ("supplier_advance", "supplier_advance_application", "fixed_asset_depreciation", "fixed_asset_disposal", "fixed_asset_impairment", "fixed_asset_acquisition"):
+        raise HTTPException(409, "Use the supplier-advance / fixed-asset correction workflow; direct GL reversal would desynchronize the subledger")
     if original.reference_type in ("ar_invoice", "payroll_run", "expense_claim", "opening_balance", "opening_balance_batch"):
         raise HTTPException(409, "Use the source HR/expense correction workflow; direct GL reversal would desynchronize the subledger")
     if original.reference_type == "year_end_close":

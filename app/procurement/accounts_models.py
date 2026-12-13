@@ -70,6 +70,20 @@ class AccountsInvoice(Base):
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_note: Mapped[str | None] = mapped_column(Text)
+    # Enterprise batch 5: explicit approval staging. ``status`` keeps
+    # its legacy values (pending_review/approved/rejected/reversed) so
+    # every existing workflow is unchanged; the API exposes
+    # approval_state registered -> pending_approval -> approved/rejected
+    # derived from these stamps. Over-PO exception approval (only
+    # finance_manager / general_manager, with a recorded reason) is
+    # stamped here with the eligible/cumulative amounts it approved.
+    submitted_for_approval_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    submitted_for_approval_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    over_po_exception_approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    over_po_exception_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    over_po_exception_reason: Mapped[str | None] = mapped_column(Text)
+    over_po_eligible_amount: Mapped[float | None] = mapped_column(Numeric(18, 4))
+    over_po_cumulative_amount: Mapped[float | None] = mapped_column(Numeric(18, 4))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 

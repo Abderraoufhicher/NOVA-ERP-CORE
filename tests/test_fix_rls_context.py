@@ -148,6 +148,20 @@ def test_migration_table_list_matches_models():
     assert "ENABLE ROW LEVEL SECURITY" in ent_d_source
     assert "FORCE ROW LEVEL SECURITY" in ent_d_source
     assert "tenant_isolation" in ent_d_source
+    # Batch 5 (ent20261213e) covers finance/fixed-asset tables the same way.
+    ent_e_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions"
+        / "ent20261213e_finance_fixed_assets.py"
+    )
+    spec_e = importlib.util.spec_from_file_location("ent_e_migration", ent_e_path)
+    ent_e = importlib.util.module_from_spec(spec_e)
+    spec_e.loader.exec_module(ent_e)
+    assert ent_e.down_revision == "ent20261213d"
+    ent_e_source = ent_e_path.read_text()
+    assert "ENABLE ROW LEVEL SECURITY" in ent_e_source
+    assert "FORCE ROW LEVEL SECURITY" in ent_e_source
+    assert "tenant_isolation" in ent_e_source
     model_tables = {
         name for name, table in Base.metadata.tables.items()
         if "company_id" in table.c
@@ -158,6 +172,7 @@ def test_migration_table_list_matches_models():
         | set(ent_b.NEW_TABLES)
         | set(ent_c.NEW_TABLES)
         | set(ent_d.NEW_TABLES)
+        | set(ent_e.NEW_TABLES)
     )
     assert covered == model_tables
     # No table is double-covered or listed twice.
@@ -171,6 +186,12 @@ def test_migration_table_list_matches_models():
     assert not set(ent_d.NEW_TABLES) & set(ent.NEW_TABLES)
     assert not set(ent_d.NEW_TABLES) & set(ent_b.NEW_TABLES)
     assert not set(ent_d.NEW_TABLES) & set(ent_c.NEW_TABLES)
+    assert not set(ent_e.NEW_TABLES) & set(migration.COMPANY_TABLES)
+    assert not set(ent_e.NEW_TABLES) & set(ent.NEW_TABLES)
+    assert not set(ent_e.NEW_TABLES) & set(ent_b.NEW_TABLES)
+    assert not set(ent_e.NEW_TABLES) & set(ent_c.NEW_TABLES)
+    assert not set(ent_e.NEW_TABLES) & set(ent_d.NEW_TABLES)
+    assert len(ent_e.NEW_TABLES) == len(set(ent_e.NEW_TABLES))
     assert len(ent_d.NEW_TABLES) == len(set(ent_d.NEW_TABLES))
     assert len(ent_c.NEW_TABLES) == len(set(ent_c.NEW_TABLES))
     assert len(migration.COMPANY_TABLES) == len(set(migration.COMPANY_TABLES))

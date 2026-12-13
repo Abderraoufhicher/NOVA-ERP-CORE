@@ -68,6 +68,10 @@ from app.procurement.enterprise_projects import (
     router as enterprise_projects_router,
     supplier_router as enterprise_supplier_history_router,
 )
+from app.procurement.enterprise_finance import (
+    assets_router as enterprise_fixed_assets_router,
+    finance_router as enterprise_finance_router,
+)
 from app.platform_admin import router as platform_admin_router
 from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
@@ -196,6 +200,8 @@ app.include_router(enterprise_procurement_router)
 app.include_router(enterprise_sales_router)
 app.include_router(enterprise_projects_router)
 app.include_router(enterprise_supplier_history_router)
+app.include_router(enterprise_finance_router)
+app.include_router(enterprise_fixed_assets_router)
 app.include_router(platform_admin_router)
 
 # Supplier award decisions and approval workflow

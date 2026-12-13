@@ -87,6 +87,7 @@ def _member(db: Session, company_id: str, user: User):
     ))
     if membership is None or membership.role not in READ_ROLES:
         raise HTTPException(status_code=403, detail="Active company membership is required")
+    set_tenant_context(db, company_id)
     return membership
 
 

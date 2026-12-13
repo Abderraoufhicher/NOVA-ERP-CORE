@@ -1,8 +1,10 @@
 """Startup guard for PostgreSQL roles that can bypass tenant RLS."""
 
 from contextlib import contextmanager
+import os
 
 import pytest
+from sqlalchemy import create_engine
 
 from app.db import assert_runtime_role_is_not_privileged
 
@@ -38,15 +40,16 @@ class _Engine:
 
 
 def test_runtime_role_guard_allows_least_privilege_postgres_role():
-    assert_runtime_role_is_not_privileged(_Engine(("nova_runtime", False, False)))
+    assert_runtime_role_is_not_privileged(_Engine(("nova_runtime", "nova_runtime", False)))
 
 
 @pytest.mark.parametrize(
     "row",
     [
-        ("postgres", True, True),
-        ("nova_runtime", False, True),
-        ("unknown", False, False),
+        ("postgres", "postgres", True),
+        ("nova_admin_login", "nova_runtime", True),
+        ("nova_runtime", "nova_runtime", True),
+        ("unknown", "unknown", False),
     ],
 )
 def test_runtime_role_guard_rejects_unverifiable_or_privileged_role(row):
@@ -62,3 +65,16 @@ def test_runtime_role_guard_is_noop_for_non_postgres_backends():
         dialect = _Dialect()
 
     assert_runtime_role_is_not_privileged(SQLiteEngine())
+
+
+def test_runtime_role_guard_accepts_real_postgres_ci_role():
+    if os.getenv("NOVA_ENABLE_POSTGRES_TESTS") != "1":
+        pytest.skip("PostgreSQL role guard integration test requires explicit opt-in")
+    url = os.getenv("TEST_POSTGRES_URL", "")
+    if not url.startswith(("postgresql://", "postgresql+psycopg://")):
+        pytest.skip("TEST_POSTGRES_URL must point to the disposable CI PostgreSQL database")
+    database_engine = create_engine(url, pool_pre_ping=True)
+    try:
+        assert_runtime_role_is_not_privileged(database_engine)
+    finally:
+        database_engine.dispose()

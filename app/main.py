@@ -722,17 +722,31 @@ def list_agent_events(
     if not company_ids:
         return []
 
-    query = select(AgentEvent).where(AgentEvent.company_id.in_(company_ids))
-    if since is not None:
-        query = query.where(AgentEvent.created_at >= since)
-    if event_type:
-        query = query.where(AgentEvent.event_type == event_type)
-    if status:
-        query = query.where(AgentEvent.payload["status"].as_string() == status)
-    return list(
-        db.scalars(
-            query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
-        ).all()
+    # RLS has one active company scope per transaction. Read each authorized
+    # company in its own transaction instead of relying on a broad IN query.
+    events = []
+    for authorized_company_id in company_ids:
+        set_tenant_context(db, authorized_company_id)
+        query = select(AgentEvent).where(
+            AgentEvent.company_id == authorized_company_id
+        )
+        if since is not None:
+            query = query.where(AgentEvent.created_at >= since)
+        if event_type:
+            query = query.where(AgentEvent.event_type == event_type)
+        if status:
+            query = query.where(AgentEvent.payload["status"].as_string() == status)
+        events.extend(
+            db.scalars(
+                query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
+            ).all()
+        )
+        db.commit()
+
+    return sorted(
+        events,
+        key=lambda event: (event.created_at, event.id),
+        reverse=True,
     )
 
 
@@ -759,6 +773,8 @@ def ingest_agent_event(
         "company_admin", "procurement_manager", "procurement_user"
     ):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
+
+    set_tenant_context(db, payload.company_id)
 
     if payload.rfq_id is not None:
         rfq_exists = db.scalar(

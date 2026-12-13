@@ -8,6 +8,7 @@ on:
       - feat/bank-fx-revaluation-implementation
       - ci/validate-postgres-migrations
       - fix/central-platform-hardening-20261211
+      - 'integration/**'
   pull_request:
     branches:
       - main

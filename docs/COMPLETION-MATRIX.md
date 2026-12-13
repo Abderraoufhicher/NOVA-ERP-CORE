@@ -59,3 +59,23 @@ External Preview: **NOT READY** — no independent staging environment running
 (no hosting access, genuine backup restore, or production diagnostics yet).
 Production untouched; no main merge; MFA/RLS/tenant isolation preserved.
 NOT READY FOR PRODUCTION.
+
+## Final pre-PR verification (2026-12-13)
+- At b92e6a3: backend full 874 passed/2 failed/28 skipped (570.89s) — warehouse
+  read-role regression (viewer 200, accounts_clerk 403); frontend 32/32 + build.
+- Fixes committed 6779bdb: inventory read roles union-minus-viewer (bins narrower),
+  receive-by-number write-role gate, HR permission-audit gating, Operations Extras
+  panel gating, AP not_configured nulls instead of fabricated zeros.
+- At 6779bdb: backend full 878 passed/0 failed/28 skipped (487.21s);
+  frontend 34/34 + production build; no lint configured.
+- Workspace E2E recheck at b92e6a3 (disposable PG, 2 companies, role logins):
+  Sales/Manufacturing/Customer Service/Accounts/Inventory/Procurement/Banking/
+  HR/Operations Extras all PASS; 6 prior defects verified fixed; cross-company
+  probes denied; evidence ~/workspace/nova-erp-review/verification-evidence-final/.
+- Security: diff 9fa5e5b..HEAD touches no auth/MFA/migration/RLS files; new
+  endpoints gated; concerns addressed above; design-preview CDN note docs-only.
+- Artifacts regenerated at final HEAD with HEAD ref in bundle; verify with
+  git bundle verify + clone -b feat/backend-frontend-completion-20261213.
+- Push/PR: BLOCKED, no git HTTPS credentials in environment; commands above.
+- Status: READY FOR PR REVIEW (after history reconciliation decision);
+  NOT READY FOR PRODUCTION; external Preview NOT READY.

@@ -608,3 +608,35 @@ html body #root .app-shell.light .topbar:before,
 html body #root .app-shell.dark .topbar:before {
   color: var(--text) !important;
 }
+
+/* Inventory actions and selected tabs use the active user palette, not the
+   module's legacy fixed violet. Keep disabled and keyboard states explicit. */
+html body #root .app-shell.light .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active),
+html body #root .app-shell.dark .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active) {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active):hover,
+html body #root .app-shell.dark .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active):hover {
+  color: #fff !important;
+  border-color: var(--accent-strong) !important;
+  background: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active):focus-visible,
+html body #root .app-shell.dark .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active):disabled,
+html body #root .app-shell.dark .nova-company-content .nova-inventory :is(.inv-primary,.inv-tab.active):disabled {
+  opacity: .55 !important;
+  cursor: not-allowed !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-tab:not(.active):hover,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-tab:not(.active):hover {
+  color: var(--accent-strong) !important;
+  border-color: var(--border) !important;
+  background: var(--accent-soft) !important;
+}
+

@@ -125,8 +125,9 @@ async def lifespan(_app: FastAPI):
         # were adopted into migration history. Verify every registered model table.
         assert_metadata_tables_exist(engine, Base.metadata)
     else:
-        # Lightweight local SQLite/dev tests may still create their schema
-        # from ORM metadata; PostgreSQL never takes this path.
+        # Lightweight local SQLite/dev environments have no Alembic-managed
+        # production schema; create their disposable schema for local use/tests.
+        # PostgreSQL always takes the migration-verification path above.
         Base.metadata.create_all(bind=engine)
     if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
         from scripts.seed_agent_service import main as seed_agent_service

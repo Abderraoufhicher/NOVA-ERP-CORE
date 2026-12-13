@@ -728,6 +728,8 @@
     box-shadow: 0 24px 80px rgba(48, 94, 130, .16), 0 3px 12px rgba(48, 94, 130, .07);
   }
 
+  .app-shell .nova-company:has(.nova-company-layout.sidebar-collapsed) { grid-template-columns: 78px minmax(0, 1fr); }
+
   .app-shell .nova-company > .nova-company-header {
     grid-column: 2;
     grid-row: 1;
@@ -802,10 +804,6 @@
 
   .app-shell .nova-company .nova-mobile-nav { display: none; }
 
-  .app-shell .nova-company .nova-company-layout.sidebar-collapsed {
-    grid-template-columns: 78px minmax(0, 1fr);
-  }
-
   .app-shell .nova-company .nova-company-layout.sidebar-collapsed .nova-company-sidebar {
     padding-inline: 10px;
   }
@@ -858,7 +856,7 @@
     transform: translateX(-110%);
     transition: transform .22s ease;
   }
-  [dir="rtl"] .app-shell .nova-company .nova-company-sidebar {
+  .app-shell .nova-company[dir="rtl"] .nova-company-sidebar {
     transform: translateX(110%);
     border-radius: 16px 0 0 16px;
   }

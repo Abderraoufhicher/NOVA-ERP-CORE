@@ -32,6 +32,8 @@ import {
   Maximize2,
   Minimize2,
   Star,
+  Factory,
+  LifeBuoy,
 } from "lucide-react";
 
 import { getCompanies, createCompany, getFavorites, addFavorite, removeFavorite } from "./services/api";
@@ -47,6 +49,8 @@ const SalesWorkspace = lazy(() => import("./SalesWorkspace"));
 const ProjectsWorkspace = lazy(() => import("./ProjectsWorkspace"));
 const FixedAssetsWorkspace = lazy(() => import("./FixedAssetsWorkspace"));
 const QualityWorkspace = lazy(() => import("./QualityWorkspace"));
+const ManufacturingWorkspace = lazy(() => import("./ManufacturingWorkspace"));
+const CustomerServiceWorkspace = lazy(() => import("./CustomerServiceWorkspace"));
 const PlatformWorkspace = lazy(() => import("./PlatformWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
@@ -99,6 +103,8 @@ const translations = {
     projects: "المشاريع وضبط التكاليف",
     fixedAssets: "الأصول الثابتة والذمم",
     quality: "إدارة الجودة",
+    manufacturing: "التصنيع",
+    customerService: "خدمة العملاء",
     supportPlatform: "الدعم والمنصة",
     banking: "الحسابات البنكية والتسوية",
     payrollExpenses: "الرواتب ومصروفات الموظفين",
@@ -169,6 +175,8 @@ const translations = {
     projects: "Projets et coûts",
     fixedAssets: "Immobilisations et dettes",
     quality: "Gestion de la qualité",
+    manufacturing: "Fabrication",
+    customerService: "Service client",
     supportPlatform: "Support et plateforme",
     banking: "Banques et rapprochement",
     payrollExpenses: "Paie et frais des employés",
@@ -239,6 +247,8 @@ const translations = {
     projects: "Projects & Cost Control",
     fixedAssets: "Fixed Assets & Payables",
     quality: "Quality Management",
+    manufacturing: "Manufacturing",
+    customerService: "Customer Service",
     supportPlatform: "Support & Platform",
     banking: "Banking & Reconciliation",
     payrollExpenses: "Payroll & Employee Expenses",
@@ -409,6 +419,18 @@ const sections = [
     mobile: false,
   },
   {
+    id: "manufacturing",
+    icon: Factory,
+    label: "manufacturing",
+    mobile: false,
+  },
+  {
+    id: "customerService",
+    icon: LifeBuoy,
+    label: "customerService",
+    mobile: false,
+  },
+  {
     id: "supportPlatform",
     icon: ShieldCheck,
     label: "supportPlatform",
@@ -485,7 +507,7 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "quality", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "quality", "manufacturing", "customerService", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["supportPlatform", "email", "developer", "companyAdministration", "platformAdministration"] },
@@ -627,6 +649,9 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   // Quality read roles from the permission matrix (sales/HR excluded).
   const canViewQuality = ["company_admin", "company_admin_limited", "general_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "quality_manager", "quality_user", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
   const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "sales_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
+  // Manufacturing/customer-service read roles from the permission matrix.
+  const canViewManufacturing = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  const canViewCustomerService = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "customer_service_manager", "customer_service_agent"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
     (section.id !== "companyAdministration" || canAdministerCompany) &&
@@ -634,7 +659,9 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     (section.id !== "sales" || canViewSales) &&
     (section.id !== "projects" || canViewProjects) &&
     (section.id !== "fixedAssets" || canViewFixedAssets) &&
-    (section.id !== "quality" || canViewQuality)
+    (section.id !== "quality" || canViewQuality) &&
+    (section.id !== "manufacturing" || canViewManufacturing) &&
+    (section.id !== "customerService" || canViewCustomerService)
   );
 
   async function loadCompanies() {
@@ -748,6 +775,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "fixedAssets": return <FixedAssetsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "manufacturing": return <ManufacturingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "customerService": return <CustomerServiceWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "supportPlatform": return <PlatformWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

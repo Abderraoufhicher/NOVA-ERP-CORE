@@ -3,7 +3,9 @@ import {
   getSalesCustomers, getSalesItems, getSalesWarehouses,
   getSalesQuotations, createSalesQuotation, salesQuotationAction,
   getSalesOrders, createSalesOrder, salesOrderAction, getSalesReport,
+  getSalesOrderFulfillment,
 } from "./services/api";
+import { stripCostFields, humanize } from "./services/operationsPaths";
 
 // Enterprise batch 3 (minimal): list quotations/orders, create either,
 // and drive the status actions the API enforces (send/accept/convert,
@@ -21,6 +23,13 @@ const labels = {
     submit: "تقديم للاعتماد", approve: "اعتماد", confirm: "تأكيد وحجز مخزون",
     empty: "لا توجد سجلات بعد", error: "تعذر تنفيذ العملية",
     choose: "اختر", saved: "تم الحفظ",
+    manufacturing: "تقدم التصنيع", fulfillment: "حالة التنفيذ",
+    ordered: "المطلوب", delivered: "المسلّم", reserved: "المحجوز",
+    produced: "المنتج", toProduce: "للإنتاج",
+    expectedDelivery: "التسليم المتوقع", requiredDate: "تاريخ الاحتياج",
+    delayed: "متأخر", blocked: "محظور", surplusReview: "مراجعة فائض",
+    changeApproval: "اعتماد تغيير مطلوب", productionOrder: "أمر إنتاج",
+    allocated: "المخصص", loading: "جارٍ التحميل...",
   },
   en: {
     title: "Sales", subtitle: "Customer quotations, sales orders and delivery",
@@ -34,6 +43,14 @@ const labels = {
     confirm: "Confirm & reserve stock",
     empty: "No records yet", error: "Could not complete the operation",
     choose: "Select", saved: "Saved",
+    manufacturing: "Manufacturing progress", fulfillment: "Fulfillment",
+    ordered: "Ordered", delivered: "Delivered", reserved: "Reserved",
+    produced: "Produced", toProduce: "To produce",
+    expectedDelivery: "Expected delivery", requiredDate: "Required date",
+    delayed: "Delayed", blocked: "Blocked", surplusReview: "Surplus review",
+    changeApproval: "Change approval required",
+    productionOrder: "Production order", allocated: "Allocated",
+    loading: "Loading...",
   },
   fr: {
     title: "Ventes", subtitle: "Devis clients, commandes et livraisons",
@@ -47,6 +64,15 @@ const labels = {
     confirm: "Confirmer et réserver",
     empty: "Aucun enregistrement", error: "Opération impossible",
     choose: "Choisir", saved: "Enregistré",
+    manufacturing: "Avancement fabrication", fulfillment: "Exécution",
+    ordered: "Commandé", delivered: "Livré", reserved: "Réservé",
+    produced: "Produit", toProduce: "À produire",
+    expectedDelivery: "Livraison prévue", requiredDate: "Date requise",
+    delayed: "En retard", blocked: "Bloqué",
+    surplusReview: "Revue du surplus",
+    changeApproval: "Approbation de changement requise",
+    productionOrder: "Ordre de production", allocated: "Alloué",
+    loading: "Chargement...",
   },
 };
 
@@ -63,6 +89,8 @@ export default function SalesWorkspace({ company, language = "en" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [fulfillment, setFulfillment] = useState({});
+  const [fulfillmentBusy, setFulfillmentBusy] = useState("");
   const [form, setForm] = useState({
     kind: "quotation", customer_id: "", item_id: "", warehouse_id: "",
     quantity: "1", unit_price: "0", discount_amount: "0",
@@ -100,6 +128,78 @@ export default function SalesWorkspace({ company, language = "en" }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  // Manufacturing progress per sales order: quantities/dates only.
+  // The fulfillment API returns no costs; stripCostFields is a
+  // defense-in-depth guard before rendering.
+  async function toggleFulfillment(order) {
+    if (fulfillment[order.id]) {
+      setFulfillment({ ...fulfillment, [order.id]: null });
+      return;
+    }
+    setFulfillmentBusy(order.id); setError("");
+    try {
+      const data = await getSalesOrderFulfillment(company.id, order.id);
+      setFulfillment({ ...fulfillment, [order.id]: stripCostFields(data) });
+    } catch (err) {
+      setError(err.message || t.error);
+    } finally {
+      setFulfillmentBusy("");
+    }
+  }
+
+  function fulfillmentPanel(order) {
+    const data = fulfillment[order.id];
+    if (!data) return null;
+    const warnings = (line) => [
+      line.is_delayed ? t.delayed : null,
+      line.blocked_reason ? `${t.blocked}: ${line.blocked_reason}` : null,
+      line.surplus_review_required ? t.surplusReview : null,
+      line.change_approval_required ? t.changeApproval : null,
+    ].filter(Boolean);
+    return (
+      <div style={{
+        border: "1px solid rgba(127,127,127,.25)", borderRadius: 10,
+        padding: 12, margin: "8px 0", display: "grid", gap: 8,
+      }}>
+        <strong>
+          {t.manufacturing} · {t.fulfillment}:{" "}
+          {humanize(data.fulfillment_status)}
+          {data.is_delayed ? ` · ${t.delayed}` : ""}
+          {data.expected_delivery_date
+            ? ` · ${t.expectedDelivery}: ${data.expected_delivery_date}` : ""}
+        </strong>
+        {(data.lines || []).map((line) => (
+          <div key={line.order_line_id} style={{ display: "grid", gap: 4 }}>
+            <span>
+              {items.find((i) => i.id === line.item_id)?.name
+                || String(line.item_id).slice(0, 8)}
+              {" · "}{humanize(line.fulfillment_status)}
+              {" · "}{t.ordered}: {line.ordered_quantity}
+              {" · "}{t.reserved}: {line.reserved_quantity}
+              {" · "}{t.produced}: {line.produced_quantity}
+              {" · "}{t.toProduce}: {line.quantity_to_produce}
+              {" · "}{t.delivered}: {line.delivered_quantity}
+              {line.required_date
+                ? ` · ${t.requiredDate}: ${line.required_date}` : ""}
+              {line.expected_completion_date
+                ? ` · ${t.expectedDelivery}: ${line.expected_delivery_date || line.expected_completion_date}` : ""}
+            </span>
+            {warnings(line).map((warning) => (
+              <span key={warning} role="alert">⚠ {warning}</span>))}
+            {(line.production_orders || []).map((production) => (
+              <span key={production.production_order_id}>
+                {t.productionOrder} {production.order_number}
+                {" · "}{humanize(production.status)}
+                {" · "}{t.allocated}: {production.allocated_quantity}
+                {" · "}{t.produced}: {production.accepted_quantity}
+                {production.due_date ? ` · ${production.due_date}` : ""}
+              </span>))}
+          </div>
+        ))}
+      </div>
+    );
   }
 
   function create(event) {
@@ -249,7 +349,16 @@ export default function SalesWorkspace({ company, language = "en" }) {
                   warehouse_id: row.warehouse_id || warehouses[0]?.id || null,
                 }))}>{t.confirm}</button>
             )}
+            <button disabled={fulfillmentBusy === row.id}
+              onClick={() => toggleFulfillment(row)}>
+              {fulfillmentBusy === row.id ? t.loading : t.manufacturing}
+            </button>
           </>
+        ))}
+        {orders.map((row) => (
+          <React.Fragment key={`fulfillment-${row.id}`}>
+            {fulfillmentPanel(row)}
+          </React.Fragment>
         ))}
       </div>
     </section>

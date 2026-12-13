@@ -1,5 +1,6 @@
 
 import { resolveApiBaseUrl } from "./apiBaseUrl.js";
+import { buildQuery } from "./operationsPaths.js";
 
 const currentHostname =
   typeof window !== "undefined" ? window.location.hostname : "";
@@ -147,6 +148,14 @@ function postJson(path, body = {}) {
 function patchJson(path, body = {}) {
   return request(path, {
     method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function putJson(path, body = {}) {
+  return request(path, {
+    method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -1357,3 +1366,253 @@ export async function connectEmailProvider(companyId, provider) {
   return postJson(platformPath(companyId, `/integrations/email/${encodeURIComponent(provider)}/connect`), {});
 }
 export async function createCompanyExport(companyId) { return postJson(platformPath(companyId, "/platform/export"), {}); }
+
+// MANUFACTURING (batches M1-M3) + CUSTOMER SERVICE (batch M4, M5 UI).
+// Role gates live in services/operationsPaths.js; the server enforces
+// the same matrix and router role tuples regardless of this client.
+
+const manufacturingPath = (companyId, suffix = "") =>
+  `/procurement/companies/${encodeURIComponent(companyId)}/manufacturing${suffix}`;
+const customerServicePath = (companyId, suffix = "") =>
+  `/procurement/companies/${encodeURIComponent(companyId)}/customer-service${suffix}`;
+const seg = encodeURIComponent;
+
+// Master data: factories, production-lines, work-centers, machines,
+// product-configs, routings, boms share list/create/get/patch shapes.
+export async function listManufacturing(companyId, resource, params = {}) {
+  return request(manufacturingPath(companyId, `/${resource}${buildQuery(params)}`));
+}
+export async function createManufacturing(companyId, resource, payload) {
+  return postJson(manufacturingPath(companyId, `/${resource}`), payload);
+}
+export async function updateManufacturing(companyId, resource, id, payload) {
+  return patchJson(manufacturingPath(companyId, `/${resource}/${seg(id)}`), payload);
+}
+export async function manufacturingVersionAction(companyId, resource, id, action) {
+  return postJson(manufacturingPath(companyId, `/${resource}/${seg(id)}/${action}`), {});
+}
+export async function getBomEstimatedCost(companyId, bomId, quantity = 1) {
+  return request(manufacturingPath(
+    companyId, `/boms/${seg(bomId)}/estimated-cost${buildQuery({ quantity })}`));
+}
+
+// Production orders and execution.
+export async function listProductionOrders(companyId, params = {}) {
+  return request(manufacturingPath(companyId, `/production-orders${buildQuery(params)}`));
+}
+export async function createProductionOrder(companyId, payload) {
+  return postJson(manufacturingPath(companyId, "/production-orders"), payload);
+}
+export async function getProductionOrder(companyId, orderId) {
+  return request(manufacturingPath(companyId, `/production-orders/${seg(orderId)}`));
+}
+export async function updateProductionOrder(companyId, orderId, payload) {
+  return patchJson(manufacturingPath(companyId, `/production-orders/${seg(orderId)}`), payload);
+}
+export async function productionOrderAction(companyId, orderId, action, payload = {}) {
+  return postJson(
+    manufacturingPath(companyId, `/production-orders/${seg(orderId)}/${action}`), payload);
+}
+export async function listMaterialTransactions(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/material-transactions`));
+}
+export async function createMaterialTransaction(companyId, orderId, payload) {
+  return postJson(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/material-transactions`), payload);
+}
+export async function productionOperationAction(companyId, orderId, operationId, action, payload = {}) {
+  return postJson(manufacturingPath(
+    companyId,
+    `/production-orders/${seg(orderId)}/operations/${seg(operationId)}/${action}`), payload);
+}
+export async function listProductionTimeEntries(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/time-entries`));
+}
+export async function createProductionTimeEntry(companyId, orderId, operationId, payload) {
+  return postJson(manufacturingPath(
+    companyId,
+    `/production-orders/${seg(orderId)}/operations/${seg(operationId)}/time-entries`), payload);
+}
+export async function listFinishedGoodsReceipts(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/finished-goods-receipts`));
+}
+export async function createFinishedGoodsReceipt(companyId, orderId, payload) {
+  return postJson(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/finished-goods-receipts`), payload);
+}
+export async function getProductionOrderCosting(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/costing`));
+}
+export async function postProductionAccounting(companyId, orderId) {
+  return postJson(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/accounting/post`), {});
+}
+export async function getManufacturingCapacity(companyId, params = {}) {
+  return request(manufacturingPath(companyId, `/capacity${buildQuery(params)}`));
+}
+
+// Automation, demands, MRP, and the sales fulfillment view.
+export async function getAutomationConfig(companyId) {
+  return request(manufacturingPath(companyId, "/automation-config"));
+}
+export async function saveAutomationConfig(companyId, payload) {
+  return putJson(manufacturingPath(companyId, "/automation-config"), payload);
+}
+export async function processSalesOrderAutomation(companyId, salesOrderId, payload = {}) {
+  return postJson(manufacturingPath(
+    companyId, `/sales-orders/${seg(salesOrderId)}/process-automation`), payload);
+}
+export async function getSalesOrderFulfillment(companyId, salesOrderId) {
+  return request(manufacturingPath(
+    companyId, `/sales-orders/${seg(salesOrderId)}/fulfillment`));
+}
+export async function listProductionDemands(companyId, params = {}) {
+  return request(manufacturingPath(companyId, `/production-demands${buildQuery(params)}`));
+}
+export async function productionDemandAction(companyId, demandId, action) {
+  return postJson(manufacturingPath(
+    companyId, `/production-demands/${seg(demandId)}/${action}`), {});
+}
+export async function listAutomationEvents(companyId, params = {}) {
+  return request(manufacturingPath(companyId, `/automation-events${buildQuery(params)}`));
+}
+export async function retryAutomationEvent(companyId, eventId) {
+  return postJson(manufacturingPath(
+    companyId, `/automation-events/${seg(eventId)}/retry`), {});
+}
+export async function createMrpRun(companyId, payload = {}) {
+  return postJson(manufacturingPath(companyId, "/mrp/runs"), payload);
+}
+export async function listMrpRuns(companyId) {
+  return request(manufacturingPath(companyId, "/mrp/runs"));
+}
+export async function getMrpRun(companyId, runId) {
+  return request(manufacturingPath(companyId, `/mrp/runs/${seg(runId)}`));
+}
+export async function listMrpRecommendations(companyId, params = {}) {
+  return request(manufacturingPath(companyId, `/mrp/recommendations${buildQuery(params)}`));
+}
+export async function mrpRecommendationAction(companyId, recommendationId, action) {
+  return postJson(manufacturingPath(
+    companyId, `/mrp/recommendations/${seg(recommendationId)}/${action}`), {});
+}
+
+// Customer service.
+export async function getCustomerServiceDashboard(companyId) {
+  return request(customerServicePath(companyId, "/dashboard"));
+}
+export async function listCustomerServiceTeams(companyId) {
+  return request(customerServicePath(companyId, "/teams"));
+}
+export async function createCustomerServiceTeam(companyId, payload) {
+  return postJson(customerServicePath(companyId, "/teams"), payload);
+}
+export async function listSlaPolicies(companyId) {
+  return request(customerServicePath(companyId, "/sla-policies"));
+}
+export async function createSlaPolicy(companyId, payload) {
+  return postJson(customerServicePath(companyId, "/sla-policies"), payload);
+}
+export async function listSlaHolidays(companyId, policyId) {
+  return request(customerServicePath(companyId, `/sla-policies/${seg(policyId)}/holidays`));
+}
+export async function createSlaHoliday(companyId, policyId, payload) {
+  return postJson(customerServicePath(
+    companyId, `/sla-policies/${seg(policyId)}/holidays`), payload);
+}
+export async function evaluateSla(companyId, payload = {}) {
+  return postJson(customerServicePath(companyId, "/sla/evaluate"), payload);
+}
+export async function listServiceTickets(companyId, params = {}) {
+  return request(customerServicePath(companyId, `/tickets${buildQuery(params)}`));
+}
+export async function createServiceTicket(companyId, payload) {
+  return postJson(customerServicePath(companyId, "/tickets"), payload);
+}
+export async function getServiceTicket(companyId, ticketId) {
+  return request(customerServicePath(companyId, `/tickets/${seg(ticketId)}`));
+}
+export async function updateServiceTicket(companyId, ticketId, payload) {
+  return patchJson(customerServicePath(companyId, `/tickets/${seg(ticketId)}`), payload);
+}
+export async function serviceTicketAction(companyId, ticketId, action, payload = {}) {
+  return postJson(customerServicePath(companyId, `/tickets/${seg(ticketId)}/${action}`), payload);
+}
+export async function listTicketCommunications(companyId, ticketId, params = {}) {
+  return request(customerServicePath(
+    companyId, `/tickets/${seg(ticketId)}/communications${buildQuery(params)}`));
+}
+export async function createTicketCommunication(companyId, ticketId, payload) {
+  return postJson(customerServicePath(
+    companyId, `/tickets/${seg(ticketId)}/communications`), payload);
+}
+export async function getTicketTimeline(companyId, ticketId) {
+  return request(customerServicePath(companyId, `/tickets/${seg(ticketId)}/timeline`));
+}
+export async function listTicketTasks(companyId, ticketId) {
+  return request(customerServicePath(companyId, `/tickets/${seg(ticketId)}/tasks`));
+}
+export async function createTicketTask(companyId, ticketId, payload) {
+  return postJson(customerServicePath(companyId, `/tickets/${seg(ticketId)}/tasks`), payload);
+}
+export async function completeTicketTask(companyId, taskId) {
+  return postJson(customerServicePath(companyId, `/tasks/${seg(taskId)}/complete`), {});
+}
+export async function listComplaints(companyId, params = {}) {
+  return request(customerServicePath(companyId, `/complaints${buildQuery(params)}`));
+}
+export async function createComplaint(companyId, payload) {
+  return postJson(customerServicePath(companyId, "/complaints"), payload);
+}
+export async function updateComplaint(companyId, complaintId, payload) {
+  return patchJson(customerServicePath(companyId, `/complaints/${seg(complaintId)}`), payload);
+}
+export async function complaintAction(companyId, complaintId, action, payload = {}) {
+  return postJson(customerServicePath(
+    companyId, `/complaints/${seg(complaintId)}/${action}`), payload);
+}
+export async function setComplaintCompensation(companyId, complaintId, payload) {
+  return patchJson(customerServicePath(
+    companyId, `/complaints/${seg(complaintId)}/compensation`), payload);
+}
+export async function listWarranties(companyId, params = {}) {
+  return request(customerServicePath(companyId, `/warranties${buildQuery(params)}`));
+}
+export async function createWarranty(companyId, payload) {
+  return postJson(customerServicePath(companyId, "/warranties"), payload);
+}
+export async function voidWarranty(companyId, warrantyId, reason) {
+  return postJson(customerServicePath(
+    companyId, `/warranties/${seg(warrantyId)}/void`), { reason });
+}
+export async function listReturnRequests(companyId, params = {}) {
+  return request(customerServicePath(companyId, `/return-requests${buildQuery(params)}`));
+}
+export async function createReturnRequest(companyId, payload) {
+  return postJson(customerServicePath(companyId, "/return-requests"), payload);
+}
+export async function getReturnRequest(companyId, requestId) {
+  return request(customerServicePath(companyId, `/return-requests/${seg(requestId)}`));
+}
+export async function returnRequestAction(companyId, requestId, action, payload = {}) {
+  return postJson(customerServicePath(
+    companyId, `/return-requests/${seg(requestId)}/${action}`), payload);
+}
+export async function listCustomerFeedback(companyId, params = {}) {
+  return request(customerServicePath(companyId, `/feedback${buildQuery(params)}`));
+}
+export async function createCustomerFeedback(companyId, payload) {
+  return postJson(customerServicePath(companyId, "/feedback"), payload);
+}
+export async function getFeedbackTrends(companyId, groupBy = "month") {
+  return request(customerServicePath(
+    companyId, `/feedback/trends${buildQuery({ group_by: groupBy })}`));
+}
+export async function getCustomerProfile(companyId, customerId) {
+  return request(customerServicePath(
+    companyId, `/customers/${seg(customerId)}/profile`));
+}

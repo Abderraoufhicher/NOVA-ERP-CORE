@@ -2417,7 +2417,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                     {reconciliationLoading ? t.loading : (reconciliationWords[language] || reconciliationWords.en).refresh}
                   </button>
                 </div>
-                <div className="inv-alert" style={{ background: "rgba(103,82,213,.10)", color: "inherit" }}>
+                <div className="inv-alert inv-info">
                   {(reconciliationWords[language] || reconciliationWords.en).note}
                 </div>
                 {reconciliationLoading ? <div className="inv-empty">{t.loading}</div> : inventoryReconciliation ? (
@@ -2430,7 +2430,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                       <div className="inv-stat"><span>{(reconciliationWords[language] || reconciliationWords.en).unposted}</span><strong>{Number(inventoryReconciliation.summary?.unresolved_cost_transaction_count || 0).toLocaleString()}</strong></div>
                     </div>
                     {inventoryReconciliation.status !== "matched" && (
-                      <div className="inv-alert" style={{ background: "rgba(220,150,40,.12)", color: "inherit" }}>
+                      <div className="inv-alert inv-warning">
                         {inventoryReconciliation.status === "missing_inventory_gl_account" ? (reconciliationWords[language] || reconciliationWords.en).missing : (reconciliationWords[language] || reconciliationWords.en).reconcile}
                       </div>
                     )}
@@ -2462,7 +2462,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                     <span className="inv-muted">{t.valuationMethod}</span>
                   </div>
                 </div>
-                <div className="inv-alert" style={{ background: "rgba(103,82,213,.10)", color: "inherit" }}>{t.valuationSeedHelp}</div>
+                <div className="inv-alert inv-info">{t.valuationSeedHelp}</div>
                 <form onSubmit={async (event) => {
                   event.preventDefault(); setError(""); setNotice("");
                   if (!valuationSeedForm.warehouse_id || !valuationSeedForm.item_id || valuationSeedForm.unit_cost === "" || !valuationSeedForm.reference.trim()) { setError(t.required); return; }

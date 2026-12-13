@@ -413,3 +413,146 @@ html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-mobile-n
   border-color: var(--border) !important;
   background: var(--surface) !important;
 }
+
+
+/*
+ * Palette bridge for the operations layout.
+ * nova-operations-ui.css contains legacy fixed light colors with !important.
+ * Keep its geometry, but make workspace surfaces and text follow App.jsx tokens
+ * in both themes. Semantic success/danger/warning colors are intentionally untouched.
+ */
+html body #root .app-shell.light .nova-company,
+html body #root .app-shell.dark .nova-company {
+  color: var(--text) !important;
+  background: var(--bg) !important;
+}
+html body #root .app-shell.light .nova-company-header,
+html body #root .app-shell.dark .nova-company-header {
+  color: var(--text) !important;
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+}
+html body #root .app-shell.light .nova-company-layout,
+html body #root .app-shell.dark .nova-company-layout {
+  background: var(--bg) !important;
+}
+html body #root .app-shell.light .nova-company-sidebar,
+html body #root .app-shell.dark .nova-company-sidebar {
+  color: var(--text) !important;
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+}
+html body #root .app-shell.light .nova-sidebar-caption,
+html body #root .app-shell.dark .nova-sidebar-caption {
+  color: var(--muted) !important;
+}
+html body #root .app-shell.light .nova-sidebar-item,
+html body #root .app-shell.dark .nova-sidebar-item {
+  color: var(--text) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+html body #root .app-shell.light .nova-sidebar-item:hover,
+html body #root .app-shell.dark .nova-sidebar-item:hover {
+  color: var(--accent-strong) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-sidebar-item.active,
+html body #root .app-shell.dark .nova-sidebar-item.active {
+  color: #fff !important;
+  background: var(--nova-active, var(--accent)) !important;
+  border-color: var(--nova-active, var(--accent)) !important;
+}
+html body #root .app-shell.light .nova-company-content,
+html body #root .app-shell.dark .nova-company-content {
+  color: var(--text) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company-heading h2,
+html body #root .app-shell.dark .nova-company-heading h2,
+html body #root .app-shell.light .nova-company-content :is(h1,h2,h3,h4,.page-title,.section-title,.nova-section-title,.nova-dash-heading h1),
+html body #root .app-shell.dark .nova-company-content :is(h1,h2,h3,h4,.page-title,.section-title,.nova-section-title,.nova-dash-heading h1) {
+  color: var(--text) !important;
+}
+html body #root .app-shell.light .nova-company-heading p,
+html body #root .app-shell.dark .nova-company-heading p,
+html body #root .app-shell.light .nova-company-content :is(p,small,label,legend,li,.muted,.page-description,.section-description),
+html body #root .app-shell.dark .nova-company-content :is(p,small,label,legend,li,.muted,.page-description,.section-description) {
+  color: var(--muted);
+}
+html body #root .app-shell.light .nova-company-icon,
+html body #root .app-shell.dark .nova-company-icon {
+  color: #fff !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(.nova-company-panel,.nova-agent-card,.nova-agent-runtime,.nova-dash-card,.dashboard-card,.nova-panel,.nova-card,.nova-proc-panel,.nova-proc-card,.nova-po-directory-card,.nova-emp-panel,.nova-rfq-card,.nova-quotes-card,.nova-po-card,.inv-panel,.nova-hr-workspace,.nova-hr-module-card),
+html body #root .app-shell.dark .nova-company-content :is(.nova-company-panel,.nova-agent-card,.nova-agent-runtime,.nova-dash-card,.dashboard-card,.nova-panel,.nova-card,.nova-proc-panel,.nova-proc-card,.nova-po-directory-card,.nova-emp-panel,.nova-rfq-card,.nova-quotes-card,.nova-po-card,.inv-panel,.nova-hr-workspace,.nova-hr-module-card) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(table,[role="table"]),
+html body #root .app-shell.dark .nova-company-content :is(table,[role="table"]) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(thead th,[role="columnheader"]),
+html body #root .app-shell.dark .nova-company-content :is(thead th,[role="columnheader"]) {
+  color: var(--muted) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(tbody td,[role="cell"]),
+html body #root .app-shell.dark .nova-company-content :is(tbody td,[role="cell"]) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: transparent !important;
+}
+html body #root .app-shell.light .nova-company-content tbody tr:hover td,
+html body #root .app-shell.dark .nova-company-content tbody tr:hover td {
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea),
+html body #root .app-shell.dark .nova-company-content :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--input, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(button.primary,.nova-company-primary,.nova-proc-primary,.nova-rfq-primary,.nova-po-primary,.primary-button,button[data-variant="primary"]),
+html body #root .app-shell.dark .nova-company-content :is(button.primary,.nova-company-primary,.nova-proc-primary,.nova-rfq-primary,.nova-po-primary,.primary-button,button[data-variant="primary"]) {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(.secondary-button,.nova-secondary-button,[data-variant="secondary"]),
+html body #root .app-shell.dark .nova-company-content :is(.secondary-button,.nova-secondary-button,[data-variant="secondary"]) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-mobile-nav,
+html body #root .app-shell.dark .nova-mobile-nav {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-mobile-item,
+html body #root .app-shell.dark .nova-mobile-item {
+  color: var(--muted) !important;
+}
+html body #root .app-shell.light .nova-mobile-item.active,
+html body #root .app-shell.dark .nova-mobile-item.active {
+  color: var(--accent-strong) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .topbar,
+html body #root .app-shell.dark .topbar {
+  color: var(--text) !important;
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+}
+html body #root .app-shell.light .topbar:before,
+html body #root .app-shell.dark .topbar:before {
+  color: var(--text) !important;
+}

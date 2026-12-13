@@ -1575,3 +1575,369 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     @media (prefers-reduced-motion: reduce) {
       .nova-sidebar-item { transition: none; }
     }
+  `;
+
+  return (
+    <>
+      <style>{styles}</style>
+
+      <main className="nova-company" dir={rtl ? "rtl" : "ltr"}>
+        <header className="nova-company-header">
+          <button type="button" className="nova-sidebar-toggle" aria-label="Open navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(v => !v)}><Menu size={19}/></button>
+          <button type="button" className="nova-desktop-sidebar-toggle" aria-label={desktopSidebarCollapsed ? "Expand navigation" : "Collapse navigation"} title={desktopSidebarCollapsed ? "Expand navigation" : "Collapse navigation"} aria-pressed={desktopSidebarCollapsed} onClick={() => setDesktopSidebarCollapsed(v => !v)}>{desktopSidebarCollapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}</button>
+          <div className="nova-company-heading">
+            <div className="nova-company-icon">
+              <Building2 size={21} />
+            </div>
+
+            <div>
+              <h2>{user?.is_platform_owner ? "NOVA Enterprises" : (selectedCompany?.name || NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
+              <p>{user?.is_platform_owner ? (language === "ar" ? "الإدارة المركزية" : language === "fr" ? "Administration centrale" : "Central Administration") : t.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="nova-company-header-actions">
+            {companies.length > 1 && (
+              <div className="nova-company-picker">
+                <select
+                  aria-label={t.choose}
+                  value={selectedId}
+                  onChange={(event) => {
+                    setSelectedId(event.target.value);
+                    setActiveSection("purchaseOrders");
+                  }}
+                >
+                  {companies.map((company) => (
+                    <option key={company.id} value={String(company.id)}>
+                      {company.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="nova-company-refresh"
+              onClick={loadCompanies}
+              disabled={loading}
+              aria-label={t.refresh}
+              title={t.refresh}
+            >
+              <RefreshCw size={16} />
+            </button>
+          </div>
+        </header>
+
+        {error && (
+          <div className="nova-company-alert error" role="alert">
+            <AlertCircle size={17} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {notice && (
+          <div className="nova-company-alert success" role="status">
+            <CheckCircle2 size={17} />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {showCreateForm && selectedCompany && !loading && (
+          <section className="nova-company-panel" style={{ marginBottom: 18 }}>
+            <div className="nova-company-form-heading">
+              <div className="nova-company-empty-icon"><Building2 size={23} /></div>
+              <div>
+                <h2>{t.create}</h2>
+                <p>{t.emptyHint}</p>
+              </div>
+            </div>
+            <form onSubmit={handleCreate}>
+              <div className="nova-company-form">
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-name-new">{t.companyName}</label>
+                  <input id="nova-company-name-new" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={200} required />
+                </div>
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-legal-new">{t.legalName}</label>
+                  <input id="nova-company-legal-new" value={legalName} onChange={(event) => setLegalName(event.target.value)} maxLength={250} />
+                </div>
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-country-new">{t.country}</label>
+                  <select id="nova-company-country-new" value={country} onChange={(event) => setCountry(event.target.value)}>
+                    {t.countries.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </div>
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-currency-new">{t.currency}</label>
+                  <select id="nova-company-currency-new" value={currency} onChange={(event) => setCurrency(event.target.value)}>
+                    {currencies.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="nova-company-actions">
+                <button className="nova-company-primary" type="submit" disabled={saving}>
+                  <Plus size={16} />{saving ? t.saving : t.createButton}
+                </button>
+                <button type="button" className="nova-company-refresh" onClick={() => setShowCreateForm(false)} aria-label={t.close} title={t.close}><X size={16}/></button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {loading ? (
+          <section className="nova-company-loading" aria-live="polite">
+            {t.loading}
+          </section>
+        ) : !selectedCompany ? (
+          <section className="nova-company-panel">
+            <div className="nova-company-form-heading">
+              <div className="nova-company-empty-icon">
+                <Building2 size={23} />
+              </div>
+
+              <div>
+                <h2>{t.empty}</h2>
+                <p>{t.emptyHint}</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreate}>
+              <div className="nova-company-form">
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-name">
+                    {t.companyName}
+                  </label>
+                  <input
+                    id="nova-company-name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    minLength={2}
+                    maxLength={200}
+                    required
+                  />
+                </div>
+
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-legal">
+                    {t.legalName}
+                  </label>
+                  <input
+                    id="nova-company-legal"
+                    value={legalName}
+                    onChange={(event) => setLegalName(event.target.value)}
+                    maxLength={250}
+                  />
+                </div>
+
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-country">{t.country}</label>
+                  <select
+                    id="nova-company-country"
+                    value={country}
+                    onChange={(event) => setCountry(event.target.value)}
+                  >
+                    {t.countries.map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="nova-company-field">
+                  <label htmlFor="nova-company-currency">{t.currency}</label>
+                  <select
+                    id="nova-company-currency"
+                    value={currency}
+                    onChange={(event) => setCurrency(event.target.value)}
+                  >
+                    {currencies.map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="nova-company-actions">
+                <button
+                  className="nova-company-primary"
+                  type="submit"
+                  disabled={saving}
+                >
+                  <Plus size={16} />
+                  {saving ? t.saving : t.createButton}
+                </button>
+              </div>
+            </form>
+          </section>
+        ) : (
+          <>
+            <div className={`nova-company-layout${desktopSidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+              {sidebarOpen && <button className="nova-sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+              <aside className={sidebarOpen ? "nova-company-sidebar is-open" : "nova-company-sidebar"}>
+                
+                <div className="nova-sidebar-caption">
+                  {t.modules}
+                </div>
+
+                {workspaceGroups.map((group) => {
+                  const groupSections = group.sections
+                    .map((id) => visibleSections.find((section) => section.id === id))
+                    .filter(Boolean);
+                  if (!groupSections.length) return null;
+                  const groupLabels = workspaceGroupLabels[language] || workspaceGroupLabels.en;
+                  return (
+                    <div className="nova-sidebar-group" key={group.id}>
+                      <div className="nova-sidebar-caption">{groupLabels[group.id] || workspaceGroupLabels.en[group.id]}</div>
+                      {groupSections.map((section) => {
+                        const Icon = section.icon;
+                        return (
+                          <button
+                            type="button"
+                            key={section.id}
+                            aria-label={t[section.label]}
+                            title={t[section.label]}
+                            className={activeSection === (section.target || section.id) ? "nova-sidebar-item active" : "nova-sidebar-item"}
+                            onClick={() => selectSection(section.target || section.id)}
+                          >
+                            <Icon size={17} />
+                            <span>{t[section.label]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </aside>
+
+              <section className="nova-company-content">
+                <Suspense fallback={<div className="nova-card" role="status" aria-live="polite">{language === "ar" ? "جارٍ تحميل الوحدة..." : language === "fr" ? "Chargement du module..." : "Loading module..."}</div>}>
+                  {renderSectionContent(activeSection)}
+                </Suspense>
+              </section>
+            </div>
+
+            <nav className="nova-mobile-nav" aria-label={t.modules}>
+              {mobileItems.map((item) => {
+                const Icon = item.icon;
+                const isMore = item.id === "more";
+
+                const active = isMore
+                  ? moreOpen || activeSection === "purchaseOrders" || activeSection === "items" || activeSection === "chequeRequests"
+                  : activeSection === item.id;
+
+                return (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className={
+                      active ? "nova-mobile-item active" : "nova-mobile-item"
+                    }
+                    onClick={() => {
+                      if (isMore) {
+                        setMoreOpen(true);
+                      } else {
+                        selectSection(item.id);
+                      }
+                    }}
+                  >
+                    <Icon size={19} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {floatingWindowSection && selectedCompany && (
+              <section
+                ref={floatingWindowRef}
+                className={`nova-floating-window${floatingWindowMaximized ? " maximized" : ""}${floatingWindowMinimized ? " minimized" : ""}`}
+                style={!floatingWindowMaximized ? { left: floatingWindowPosition?.x ?? 24, top: floatingWindowPosition?.y ?? 24 } : undefined}
+                role="dialog"
+                aria-label={t[sections.find((item) => item.id === floatingWindowSection)?.label] || t.title}
+              >
+                <header className="nova-floating-window-bar" onPointerDown={startFloatingWindowDrag}>
+                  <div className="nova-floating-window-title">
+                    {(() => { const WindowIcon = sections.find((item) => item.id === floatingWindowSection)?.icon || LayoutDashboard; return <WindowIcon size={17} />; })()}
+                    <span>{t[sections.find((item) => item.id === floatingWindowSection)?.label] || t.title}</span>
+                  </div>
+                  <div className="nova-floating-window-controls">
+                    <button type="button" title={language === "ar" ? "تصغير" : "Minimize"} aria-label={language === "ar" ? "تصغير" : "Minimize"} onPointerDown={(event) => event.stopPropagation()} onClick={() => setFloatingWindowMinimized(v => !v)}>
+                      {floatingWindowMinimized ? <Maximize2 size={15} /> : <Minus size={15} />}
+                    </button>
+                    <button type="button" title={floatingWindowMaximized ? (language === "ar" ? "استعادة الحجم" : "Restore") : (language === "ar" ? "تكبير" : "Maximize")} aria-label={floatingWindowMaximized ? "Restore" : "Maximize"} onPointerDown={(event) => event.stopPropagation()} onClick={() => setFloatingWindowMaximized(v => !v)}>
+                      {floatingWindowMaximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                    </button>
+                    <button type="button" title={t.close} aria-label={t.close} onPointerDown={(event) => event.stopPropagation()} onClick={() => setFloatingWindowSection("")}><X size={15} /></button>
+                  </div>
+                </header>
+                {!floatingWindowMinimized && (
+                  <div className="nova-floating-window-body" dir={rtl ? "rtl" : "ltr"}>
+                    <Suspense fallback={<div className="nova-card" role="status" aria-live="polite">{language === "ar" ? "جارٍ تحميل الوحدة..." : language === "fr" ? "Chargement du module..." : "Loading module..."}</div>}>
+                      {renderSectionContent(floatingWindowSection)}
+                    </Suspense>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {moreOpen && (
+              <div
+                className="nova-more-overlay"
+                onClick={() => setMoreOpen(false)}
+              >
+                <section
+                  className="nova-more-sheet"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={t.more}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="nova-more-heading">
+                    <h3>{t.more}</h3>
+
+                    <button
+                      type="button"
+                      className="nova-more-close"
+                      onClick={() => setMoreOpen(false)}
+                      aria-label={t.close}
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+
+                  <div className="nova-more-grid">
+                    {visibleSections
+                      .filter((section) => !section.mobile)
+                      .map((section) => {
+                        const Icon = section.icon;
+
+                        return (
+                          <button
+                            type="button"
+                            key={section.id}
+                            className={
+                              activeSection === section.id
+                                ? "nova-more-option active"
+                                : "nova-more-option"
+                            }
+                            onClick={() => selectSection(section.id)}
+                          >
+                            <Icon size={19} />
+                            <span>{t[section.label]}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </section>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </>
+  );
+}

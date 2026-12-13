@@ -8,6 +8,7 @@ import "./nova-calm-ai.css";
 import "./nova-visual-refresh.css";
 import "./nova-operations-ui.css";
 import "./nova-mobile-entry-fix.css";
+import "./nova-workspace-theme.css";
 
 function StartupPanel({ title, message, detail }) {
   return (

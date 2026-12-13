@@ -98,7 +98,7 @@ export default function AccountsReceivableWorkspace({ company, language = "en" }
   const updateLine = (key, value) => setInvoice(v => ({...v, lines:v.lines.map((line,i)=>i===0?{...line,[key]:value}:line)}));
 
   return (
-    <section className="nova-module-card" style={{display:"grid",gap:18}}>
+    <section className="nova-module-card nova-accounts-receivable" style={{display:"grid",gap:18}}>
       <header style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <div><h2>{t.title}</h2><p>{t.subtitle}</p></div>
         <button type="button" onClick={refresh} disabled={busy}>{t.refresh}</button>

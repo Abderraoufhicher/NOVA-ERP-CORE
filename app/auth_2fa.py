@@ -177,7 +177,10 @@ def regenerate_backup_codes(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    rate_key = f"mfa-backup-regenerate:{user.id}"
+    check_login_attempts([rate_key])
     if not verify_password(data.password, user.hashed_password):
+        record_login_failure([rate_key])
         raise HTTPException(401, "Password confirmation failed")
 
     row = db.scalar(
@@ -188,8 +191,6 @@ def regenerate_backup_codes(
     if row is None or not row.totp_enabled:
         raise HTTPException(409, "Two-factor authentication is not enabled")
 
-    rate_key = f"mfa-backup-regenerate:{user.id}"
-    check_login_attempts([rate_key])
     secret = _decrypt(row.totp_secret_enc)
     code = data.code.strip().replace(" ", "")
     now_step = int(datetime.now(timezone.utc).timestamp() // 30)
@@ -213,8 +214,13 @@ def regenerate_backup_codes(
 @router.post("/self-setup")
 def self_setup(data: SelfSetupInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     # Require fresh proof of the account password before changing a security factor.
+    # Rate-limit password confirmation failures just like other MFA mutations.
+    rate_key = f"mfa-self-setup:{user.id}"
+    check_login_attempts([rate_key])
     if not verify_password(data.password, user.hashed_password):
+        record_login_failure([rate_key])
         raise HTTPException(401, "Password confirmation failed")
+    clear_login_failures(rate_key)
     row = _security_row(db, user.id)
     if row.totp_enabled:
         raise HTTPException(409, "Two-factor authentication is already enabled")

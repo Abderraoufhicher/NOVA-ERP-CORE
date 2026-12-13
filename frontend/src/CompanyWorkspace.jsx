@@ -683,7 +683,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
 
   const styles = `
     .nova-company {
-      width: min(1500px, calc(100% - 48px));
+      width: 100%;
+      max-width: none;
       margin: 22px auto 48px;
       color: var(--text-primary, var(--text, inherit));
       min-width: 0;

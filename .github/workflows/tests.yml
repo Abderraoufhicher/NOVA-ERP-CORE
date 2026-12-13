@@ -9,6 +9,7 @@ on:
       - ci/validate-postgres-migrations
       - fix/central-platform-hardening-20261211
       - 'integration/**'
+      - integration/alembic-startup-20261213
   pull_request:
     branches:
       - main

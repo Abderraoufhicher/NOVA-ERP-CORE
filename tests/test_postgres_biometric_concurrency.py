@@ -58,10 +58,16 @@ def postgres_biometric_app():
 
     app = FastAPI()
     app.include_router(developer_extensions_router)
+    observed_tenant_contexts = []
 
     def override_get_db():
         with Session(scoped_engine) as db:
-            yield db
+            try:
+                yield db
+            finally:
+                observed_tenant_contexts.append(
+                    db.info.get("nova.tenant_company_id")
+                )
 
     app.dependency_overrides[get_db] = override_get_db
 
@@ -155,6 +161,7 @@ def postgres_biometric_app():
             "engine": scoped_engine,
             "ids": ids,
             "token": raw_device_token,
+            "observed_tenant_contexts": observed_tenant_contexts,
         }
     finally:
         app.dependency_overrides.clear()
@@ -186,6 +193,27 @@ def _endpoint_url(ids):
         f"{ids['attendance_module_id']}/attendance/biometric-events"
     )
 
+
+
+def test_postgres_biometric_ingestion_sets_verified_tenant_context(postgres_biometric_app):
+    context = postgres_biometric_app
+    payload = {
+        "employee_code": "E-POSTGRES-1",
+        "device_id": "GATE-PG-01",
+        "event_id": "pg-event-tenant-context-001",
+        "timestamp": "2026-12-12T08:01:00+04:00",
+        "event_type": "check_in",
+    }
+    with TestClient(context["app"]) as client:
+        response = client.post(
+            _endpoint_url(context["ids"]),
+            json=payload,
+            headers={"X-Company-Device-Token": context["token"]},
+        )
+    assert response.status_code == 201, response.text
+    assert context["observed_tenant_contexts"] == [
+        context["ids"]["company_id"]
+    ]
 
 def test_postgres_concurrent_replay_creates_one_event_and_one_attendance_row(postgres_biometric_app):
     context = postgres_biometric_app

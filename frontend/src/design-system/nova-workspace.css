@@ -122,3 +122,82 @@
   .nova-company .nova-ui-card--interactive,
   .nova-company .nova-ui-button { transition: none; }
 }
+
+
+/* Existing module adapters: align legacy module markup with shared workspace tokens.
+   These adapters are presentation-only; semantic status classes and module behavior remain local. */
+.nova-company :is(.nova-accounts, .nova-inventory, .nova-module-card, .nova-gl, .nova-po-directory) {
+  min-width: 0;
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-accounts, .nova-inventory, .nova-module-card, .nova-gl, .nova-po-directory) :is(h2, h3) {
+  color: var(--nova-ui-text);
+  letter-spacing: -.015em;
+}
+.nova-company :is(.nova-accounts-panel, .inv-panel, .nova-gl-card, .nova-module-card > .nova-card) {
+  border: 1px solid var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-lg);
+  background: var(--nova-ui-surface);
+  box-shadow: var(--nova-ui-shadow-card);
+}
+.nova-company :is(.nova-accounts-field, .inv-field) :is(input, select, textarea),
+.nova-company .nova-module-card :is(input, select, textarea),
+.nova-company .nova-po-directory :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-color: var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  color: var(--nova-ui-text);
+  background-color: var(--nova-ui-input);
+  font: inherit;
+}
+.nova-company :is(.nova-accounts-field, .inv-field) :is(input, select, textarea):focus-visible,
+.nova-company .nova-module-card :is(input, select, textarea):focus-visible,
+.nova-company .nova-po-directory :is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--nova-ui-brand);
+  box-shadow: var(--nova-ui-focus-ring);
+}
+.nova-company .nova-accounts button:not(.primary):not([class*="danger"]):not([class*="success"]),
+.nova-company .nova-module-card button:not(.primary):not([class*="danger"]):not([class*="success"]),
+.nova-company .nova-po-directory .nova-po-directory-btn:not(.primary) {
+  border-color: var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  color: var(--nova-ui-text);
+  background: var(--nova-ui-surface);
+  transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
+}
+.nova-company .nova-accounts button:not(.primary):not([class*="danger"]):not([class*="success"]):hover,
+.nova-company .nova-module-card button:not(.primary):not([class*="danger"]):not([class*="success"]):hover,
+.nova-company .nova-po-directory .nova-po-directory-btn:not(.primary):hover {
+  border-color: var(--nova-ui-brand);
+  background: var(--nova-ui-brand-soft);
+}
+.nova-company :is(.nova-accounts-list, .inv-table-wrap, .nova-gl-scroll, .nova-po-directory-table-wrap) {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.nova-company :is(.nova-accounts-table, .nova-gl-table) {
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-accounts-table, .nova-gl-table) th {
+  color: var(--nova-ui-muted);
+  background: var(--nova-ui-surface-muted);
+}
+.nova-company :is(.nova-accounts-table, .nova-gl-table) :is(th, td) {
+  border-color: var(--nova-ui-border);
+}
+.nova-company :is(.nova-accounts-table, .nova-gl-table) tbody tr:hover {
+  background: var(--nova-ui-surface-muted);
+}
+.nova-company :is(.nova-accounts, .nova-inventory, .nova-module-card, .nova-gl, .nova-po-directory) :is(button, a, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--nova-ui-focus-ring);
+}
+@media (max-width: 700px) {
+  .nova-company :is(.nova-accounts-panel, .inv-panel, .nova-gl-card, .nova-module-card > .nova-card) {
+    padding: 12px;
+  }
+}

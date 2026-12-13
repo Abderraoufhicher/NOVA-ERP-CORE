@@ -1528,3 +1528,16 @@ html body #root .app-shell.light .nova-company-content .nova-inventory .inv-prev
 html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-preview-label {
   color: var(--muted) !important;
 }
+
+/* User-palette focus indicators: remove the remaining fixed lavender focus color. */
+html body #root .app-shell :is(button,a,summary,input,select,textarea,[tabindex]):focus-visible,
+html body #root .app-shell .nova-company-content :focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+html body #root .app-shell .nova-company-content :is(
+  input:not([type="checkbox"]):not([type="radio"]),select,textarea
+):focus-visible {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent) !important;
+}

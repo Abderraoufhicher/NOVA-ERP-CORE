@@ -640,3 +640,34 @@ html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-tab:n
   background: var(--accent-soft) !important;
 }
 
+/* Purchase-order active filters/tabs inherit the workspace palette instead
+   of the module's legacy fixed violet. Semantic status colors remain intact. */
+html body #root .app-shell.light .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active),
+html body #root .app-shell.dark .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active) {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active):hover,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active):hover {
+  color: #fff !important;
+  border-color: var(--accent-strong) !important;
+  background: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active):focus-visible,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active):disabled,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory :is(.nova-po-directory-btn.primary,.nova-po-directory-btn.active):disabled {
+  opacity: .55 !important;
+  cursor: not-allowed !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory .nova-po-directory-btn:not(.active):not(.primary):hover,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory .nova-po-directory-btn:not(.active):not(.primary):hover {
+  color: var(--accent-strong) !important;
+  border-color: var(--border) !important;
+  background: var(--accent-soft) !important;
+}
+

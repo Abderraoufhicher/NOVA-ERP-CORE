@@ -240,12 +240,12 @@ html body #root .app-shell .site-footer span {
 }
 
 html body #root .app-shell .auth-panel .forgot-row button {
-  color: #6652c2 !important;
+  color: var(--accent-strong) !important;
 }
 
 html body #root .app-shell .auth-panel .auth-form .submit-button {
-  background: #2f6f72 !important;
-  border-color: #2f6f72 !important;
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
   color: #ffffff !important;
 }
 

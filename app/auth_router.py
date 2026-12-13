@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_tokens import create_action_token, consume_action_token
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, set_actor_context
 from app.email_service import send_email
 from app.models import APIKey, AuthActionToken, RevokedAccessToken, User
 from app.schemas import (
@@ -390,6 +390,9 @@ def me(
     is_platform_owner = bool(owner_email) and user.email.strip().lower() == owner_email
 
     from app.platform_admin_models import PlatformAdminGrant
+    # This context permits only the authenticated actor's own membership and
+    # delegated-grant resolution; it does not grant platform-wide visibility.
+    set_actor_context(db, user.id)
     delegated_grant = db.scalar(
         select(PlatformAdminGrant).where(
             PlatformAdminGrant.user_id == user.id,

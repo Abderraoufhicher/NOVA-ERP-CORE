@@ -244,12 +244,18 @@ def login(
 
     from app.procurement.models import Company, CompanyMembership
 
+    # Platform ownership is configured independently of company memberships.
+    # Never lock the owner out of platform administration because a company
+    # membership is pending, suspended, or inactive.
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    is_platform_owner = bool(owner_email) and user.email.strip().lower() == owner_email
+
     memberships = db.scalars(
         select(CompanyMembership)
         .join(Company, Company.id == CompanyMembership.company_id)
         .where(CompanyMembership.user_id == user.id)
     ).all()
-    if memberships and not any(
+    if not is_platform_owner and memberships and not any(
         membership.is_active
         and (company := db.get(Company, membership.company_id)) is not None
         and company.is_active

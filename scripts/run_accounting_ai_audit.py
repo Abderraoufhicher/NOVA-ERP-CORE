@@ -10,7 +10,7 @@ import os
 
 from sqlalchemy import select
 
-from app.db import SessionLocal
+from app.db import SessionLocal, set_tenant_context
 from app.procurement.accounting_ai_audit import _run_and_persist, _request_agent_assessments
 from app.procurement.models import Company
 
@@ -27,6 +27,17 @@ def main() -> int:
     for company_id in company_ids:
         try:
             with SessionLocal() as db:
+                # Revalidate after enumeration; the company may have been
+                # deactivated before this per-company job starts.
+                company = db.scalar(
+                    select(Company).where(
+                        Company.id == company_id,
+                        Company.is_active.is_(True),
+                    )
+                )
+                if company is None:
+                    raise RuntimeError("Company is no longer active")
+                set_tenant_context(db, company_id)
                 result = _run_and_persist(db, company_id, trigger="scheduled")
                 result["fetch_ai"] = _request_agent_assessments(db, company_id, language="ar", force=False)
             completed += 1

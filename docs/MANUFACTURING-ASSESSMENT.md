@@ -253,3 +253,97 @@ spanning multiple issues must name the source issue; FG unit
 cost is provisional on partial receipts if later costs arrive
 (residual lands in close variance); accounting journals are
 drafts, not auto-posted.
+
+## M3 design (implemented in this batch)
+
+Migration `mfg20261213c` on `mfg20261213b`, 7 new tenant tables
+(158 → 165 in the diagnostics pack): automation config, production
+demands, demand allocations, automation events (outbox/dedup),
+automation decisions, MRP runs, MRP recommendations; plus nullable
+`sales_orders.requested_delivery_date`. Backend only, same as M1/M2.
+
+- **Policy**: one config per company; absent/disabled = exactly the
+  pre-M3 manual sales behaviour (including replenishment purchase
+  requests). Trigger on approved and/or confirmed, auto-create
+  demand/order toggles, auto-approve, manual-release-approval,
+  consolidation, default priority, minimum quantity / batch size,
+  production/procurement lead times and delivery buffer, default
+  source/destination warehouse and factory/line.
+- **Evaluation** per sales line: required (undelivered), available
+  finished goods (on-hand − reserved − quality-held − other
+  demands' unreserved stock claims), own reservations, existing
+  production expected output (planned − produced, capped so
+  rejected/scrapped/force-completed quantity is never phantom
+  supply), BOM version, raw-material availability, routing
+  capacity days and lead time, expected completion/delivery vs the
+  requested date. Outcomes: `stock` (no production order created),
+  `partial`, `production`, `blocked_configuration` (make item with
+  no active BOM/warehouse), `manual` (no make configuration).
+  Manufactured shortages covered by automation do not also raise a
+  sales replenishment purchase request.
+- **Creation/consolidation**: shortage first allocates surplus
+  expected output of open orders (shared batch), then consolidates
+  into an unapproved auto order by growing it, else creates a
+  planned production order (lot-sized; allocation = exact shortage,
+  surplus stays unallocated) referencing sales order + line +
+  customer + item + BOM version + quantities + dates. Auto-approve
+  and auto-release follow policy through the same M2 plan/approve/
+  release internals.
+- **Idempotency/concurrency**: unique demand per sales line, unique
+  automation-event idempotency key (default key hashes order state;
+  processed events return the stored result, failed/pending events
+  are retryable), unique allocation per demand+production order,
+  unique MRP dedupe key. Item, stock-balance, demand and candidate
+  production-order rows are locked before allocating; sales
+  confirmation also subtracts other demands' stock claims.
+  Every automated decision is an append-only decision row plus a
+  central audit event.
+- **Derived fulfillment** (never stored): awaiting_check,
+  available, partial, production_required, planned,
+  awaiting_approval, approved, in_progress, partially_produced,
+  completed, qc_pending, ready, partially_delivered, delivered,
+  blocked, delayed — embedded in the sales order view and at
+  `GET …/manufacturing/sales-orders/{id}/fulfillment`, quantities
+  and dates only, no cost fields. Accepted finished goods convert
+  allocations to stock claims and, for confirmed untracked lines,
+  reservations, so partial production can be partially delivered;
+  rejected/scrapped quantity quarantines (M2), blocks the demand
+  and notifies sales/planners until a planner recalculates.
+  Production due-date changes propagate delay to demands.
+- **Sales change/cancel**: `PATCH …/sales/orders/{id}` modifies
+  line quantities/required date (never below delivered; excess
+  reservations released), then demand recalculates — unstarted
+  production shrinks/cancels, started work is protected with a
+  surplus-review flag, and changes touching released/started
+  production require production-manager approval
+  (`POST …/production-demands/{id}/approve-change`). Cancellation
+  stops unstarted production only; completed production is
+  protected and flagged `surplus_review`.
+- **MRP**: gross demand from open sales orders and open production
+  component requirements, exploded multi-level through planned
+  production; netting against on-hand/quality-held, reserved
+  (reported), safety stock (product config / item minimum),
+  open issued purchase orders (both families, matched by item
+  code = SKU, net of cancelled/received) and production supply;
+  lot sizing (fixed/minimum/min-max order-up-to) and lead times.
+  Recommendations: production, purchase_requisition, transfer
+  (warehouse-scoped surplus), shortage (blocked configuration).
+  Re-runs update the deduped recommendation and supersede stale
+  ones; converting to a submitted purchase request (existing
+  procurement approval, never an auto PO) or a planned production
+  order is idempotent. Shortage/delay notifications go to
+  sales/planners (and procurement for purchase requests).
+
+Known M3 limitations: backend only (no frontend workspace yet);
+true concurrent allocation is row-lock based and was verified by
+competing-order claim tests on SQLite, not a live PostgreSQL race
+(no disposable PostgreSQL in this environment); a failed automation
+event rolls back with its sales transaction, so retry is by
+idempotency key rather than a persisted failed row in that path;
+tracked finished goods are claimed but not auto-reserved (explicit
+lot/serial selection stays with warehouse/sales confirmation);
+transfer recommendations record the planner decision, the physical
+transfer stays in the existing inventory flow; MRP purchase-order
+matching is by item code = SKU because PO lines carry no
+inventory-item FK; single-warehouse demand allocation (no split
+across warehouses).

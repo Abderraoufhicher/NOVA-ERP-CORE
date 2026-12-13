@@ -75,6 +75,9 @@ from app.procurement.manufacturing import router as manufacturing_router
 from app.procurement.manufacturing_production import (
     router as manufacturing_production_router,
 )
+from app.procurement.manufacturing_automation import (
+    router as manufacturing_automation_router,
+)
 from app.procurement.enterprise_projects import (
     router as enterprise_projects_router,
     supplier_router as enterprise_supplier_history_router,
@@ -215,6 +218,7 @@ app.include_router(enterprise_sales_router)
 app.include_router(enterprise_quality_router)
 app.include_router(manufacturing_router)
 app.include_router(manufacturing_production_router)
+app.include_router(manufacturing_automation_router)
 app.include_router(enterprise_projects_router)
 app.include_router(enterprise_supplier_history_router)
 app.include_router(enterprise_finance_router)

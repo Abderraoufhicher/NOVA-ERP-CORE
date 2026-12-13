@@ -218,6 +218,9 @@ class SalesOrder(Base):
     project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     order_number: Mapped[str] = mapped_column(String(60), nullable=False)
     order_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # Manufacturing M3: customer-required delivery date driving
+    # production demand / delay derivation (nullable for legacy rows).
+    requested_delivery_date: Mapped[date | None] = mapped_column(Date)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     exchange_rate: Mapped[Decimal] = mapped_column(
         Numeric(18, 8), nullable=False, default=1)
@@ -678,17 +681,23 @@ def _order_out(db, row):
         SalesReplenishment.company_id == row.company_id,
         SalesReplenishment.order_id == row.id,
     )).all()
+    # Manufacturing M3 derived fulfillment (quantities/dates only,
+    # no cost fields). Lazy import: automation imports sales models.
+    from app.procurement.manufacturing_automation import sales_fulfillment
+    fulfillment = sales_fulfillment(db, row.company_id, row)
     return {
         "id": row.id, "order_number": row.order_number,
         "customer_id": row.customer_id, "quotation_id": row.quotation_id,
         "project_id": row.project_id,
         "warehouse_id": row.warehouse_id, "order_date": row.order_date,
+        "requested_delivery_date": row.requested_delivery_date,
         "currency": row.currency, "exchange_rate": str(row.exchange_rate),
         "status": row.status, "invoice_status": invoice_status,
         "subtotal": str(row.subtotal),
         "discount_total": str(row.discount_total),
         "tax_total": str(row.tax_total), "total_amount": str(row.total_amount),
         "notes": row.notes, "created_by": row.created_by,
+        "fulfillment": fulfillment,
         "approved_by": row.approved_by, "approved_at": row.approved_at,
         "confirmed_at": row.confirmed_at, "created_at": row.created_at,
         "lines": [_line_out(x) for x in lines],
@@ -873,6 +882,7 @@ class ConvertQuotation(BaseModel):
     project_id: str | None = Field(default=None, max_length=36)
     warehouse_id: str | None = None
     order_date: date | None = None
+    requested_delivery_date: date | None = None
     exchange_rate: Decimal = Field(
         default=Decimal("1"), gt=0, max_digits=18, decimal_places=8)
 
@@ -899,6 +909,7 @@ def convert_quotation(company_id: str, quotation_id: str,
         quotation_id=quote.id, warehouse_id=payload.warehouse_id,
         order_number=payload.order_number.strip(),
         order_date=payload.order_date or date.today(),
+        requested_delivery_date=payload.requested_delivery_date,
         currency=quote.currency, exchange_rate=payload.exchange_rate,
         status="draft", subtotal=quote.subtotal,
         discount_total=quote.discount_total, tax_total=quote.tax_total,
@@ -932,6 +943,7 @@ class OrderCreate(BaseModel):
     order_number: str = Field(min_length=1, max_length=60)
     project_id: str | None = Field(default=None, max_length=36)
     order_date: date | None = None
+    requested_delivery_date: date | None = None
     warehouse_id: str | None = None
     currency: str | None = None
     exchange_rate: Decimal = Field(
@@ -974,6 +986,7 @@ def create_order(company_id: str, payload: OrderCreate,
         warehouse_id=payload.warehouse_id,
         order_number=payload.order_number.strip(),
         order_date=payload.order_date or date.today(),
+        requested_delivery_date=payload.requested_delivery_date,
         currency=_currency(db, company_id, payload.currency),
         exchange_rate=payload.exchange_rate, status="draft",
         subtotal=subtotal, discount_total=discount, tax_total=tax,
@@ -1055,6 +1068,12 @@ def approve_order(company_id: str, order_id: str,
                title=f"Sales order {row.order_number} approved",
                entity_type="sales_order", entity_id=row.id,
                dedupe_key=f"sales-order-approved:{row.id}:{row.created_by}")
+    # Manufacturing M3: automation trigger (no-op unless the company
+    # enabled it with an approved/both trigger policy).
+    from app.procurement.manufacturing_automation import (
+        maybe_process_on_status)
+    maybe_process_on_status(db, company_id, membership, user, row,
+                            "approved")
     db.commit()
     db.refresh(row)
     return _order_out(db, row)
@@ -1194,6 +1213,39 @@ def confirm_order(company_id: str, order_id: str, payload: ConfirmOrder,
         held_total = get_held_quantity(
             db, company_id, warehouse.id, item.id, bin_record.id)
         available = max(on_hand - reserved_total - held_total, Decimal(0))
+        # Manufacturing M3: finished goods claimed by other sales
+        # demands (approved-trigger automation) are not available to
+        # reserve here, so concurrent orders cannot over-allocate.
+        from app.procurement.manufacturing_automation_models import (
+            ManufacturingDemandAllocation,
+            ManufacturingProductionDemand)
+        other_claims = Decimal(0)
+        for alloc, other_line in db.execute(
+                select(ManufacturingDemandAllocation, SalesOrderLine)
+                .join(ManufacturingProductionDemand,
+                      ManufacturingDemandAllocation.demand_id
+                      == ManufacturingProductionDemand.id)
+                .join(SalesOrderLine,
+                      ManufacturingProductionDemand.sales_order_line_id
+                      == SalesOrderLine.id)
+                .where(
+                    ManufacturingDemandAllocation.company_id == company_id,
+                    ManufacturingDemandAllocation.allocation_type
+                    == "stock",
+                    ManufacturingDemandAllocation.status == "active",
+                    ManufacturingProductionDemand.item_id == item.id,
+                    ManufacturingProductionDemand.sales_order_line_id
+                    != line.id,
+                    ManufacturingProductionDemand.status.in_(
+                        ("open", "blocked")))).all():
+            if alloc.warehouse_id and alloc.warehouse_id != warehouse.id:
+                continue
+            other_reserved = max(
+                _d(other_line.reserved_quantity)
+                - _d(other_line.delivered_quantity), Decimal(0))
+            other_claims += max(_d(alloc.quantity) - other_reserved,
+                                Decimal(0))
+        available = max(available - other_claims, Decimal(0))
         tracking = allocations.get(line.id)
         lot_allocations = (
             tracking.lot_allocations if tracking else
@@ -1251,6 +1303,20 @@ def confirm_order(company_id: str, order_id: str, payload: ConfirmOrder,
             shortages.append((line, item, shortage))
     created_requests = []
     for line, item, shortage in shortages:
+        # Manufacturing M3: when automation is enabled for a
+        # make/make-or-buy item, production covers the shortage;
+        # do not also raise a replenishment purchase request.
+        from app.procurement.manufacturing_automation import get_config
+        from app.procurement.manufacturing_models import (
+            ManufacturingProductConfig)
+        _auto_config = get_config(db, company_id)
+        if _auto_config is not None and _auto_config.enabled:
+            _pc = db.scalar(select(ManufacturingProductConfig).where(
+                ManufacturingProductConfig.company_id == company_id,
+                ManufacturingProductConfig.item_id == item.id))
+            if _pc is not None and _pc.procurement_type in (
+                    "make", "make_or_buy"):
+                continue
         # One open proposal per line: re-confirming must not spam
         # procurement with duplicate requests for the same shortage.
         existing = db.scalar(select(SalesReplenishment).where(
@@ -1307,6 +1373,14 @@ def confirm_order(company_id: str, order_id: str, payload: ConfirmOrder,
             body="A purchase request was submitted for approval: "
                  + ", ".join(created_requests),
             entity_id=row.id, dedupe_prefix="sales-shortage")
+    # Manufacturing M3: automation trigger on confirmation
+    # (manufactured shortages above skip the replenishment purchase
+    # request when automation is enabled; automation never creates
+    # a purchase order).
+    from app.procurement.manufacturing_automation import (
+        maybe_process_on_status)
+    maybe_process_on_status(db, company_id, membership, user, row,
+                            "confirmed")
     db.commit()
     db.refresh(row)
     out = _order_out(db, row)
@@ -1361,9 +1435,135 @@ def cancel_order(company_id: str, order_id: str, payload: ReasonPayload,
     _audit(db, company_id, membership, user, "order_cancelled", "sales_order",
            row.id, before=before, after={"status": "cancelled"},
            reason=payload.reason)
+    # Manufacturing M3: stop unstarted production only; protect
+    # consumed/completed work with a surplus-review flag.
+    from app.procurement.manufacturing_automation import (
+        handle_sales_order_cancel)
+    handle_sales_order_cancel(db, company_id, membership, user, row)
     db.commit()
     db.refresh(row)
     return _order_out(db, row)
+
+
+class OrderLineQuantityUpdate(BaseModel):
+    order_line_id: str
+    quantity: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+
+
+class OrderUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    notes: str | None = Field(default=None, max_length=4000)
+    requested_delivery_date: date | None = None
+    lines: list[OrderLineQuantityUpdate] = Field(default_factory=list)
+
+
+@router.patch("/orders/{order_id}")
+def update_order(company_id: str, order_id: str, payload: OrderUpdate,
+                 user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """Modify an order (line quantities / required date / notes).
+
+    Quantities may not drop below delivered quantity; excess
+    reservations are released when a confirmed line shrinks.
+    Manufacturing automation then recalculates demand, adjusting
+    unstarted production and requiring planner approval when
+    released/started production is affected (M3).
+    """
+    membership = _access(db, company_id, user, "update")
+    row = _get_order(db, company_id, order_id, lock=True)
+    if row.status in ("delivered", "cancelled"):
+        raise HTTPException(
+            409, f"A {row.status} order cannot be modified")
+    lines = {x.id: x for x in _order_lines(db, company_id, row.id,
+                                            lock=True)}
+    changes = []
+    for entry in payload.lines:
+        line = lines.get(entry.order_line_id)
+        if line is None:
+            raise HTTPException(
+                422, "Order line does not belong to this order")
+        new_qty = _d(entry.quantity)
+        if new_qty < _d(line.delivered_quantity):
+            raise HTTPException(
+                409, "Quantity cannot drop below the delivered quantity")
+        if new_qty == _d(line.quantity):
+            continue
+        changes.append({"order_line_id": line.id,
+                        "old_quantity": str(line.quantity),
+                        "new_quantity": str(new_qty)})
+        # Release reservations above the new undelivered quantity.
+        excess_reserved = (_d(line.reserved_quantity)
+                           - _d(line.delivered_quantity)
+                           - max(new_qty - _d(line.delivered_quantity),
+                                 Decimal(0)))
+        if excess_reserved > 0:
+            item = _item(db, company_id, line.item_id)
+            for reservation_id in list(
+                    line.reservation_movement_ids or []):
+                if excess_reserved <= 0:
+                    break
+                reservation, remaining = _reservation_remaining(
+                    db, company_id, reservation_id)
+                if reservation is None or remaining <= 0:
+                    continue
+                chunk = min(remaining, excess_reserved)
+                release = InventoryMovement(
+                    id=_id(), company_id=company_id,
+                    warehouse_id=reservation.warehouse_id,
+                    item_id=item.id, bin_id=reservation.bin_id,
+                    movement_type="stock_reservation_release",
+                    quantity=chunk, reference_type="stock_reservation",
+                    reference_id=reservation.id,
+                    notes=f"Sales order {row.order_number} modified",
+                    created_by=user.id)
+                db.add(release)
+                db.flush()
+                apply_reservation_release_tracking(
+                    db=db, company_id=company_id, item=item,
+                    reservation=reservation, release_movement=release)
+                excess_reserved -= chunk
+            line.reserved_quantity = max(
+                _d(line.reserved_quantity)
+                - (max(_d(line.reserved_quantity)
+                       - _d(line.delivered_quantity)
+                       - max(new_qty - _d(line.delivered_quantity),
+                             Decimal(0)), Decimal(0))),
+                _d(line.delivered_quantity))
+        line.quantity = new_qty
+        gross = _q4(new_qty * _d(line.unit_price))
+        if _d(line.discount_amount) > gross:
+            line.discount_amount = gross
+        taxable = gross - _d(line.discount_amount)
+        line.tax_amount = _q4(
+            taxable * _d(line.tax_rate_percent) / Decimal(100))
+        line.line_total = taxable + _d(line.tax_amount)
+    if payload.notes is not None:
+        row.notes = payload.notes
+    if payload.requested_delivery_date is not None:
+        row.requested_delivery_date = payload.requested_delivery_date
+    all_lines = list(lines.values())
+    row.subtotal = sum((_q4(_d(x.quantity) * _d(x.unit_price))
+                        for x in all_lines), Decimal(0))
+    row.discount_total = sum((_d(x.discount_amount) for x in all_lines),
+                             Decimal(0))
+    row.tax_total = sum((_d(x.tax_amount) for x in all_lines), Decimal(0))
+    row.total_amount = sum((_d(x.line_total) for x in all_lines),
+                           Decimal(0))
+    db.flush()
+    _audit(db, company_id, membership, user, "order_modified",
+           "sales_order", row.id,
+           after={"changes": changes,
+                  "requested_delivery_date":
+                      str(row.requested_delivery_date or "")})
+    from app.procurement.manufacturing_automation import (
+        handle_sales_order_change)
+    automation = handle_sales_order_change(
+        db, company_id, membership, user, row)
+    db.commit()
+    db.refresh(row)
+    out = _order_out(db, row)
+    out["automation"] = automation
+    return out
 
 
 class DeliveryLineInput(BaseModel):

@@ -778,6 +778,8 @@ def update_order(company_id: str, order_id: str, payload: OrderUpdate,
         "supervisor_user_id", "planned_start_date", "due_date")}
     merged.update(values)
     _validate_order_links(db, company_id, merged, order.item_id)
+    due_date_changed = ("due_date" in values
+                        and values["due_date"] != order.due_date)
     for field, value in values.items():
         setattr(order, field, value)
     if order.status == "planned" and set(values) & {
@@ -789,6 +791,11 @@ def update_order(company_id: str, order_id: str, payload: OrderUpdate,
     _audit(db, company_id, membership, user, "production_order_updated",
            "manufacturing_production_order", order.id,
            after={"status": order.status})
+    if due_date_changed:
+        # Manufacturing M3: delay propagation to sales demands.
+        from app.procurement.manufacturing_automation import (
+            notify_production_delay)
+        notify_production_delay(db, company_id, membership, user, order)
     _commit(db)
     db.refresh(order)
     return _order_out(db, company_id, order, detail=True)
@@ -1618,12 +1625,12 @@ def create_material_transaction(company_id: str, order_id: str,
 
 
 # ------------------------------------------- release / cancel / close etc.
-@router.post("/production-orders/{order_id}/release")
-def release_order(company_id: str, order_id: str,
-                  user: User = Depends(get_current_user),
-                  db: Session = Depends(get_db)):
-    membership = _gate(db, company_id, user, RELEASE_ROLES)
-    order = _order(db, company_id, order_id, lock=True)
+def _release_order_internal(db, company_id, membership, user, order):
+    """Release an approved order (auto-reserve material); no commit.
+
+    Shared by the release endpoint and M3 automation so auto-release
+    follows exactly the same reservation/shortage rules.
+    """
     if order.status != "approved":
         raise HTTPException(
             409, f"Cannot release an order in status '{order.status}'")
@@ -1669,6 +1676,17 @@ def release_order(company_id: str, order_id: str,
         entity_type="manufacturing_production_order", entity_id=order.id,
         dedupe_key=f"mfg-released:{order.id}", exclude_user_id=user.id)
     _notify_if_overdue(db, company_id, order, user)
+    return shortages
+
+
+@router.post("/production-orders/{order_id}/release")
+def release_order(company_id: str, order_id: str,
+                  user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    membership = _gate(db, company_id, user, RELEASE_ROLES)
+    order = _order(db, company_id, order_id, lock=True)
+    shortages = _release_order_internal(
+        db, company_id, membership, user, order)
     _commit(db)
     db.refresh(order)
     out = _order_out(db, company_id, order, detail=True)
@@ -1742,6 +1760,32 @@ def close_order(company_id: str, order_id: str,
     return out
 
 
+def _cancel_order_internal(db, company_id, membership, user, order,
+                           reason=None):
+    """Cancel an order protecting consumed/completed work; no commit.
+
+    Shared by the cancel endpoint and M3 sales-cancellation handling.
+    Returns False (without raising) when activity protects the order.
+    """
+    if order.status in ("completed", "closed", "cancelled"):
+        return False
+    if _d(order.produced_quantity) > 0:
+        return False
+    for req in _requirements(db, company_id, order.id, lock=True):
+        if (_d(req.consumed_quantity) > 0
+                or _d(req.scrapped_quantity) > 0
+                or _d(req.issued_quantity) > _d(req.returned_quantity)):
+            return False
+    _release_all_reservations(db, company_id, order, user)
+    _transition(
+        db, company_id, membership, user, order, "cancelled",
+        ("draft", "planned", "approved") + EXECUTABLE_STATUSES,
+        "cancelled", reason=reason)
+    order.cancelled_at = datetime.now(timezone.utc)
+    db.flush()
+    return True
+
+
 @router.post("/production-orders/{order_id}/cancel")
 def cancel_order(company_id: str, order_id: str,
                  payload: TransitionInput | None = None,
@@ -1759,23 +1803,13 @@ def cancel_order(company_id: str, order_id: str,
                  "or released order")
     if order.status != "draft" and not (payload and payload.reason):
         raise HTTPException(422, "Cancelling requires a reason")
-    if _d(order.produced_quantity) > 0:
+    if not _cancel_order_internal(
+            db, company_id, membership, user, order,
+            reason=payload.reason if payload else None):
         raise HTTPException(
-            409, "Order has finished-goods receipts and cannot be "
-                 "cancelled; complete and close it instead")
-    for req in _requirements(db, company_id, order.id, lock=True):
-        if (_d(req.consumed_quantity) > 0
-                or _d(req.scrapped_quantity) > 0
-                or _d(req.issued_quantity) > _d(req.returned_quantity)):
-            raise HTTPException(
-                409, "Order has consumed/scrapped or unreturned issued "
-                     "material and cannot be cancelled")
-    _release_all_reservations(db, company_id, order, user)
-    _transition(
-        db, company_id, membership, user, order, "cancelled",
-        ("draft", "planned", "approved") + EXECUTABLE_STATUSES,
-        "cancelled", reason=payload.reason if payload else None)
-    order.cancelled_at = datetime.now(timezone.utc)
+            409, "Order has finished-goods receipts or consumed/"
+                 "scrapped or unreturned issued material and cannot "
+                 "be cancelled; complete and close it instead")
     _commit(db)
     db.refresh(order)
     return _order_out(db, company_id, order, detail=True)
@@ -2296,6 +2330,14 @@ def create_fg_receipt(company_id: str, order_id: str,
         source_type="manufacturing_finished_goods_receipt",
         source_id=receipt.id, kind="finished_goods", amount=total_value)
     db.flush()
+    # Manufacturing M3: allocate accepted FG to sales demands
+    # (partial production -> partial delivery); rejected/scrapped
+    # blocks the demand. No extra journal: accounting above is the
+    # single idempotent FG entry.
+    from app.procurement.manufacturing_automation import (
+        on_finished_goods_receipt)
+    on_finished_goods_receipt(db, company_id, membership, user, order,
+                              accepted, rejected, scrapped)
     _audit(db, company_id, membership, user,
            "production_finished_goods_received",
            "manufacturing_production_order", order.id,

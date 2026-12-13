@@ -157,6 +157,6 @@ def test_app_role_has_no_bypass(rls_db):
             "SELECT count(*) FROM pg_class "
             "WHERE relrowsecurity AND relforcerowsecurity")).scalar()
     assert role == (False, False)
-    # 98 pre-enterprise + 42 enterprise (ent20261213a-h) + 18
-    # manufacturing (mfg20261213a/b) tenant tables, all forced.
-    assert forced == 158
+    # 98 pre-enterprise + 42 enterprise (ent20261213a-h) + 25
+    # manufacturing (mfg20261213a/b/c) tenant tables, all forced.
+    assert forced == 165

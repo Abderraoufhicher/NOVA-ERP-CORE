@@ -203,12 +203,14 @@ def test_migration_table_list_matches_models():
     assert "ENABLE ROW LEVEL SECURITY" in ent_h_source
     assert "FORCE ROW LEVEL SECURITY" in ent_h_source
     assert "tenant_isolation" in ent_h_source
-    # Manufacturing M1/M2 (mfg20261213a/b) cover their tenant tables
+    # Manufacturing M1/M2/M3 (mfg20261213a/b/c) cover their tenant tables
     # the same way.
     mfg_modules = []
     for filename, down in (
             ("mfg20261213a_manufacturing_core.py", "ent20261213h"),
-            ("mfg20261213b_manufacturing_production.py", "mfg20261213a")):
+            ("mfg20261213b_manufacturing_production.py", "mfg20261213a"),
+            ("mfg20261213c_manufacturing_automation_mrp.py",
+             "mfg20261213b")):
         mfg_path = (
             Path(__file__).resolve().parents[1]
             / "migrations" / "versions" / filename
@@ -239,6 +241,7 @@ def test_migration_table_list_matches_models():
         | set(ent_h.NEW_TABLES)
         | set(mfg_modules[0].NEW_TABLES)
         | set(mfg_modules[1].NEW_TABLES)
+        | set(mfg_modules[2].NEW_TABLES)
     )
     assert covered == model_tables
     # No table is double-covered or listed twice.

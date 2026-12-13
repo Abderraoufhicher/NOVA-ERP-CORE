@@ -78,13 +78,13 @@ If separate credentials cannot be provisioned, the alternative must be a small s
 
 Registration is a control-plane operation until approval. The public submission path needs narrowly scoped writes to identity and pending-registration records; it must not receive general tenant-table privileges.
 
-The six default `AgentInstructionProfile` rows are tenant-owned configuration and must not be created while the company and membership are inactive. This has now been implemented in `app/procurement/company_bootstrap.py`: both approval paths activate the company/membership, establish that company's explicit tenant context, and call the same idempotent allowlisted provisioning helper within the approval transaction. Public pending registration no longer creates tenant-owned agent profiles. A new SQLite unit test covers the fixed allowlist, retry idempotency, preservation of existing instructions, and isolation from another company. CI for this code change is pending.
+The six default `AgentInstructionProfile` rows are tenant-owned configuration and must not be created while the company and membership are inactive. This has now been implemented in `app/procurement/company_bootstrap.py`: the normal company-creation path and both approval paths activate/create the company membership, establish that company's explicit tenant context, and call the same idempotent allowlisted provisioning helper. Public pending registration no longer creates tenant-owned agent profiles. The helper uses a savepoint and the existing unique key `(company_id, agent_key)` to recover from concurrent duplicate inserts without aborting the outer approval transaction. A SQLite unit test covers the fixed allowlist, retry idempotency, preservation of existing instructions, and isolation from another company. The latest CI run for this source change is #920 and must be green before the change is treated as verified.
 
 The helper must:
 - accept only the company ID and authenticated/validated approver context from the server;
 - verify the company and owner membership are active within the same transaction;
 - create only the fixed allowlisted agent keys;
-- be idempotent under retries and concurrency (the helper uses the existing unique key `(company_id, agent_key)`; a database-level concurrent-approval integration test remains required);
+- be idempotent under retries and concurrency (the helper uses a savepoint around inserts and the existing unique key `(company_id, agent_key)`; a real PostgreSQL concurrent-approval integration test remains required);
 - commit activation and provisioning atomically;
 - never create a general-purpose bypass or allow a caller to select arbitrary tenant-owned tables.
 

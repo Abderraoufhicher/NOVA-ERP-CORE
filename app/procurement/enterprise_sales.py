@@ -2029,6 +2029,20 @@ def create_return(company_id: str, order_id: str, payload: ReturnCreate,
     """
     membership = _access(db, company_id, user, "update")
     row = _get_order(db, company_id, order_id, lock=True)
+    result = post_sales_return(db, company_id, row, payload, user, membership)
+    _commit(db, "Return number already exists in this company")
+    return result
+
+
+def post_sales_return(db, company_id, row, payload, user, membership):
+    """Post a sales return in the caller's transaction (no commit).
+
+    Shared by the sales endpoint above and Customer Service RMA
+    execution (batch M4), which authorizes through its own workflow
+    (CS manager authorization + inspection/verification) instead of
+    the sales ``update`` action. Stock, tracking, costing and audit
+    behaviour are identical either way.
+    """
     if row.status not in ("partially_delivered", "delivered"):
         raise HTTPException(409, "Only a delivered order can have returns")
     warehouse = get_warehouse(db, company_id, row.warehouse_id, lock=True)
@@ -2229,7 +2243,7 @@ def create_return(company_id: str, order_id: str, payload: ReturnCreate,
            row.id, after={"return_id": sales_return.id,
                           "return_number": sales_return.return_number,
                           "lines": out_lines}, reason=payload.reason)
-    _commit(db, "Return number already exists in this company")
+    db.flush()
     return {
         "id": sales_return.id, "return_number": sales_return.return_number,
         "order_id": row.id, "status": sales_return.status,
@@ -2263,6 +2277,19 @@ def credit_note_for_return(company_id: str, return_id: str,
         SalesReturn.id == return_id).with_for_update())
     if sales_return is None:
         raise HTTPException(404, "Sales return not found")
+    result = create_credit_note_for_return(
+        db, company_id, sales_return, payload, user, membership)
+    db.commit()
+    return result
+
+
+def create_credit_note_for_return(db, company_id, sales_return, payload,
+                                  user, membership):
+    """AR credit note for a posted sales return (no final commit here;
+    AR's own creation commits its draft, as before). Shared with the
+    Customer Service refund flow (batch M4), where a finance user
+    approves and executes this step. Caller commits the linkage.
+    """
     if sales_return.credit_note_id:
         raise HTTPException(409, "Return already has a credit note")
     link = db.scalar(select(SalesInvoiceLink).where(
@@ -2310,7 +2337,7 @@ def credit_note_for_return(company_id: str, return_id: str,
            "sales_order", sales_return.order_id,
            after={"return_id": sales_return.id,
                   "credit_note_id": result["id"]})
-    db.commit()
+    db.flush()
     return {"return_id": sales_return.id, "credit_note": result,
             "message": "Draft AR credit note created; independent finance "
                        "approval and GL posting remain in AR/GL."}

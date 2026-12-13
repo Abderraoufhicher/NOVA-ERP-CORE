@@ -157,10 +157,11 @@ class CompanyMembership(Base):
         ),
         # Role allowlist at DB level. KNOWN_ROLES (member_schemas,
         # assignable via API; enterprise roles added by ent20261213a,
-        # production roles by mfg20261213a) plus legacy roles
+        # production roles by mfg20261213a, customer-service roles
+        # by cs20261213a) plus legacy roles
         # roles present in existing data/fixtures.
         CheckConstraint(
-            "role IN ('company_admin', 'company_admin_limited', 'procurement_manager', 'procurement_user', 'requester', 'viewer', 'accounts_manager', 'accounts_clerk', 'hr_manager', 'general_manager', 'finance_manager', 'board_member', 'internal_auditor', 'sales_manager', 'sales_user', 'quality_manager', 'quality_user', 'project_manager', 'employee', 'warehouse_manager', 'warehouse_user', 'operations_manager', 'production_manager', 'production_planner', 'production_supervisor', 'production_operator')",
+            "role IN ('company_admin', 'company_admin_limited', 'procurement_manager', 'procurement_user', 'requester', 'viewer', 'accounts_manager', 'accounts_clerk', 'hr_manager', 'general_manager', 'finance_manager', 'board_member', 'internal_auditor', 'sales_manager', 'sales_user', 'quality_manager', 'quality_user', 'project_manager', 'employee', 'warehouse_manager', 'warehouse_user', 'operations_manager', 'production_manager', 'production_planner', 'production_supervisor', 'production_operator', 'customer_service_manager', 'customer_service_agent')",
             name="ck_company_membership_role",
         ),
     )

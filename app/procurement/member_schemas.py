@@ -41,6 +41,9 @@ KNOWN_ROLES = (
     "production_planner",
     "production_supervisor",
     "production_operator",
+    # Customer Service (batch M4).
+    "customer_service_manager",
+    "customer_service_agent",
 )
 
 MembershipRole = Literal[
@@ -66,6 +69,8 @@ MembershipRole = Literal[
     "production_planner",
     "production_supervisor",
     "production_operator",
+    "customer_service_manager",
+    "customer_service_agent",
 ]
 
 
@@ -101,6 +106,8 @@ class MembershipInvite(BaseModel):
         "production_planner",
         "production_supervisor",
         "production_operator",
+        "customer_service_manager",
+        "customer_service_agent",
     ] = "requester"
     can_approve_awards: bool = False
 

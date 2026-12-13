@@ -46,6 +46,7 @@ MODULES = (
     "fixed_assets",
     "quality",
     "manufacturing",
+    "customer_service",
     "hr",
     "administration",
     "audit",
@@ -99,6 +100,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "projects": READ,
         "inventory": READ,
         "manufacturing": READ,
+        "customer_service": READ,
         "audit": READ,
     },
     "board_member": _all(READ),
@@ -110,6 +112,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "quality": READ_APPROVE,
         "manufacturing": READ_APPROVE,
         "sales": READ,
+        "customer_service": READ_APPROVE,
         "hr": READ,
         "finance": READ,
     },
@@ -143,6 +146,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     },
     "accounts_manager": {
         "finance": OPERATE_APPROVE,
+        "customer_service": READ,
         "fixed_assets": OPERATE,
         "procurement": READ,
         "sales": READ,
@@ -159,6 +163,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     },
     "sales_manager": {
         "sales": OPERATE_APPROVE,
+        "customer_service": READ,
         "finance": READ,
         "inventory": READ,
         "projects": READ,
@@ -166,11 +171,13 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     },
     "sales_user": {
         "sales": OPERATE,
+        "customer_service": frozenset({"read", "create"}),
         "inventory": READ,
         "manufacturing": READ,
     },
     "quality_manager": {
         "quality": OPERATE_APPROVE,
+        "customer_service": READ,
         "inventory": READ,
         "procurement": READ,
         "projects": READ,
@@ -178,6 +185,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     },
     "quality_user": {
         "quality": OPERATE,
+        "customer_service": READ,
         "inventory": READ,
         "manufacturing": READ,
     },
@@ -188,6 +196,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     # activation to company_admin/production_manager.
     "production_manager": {
         "manufacturing": OPERATE_APPROVE,
+        "customer_service": READ,
         "inventory": READ,
         "quality": READ,
         "procurement": READ,
@@ -210,6 +219,24 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     "production_operator": {
         "manufacturing": OPERATE,
         "inventory": READ,
+    },
+    # Customer Service (batch M4). Agents operate tickets/complaints/
+    # returns; only the manager approves (complaint resolution, return
+    # authorization, SLA reset). Neither gets finance access: refund /
+    # compensation approval stays with finance roles, and customer
+    # financials in the unified profile are finance-gated in the router.
+    "customer_service_manager": {
+        "customer_service": OPERATE_APPROVE,
+        "sales": READ,
+        "inventory": READ,
+        "quality": READ,
+        "manufacturing": READ,
+    },
+    "customer_service_agent": {
+        "customer_service": OPERATE,
+        "sales": READ,
+        "inventory": READ,
+        "quality": READ,
     },
     "project_manager": {
         "projects": OPERATE_APPROVE,

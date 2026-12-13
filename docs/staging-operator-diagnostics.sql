@@ -2,7 +2,7 @@
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
 -- Branch enterprise-expansion (record `git rev-parse --short HEAD`
 -- of the checkout you run this from and include it with the output;
--- no commit hash is hardcoded here). Target head: mfg20261213c
+-- no commit hash is hardcoded here). Target head: cs20261213a
 --
 -- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
 --   set -o pipefail
@@ -17,17 +17,18 @@
 -- rls20261212a / rpr20261213a / rlsfc20261213a (97 company_id tables
 -- + companies = 98) plus the 42 enterprise tables from
 -- ent20261213a-ent20261213h plus the 25 manufacturing tables from
--- mfg20261213a/mfg20261213b/mfg20261213c (all company_id, fail-closed
--- RLS; global tables such as password_history are excluded) = 165
--- (164 company_id tables + companies). Valid membership roles =
--- ck_company_membership_role at mfg20261213c (KNOWN_ROLES incl.
--- enterprise + production roles, plus 4 legacy roles).
+-- mfg20261213a/mfg20261213b/mfg20261213c plus the 12 customer
+-- service tables from cs20261213a (all company_id, fail-closed
+-- RLS; global tables such as password_history are excluded) = 177
+-- (176 company_id tables + companies). Valid membership roles =
+-- ck_company_membership_role at cs20261213a (KNOWN_ROLES incl.
+-- enterprise + production + customer service roles, plus 4 legacy).
 -- =====================================================================
 \if :{?app_role}
 \else
 \set app_role ''
 \endif
-\echo === 0. Alembic version (target head mfg20261213c) ===
+\echo === 0. Alembic version (target head cs20261213a) ===
 BEGIN TRANSACTION READ ONLY;
 DO $diag$
 DECLARE v text;
@@ -59,7 +60,7 @@ LEFT JOIN pg_database d ON d.oid = s.setdatabase
 CROSS JOIN LATERAL unnest(s.setconfig) AS cfg
 WHERE split_part(cfg, '=', 1) IN ('app.company_id', 'app.platform_access');
 
-\echo === 2. RLS inventory summary (expect 165 ENABLED_FORCED) ===
+\echo === 2. RLS inventory summary (expect 177 ENABLED_FORCED) ===
 WITH expected(table_name) AS (VALUES
     ('accounting_ai_audit_agent_reports'),
     ('accounting_ai_audit_findings'),
@@ -117,6 +118,18 @@ WITH expected(table_name) AS (VALUES
     ('company_tax_returns'),
     ('company_tax_rule_versions'),
     ('cost_centers'),
+    ('cs_communications'),
+    ('cs_complaints'),
+    ('cs_feedback'),
+    ('cs_followup_tasks'),
+    ('cs_return_requests'),
+    ('cs_sla_events'),
+    ('cs_sla_holidays'),
+    ('cs_sla_policies'),
+    ('cs_teams'),
+    ('cs_ticket_events'),
+    ('cs_tickets'),
+    ('cs_warranties'),
     ('document_signatures'),
     ('email_sender_audits'),
     ('email_sender_profiles'),
@@ -298,6 +311,18 @@ WITH expected(table_name) AS (VALUES
     ('company_tax_returns'),
     ('company_tax_rule_versions'),
     ('cost_centers'),
+    ('cs_communications'),
+    ('cs_complaints'),
+    ('cs_feedback'),
+    ('cs_followup_tasks'),
+    ('cs_return_requests'),
+    ('cs_sla_events'),
+    ('cs_sla_holidays'),
+    ('cs_sla_policies'),
+    ('cs_teams'),
+    ('cs_ticket_events'),
+    ('cs_tickets'),
+    ('cs_warranties'),
     ('document_signatures'),
     ('email_sender_audits'),
     ('email_sender_profiles'),
@@ -484,6 +509,18 @@ WITH expected(table_name) AS (VALUES
     ('company_tax_returns'),
     ('company_tax_rule_versions'),
     ('cost_centers'),
+    ('cs_communications'),
+    ('cs_complaints'),
+    ('cs_feedback'),
+    ('cs_followup_tasks'),
+    ('cs_return_requests'),
+    ('cs_sla_events'),
+    ('cs_sla_holidays'),
+    ('cs_sla_policies'),
+    ('cs_teams'),
+    ('cs_ticket_events'),
+    ('cs_tickets'),
+    ('cs_warranties'),
     ('document_signatures'),
     ('email_sender_audits'),
     ('email_sender_profiles'),
@@ -733,6 +770,18 @@ WITH expected(table_name) AS (VALUES
     ('company_tax_returns'),
     ('company_tax_rule_versions'),
     ('cost_centers'),
+    ('cs_communications'),
+    ('cs_complaints'),
+    ('cs_feedback'),
+    ('cs_followup_tasks'),
+    ('cs_return_requests'),
+    ('cs_sla_events'),
+    ('cs_sla_holidays'),
+    ('cs_sla_policies'),
+    ('cs_teams'),
+    ('cs_ticket_events'),
+    ('cs_tickets'),
+    ('cs_warranties'),
     ('document_signatures'),
     ('email_sender_audits'),
     ('email_sender_profiles'),
@@ -1042,6 +1091,18 @@ WITH expected(table_name) AS (VALUES
     ('company_tax_returns'),
     ('company_tax_rule_versions'),
     ('cost_centers'),
+    ('cs_communications'),
+    ('cs_complaints'),
+    ('cs_feedback'),
+    ('cs_followup_tasks'),
+    ('cs_return_requests'),
+    ('cs_sla_events'),
+    ('cs_sla_holidays'),
+    ('cs_sla_policies'),
+    ('cs_teams'),
+    ('cs_ticket_events'),
+    ('cs_tickets'),
+    ('cs_warranties'),
     ('document_signatures'),
     ('email_sender_audits'),
     ('email_sender_profiles'),
@@ -1200,7 +1261,7 @@ SELECT 'table_privileges' AS check_name,
                  || 'gaps counted over present tables only'
             WHEN missing_select + missing_insert + missing_update
                  + missing_delete > 0 THEN 'DML privilege gaps present'
-            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 165 tenant tables'
+            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 177 tenant tables'
        END AS detail,
        tables_present, tables_missing,
        CASE WHEN (SELECT ok FROM role_ok) THEN missing_select END
@@ -1285,7 +1346,7 @@ DO $diag$
 DECLARE r record; v text; dep text; dtbl text; dcols text; dcol text; missing text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('unknown_membership_roles', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE role NOT IN (''company_admin'',''company_admin_limited'',''procurement_manager'',''procurement_user'',''requester'',''viewer'',''accounts_manager'',''accounts_clerk'',''hr_manager'',''general_manager'',''finance_manager'',''board_member'',''internal_auditor'',''sales_manager'',''sales_user'',''quality_manager'',''quality_user'',''project_manager'',''employee'',''warehouse_manager'',''warehouse_user'',''operations_manager'',''production_manager'',''production_planner'',''production_supervisor'',''production_operator'')', '0 (ck_company_membership_role refuses)', 'company_memberships:role'),
+    ('unknown_membership_roles', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE role NOT IN (''company_admin'',''company_admin_limited'',''procurement_manager'',''procurement_user'',''requester'',''viewer'',''accounts_manager'',''accounts_clerk'',''hr_manager'',''general_manager'',''finance_manager'',''board_member'',''internal_auditor'',''sales_manager'',''sales_user'',''quality_manager'',''quality_user'',''project_manager'',''employee'',''warehouse_manager'',''warehouse_user'',''operations_manager'',''production_manager'',''production_planner'',''production_supervisor'',''production_operator'',''customer_service_manager'',''customer_service_agent'')', '0 (ck_company_membership_role refuses)', 'company_memberships:role'),
     ('duplicate_manual_po_numbers', 'procurement_manual_purchase_orders', 'SELECT count(*)::text FROM public.procurement_manual_purchase_orders WHERE (company_id,po_number) IN (SELECT company_id,po_number FROM public.procurement_manual_purchase_orders GROUP BY 1,2 HAVING count(*)>1)', '0 (iso20261212a refuses)', 'procurement_manual_purchase_orders:company_id,po_number'),
     ('cross_tenant_email_sender_audits', 'email_sender_audits', 'SELECT count(*)::text FROM public.email_sender_audits WHERE NOT EXISTS (SELECT 1 FROM public.procurement_rfqs r WHERE r.company_id=email_sender_audits.company_id AND r.id=email_sender_audits.rfq_id) OR (sender_profile_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.email_sender_profiles p WHERE p.company_id=email_sender_audits.company_id AND p.id=email_sender_audits.sender_profile_id))', '0 (iso20261212a refuses)', 'email_sender_audits:company_id,rfq_id,sender_profile_id;procurement_rfqs:company_id,id;email_sender_profiles:company_id,id'),
     ('orphan_membership_company', 'company_memberships', 'SELECT count(*)::text FROM public.company_memberships WHERE NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id=company_memberships.company_id)', '0', 'company_memberships:company_id;companies:id'),

@@ -62,8 +62,8 @@ export default function EmailSendersWorkspace({ company, language = "ar" }) {
       <div><h2 style={{fontSize:17,margin:"0 0 5px"}}><Mail size={18} style={{verticalAlign:"middle"}}/> {(NOVA_MODULE_TITLES[language]?.emailSettings || t.title)}</h2><p style={{fontSize:12,opacity:.7}}>{t.subtitle} · {items.length}/{limit}</p></div>
       <button type="button" style={button} onClick={load} disabled={loading || saving}><RefreshCw size={14}/>{t.refresh}</button>
     </div>
-    {error && <p role="alert" style={{padding:10,borderRadius:8,background:"rgba(220,65,65,.1)",fontSize:12}}><AlertCircle size={14}/> {error}</p>}
-    {notice && <p role="status" style={{padding:10,borderRadius:8,background:"rgba(35,165,110,.1)",fontSize:12}}><CheckCircle2 size={14}/> {notice}</p>}
+    {error && <p role="alert" style={{padding:10,borderRadius:8,background:"color-mix(in srgb,var(--danger,#c65d6a) 10%,var(--surface,white))",color:"var(--danger,#c65d6a)",fontSize:12}}><AlertCircle size={14}/> {error}</p>}
+    {notice && <p role="status" style={{padding:10,borderRadius:8,background:"color-mix(in srgb,var(--success,#258b63) 10%,var(--surface,white))",color:"var(--success,#258b63)",fontSize:12}}><CheckCircle2 size={14}/> {notice}</p>}
     <p style={{fontSize:12,lineHeight:1.7,opacity:.75}}>{t.note}</p>
     {canManage && <form onSubmit={add} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,margin:"18px 0"}}>
       <label style={field}>{t.email}<input type="email" value={email} onChange={e=>setEmail(e.target.value)} maxLength={254} required style={input}/></label>

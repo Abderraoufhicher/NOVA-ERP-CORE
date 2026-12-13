@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.models import AgentEvent, User
 from app.procurement.models import (
     AgentInstructionProfile,
@@ -78,6 +78,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
     if write and membership.role not in WRITE_ROLES:
         raise HTTPException(status_code=403, detail="Only company admins and procurement managers can perform agent write operations")
+    set_tenant_context(db, company_id)
     return membership
 
 

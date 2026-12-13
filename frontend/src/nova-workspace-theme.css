@@ -1090,3 +1090,17 @@ html body #root .app-shell.nova-core-ui:has(.nova-company-layout) {
   --danger: var(--nova-core-danger) !important;
 }
 
+/* Keyboard and field focus indicators use the selected accent rather than legacy teal/blue. */
+html body #root .app-shell.light .nova-company-content :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):focus,
+html body #root .app-shell.dark .nova-company-content :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):focus-visible,
+html body #root .app-shell.dark .nova-company-content :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):focus-visible,
+html body #root .app-shell.light .nova-company-content :is(button,a,[role="button"]):focus-visible,
+html body #root .app-shell.dark .nova-company-content :is(button,a,[role="button"]):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+

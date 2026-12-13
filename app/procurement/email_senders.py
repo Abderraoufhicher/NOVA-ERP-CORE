@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership, EmailSenderProfile, EmailSenderAudit, ProcurementRFQ
 from app.security import get_current_user
@@ -50,6 +50,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
         raise HTTPException(status_code=403, detail="Active company membership is required")
     if write and membership.role not in WRITE_ROLES:
         raise HTTPException(status_code=403, detail="Only company admins and procurement managers can manage sender settings")
+    set_tenant_context(db, company_id)
     return membership
 
 

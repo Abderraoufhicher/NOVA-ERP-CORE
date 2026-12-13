@@ -9,6 +9,9 @@ import uuid
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from app.db import set_tenant_context
 
 
 @pytest.fixture(scope="module")
@@ -194,3 +197,61 @@ def test_transaction_local_context_does_not_survive_commit_on_reused_connection(
     assert runtime_connection.execute(text("SELECT current_setting('app.company_id', true)")).scalar_one() in (None, "")
     assert runtime_connection.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0
     second.rollback()
+
+
+
+def test_session_tenant_context_is_reapplied_after_commit_and_can_switch_safely(rls_harness):
+    table = rls_harness["table"]
+    with rls_harness["engine"].connect() as conn:
+        conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
+        conn.commit()
+        session = Session(bind=conn)
+        try:
+            assert set_tenant_context(session, "company-a") is True
+            assert session.execute(
+                text(f"SELECT company_id FROM {table} ORDER BY company_id")
+            ).scalars().all() == ["company-a"]
+
+            # Simulate an application commit (e.g. API-key last-used update).
+            session.commit()
+            assert session.execute(
+                text(f"SELECT company_id FROM {table} ORDER BY company_id")
+            ).scalars().all() == ["company-a"]
+            session.commit()
+
+            # A tenant switch is allowed only after the prior transaction ends.
+            assert set_tenant_context(session, "company-b") is True
+            assert session.execute(
+                text(f"SELECT company_id FROM {table} ORDER BY company_id")
+            ).scalars().all() == ["company-b"]
+            session.commit()
+        finally:
+            session.close()
+
+        # A new Session on the same pooled connection receives no old context.
+        fresh_session = Session(bind=conn)
+        try:
+            assert fresh_session.execute(
+                text(f"SELECT count(*) FROM {table}")
+            ).scalar_one() == 0
+        finally:
+            fresh_session.close()
+
+        conn.execute(text("RESET ROLE"))
+        conn.commit()
+
+
+def test_session_tenant_context_cannot_switch_inside_active_transaction(rls_harness):
+    with rls_harness["engine"].connect() as conn:
+        conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
+        conn.commit()
+        session = Session(bind=conn)
+        try:
+            set_tenant_context(session, "company-a")
+            with pytest.raises(RuntimeError, match="active transaction"):
+                set_tenant_context(session, "company-b")
+            session.rollback()
+        finally:
+            session.close()
+            conn.execute(text("RESET ROLE"))
+            conn.commit()

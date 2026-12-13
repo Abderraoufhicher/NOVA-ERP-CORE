@@ -178,6 +178,9 @@ def create_company(
     if settings.nova_platform_owner_email:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Company creation must be submitted through the public approval request form.")
 
+    # This authenticated actor is creating their own initial company and
+    # administrator membership; no tenant context exists yet.
+    set_actor_context(db, user.id)
     company = Company(
         name=payload.name,
         legal_name=payload.legal_name,
@@ -219,6 +222,7 @@ def list_companies(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    set_actor_context(db, user.id)
     statement = (
         select(Company)
         .join(

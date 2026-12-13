@@ -270,3 +270,146 @@
   color: var(--accent-strong);
   background: var(--accent-soft);
 }
+
+
+/* Restore the user-selected palette and the color editor above legacy operations
+   overrides. Keep this scoped to the authenticated company workspace. */
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) {
+  --nova-ops-ink: var(--surface);
+  --nova-ops-text: var(--text);
+  --nova-ops-muted: var(--muted);
+  --nova-ops-line: var(--border);
+  --nova-ops-canvas: var(--bg);
+  --nova-ops-blue: var(--accent);
+  --nova-ops-selected: var(--accent-soft);
+  color: var(--text) !important;
+  background: var(--bg) !important;
+  color-scheme: inherit;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .topbar {
+  color: var(--text) !important;
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--text) 7%, transparent) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .topbar:before {
+  content: none !important;
+  display: none !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-brand-cluster,
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-color-tools {
+  display: flex !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-brand-cluster {
+  align-items: center !important;
+  gap: 12px !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-color-tools {
+  position: relative !important;
+  z-index: 121 !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-color-tools-trigger,
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-color-reset {
+  color: var(--accent) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-color-panel {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-color-option {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company,
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-layout {
+  color: var(--text) !important;
+  background: var(--bg) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-header,
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-heading h2,
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content :is(h1,h2,h3,h4,h5,h6,.page-title,.section-title,.nova-section-title,.nova-dash-heading h1) {
+  color: var(--text) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-heading p,
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content :is(p,small,.muted,.page-description,.section-description,label,legend) {
+  color: var(--muted);
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-sidebar {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-sidebar-caption {
+  color: var(--muted) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-sidebar-item {
+  color: var(--text) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-sidebar-item:hover {
+  color: var(--accent-strong) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-sidebar-item.active {
+  color: #fff !important;
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content :is(
+  .nova-company-panel,.nova-agent-card,.nova-agent-runtime,.nova-dash-card,
+  .nova-cheques-panel,.dashboard-card,.nova-panel,.nova-card,.nova-proc-panel,
+  .nova-proc-card,.nova-po-directory-card,.nova-emp-panel,.nova-rfq-card,
+  .nova-quotes-card,.nova-po-card,.inv-panel,.nova-hr-workspace,.nova-hr-module-card,
+  [class*="card"],[class*="panel"]
+) {
+  color: var(--text);
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+  box-shadow: var(--shadow) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--input) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content :is(thead th,[role=columnheader]) {
+  color: var(--muted) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content :is(tbody td,[role=cell]) {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content tbody tr:hover td {
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content :is(
+  .nova-company-primary,.nova-proc-primary,.nova-rfq-primary,.nova-po-primary,
+  .primary-button,button.primary,[data-variant=primary]
+) {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-company-content a:not([class*=button]) {
+  color: var(--accent) !important;
+}
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-mobile-nav {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}

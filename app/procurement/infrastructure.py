@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, ForeignKey, JSON, String, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.db import Base, get_db, set_tenant_context
+from app.db import Base, get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.security import get_current_user
@@ -77,6 +77,7 @@ class InfrastructureProfileInput(BaseModel):
     encryption_mode: Literal["provider_managed", "customer_managed_key", "hybrid"]
 
 def _member(db: Session, company_id: str, user: User):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(status_code=404, detail="Company not found")

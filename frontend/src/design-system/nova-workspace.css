@@ -301,3 +301,102 @@
     margin-inline: 0;
   }
 }
+
+
+/* Finance, controls, reporting and assistant surfaces */
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) {
+  min-width: 0;
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) :is(h2, h3, h4) {
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) :is(.nova-award-section, .nova-award-list,
+  .nova-cheques-panel, .nova-copilot-head, .nova-copilot-chat, .nova-payment-terms,
+  .npt-form, .npt-table-wrap, .nova-proc-report-filters, .nova-proc-report-card,
+  .nova-proc-report-panel, .nar-card, .nar-toolbar) {
+  border-color: var(--nova-ui-border);
+  background-color: var(--nova-ui-surface);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) :is(input, select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-color: var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  color: var(--nova-ui-text);
+  background: var(--nova-ui-input);
+  font: inherit;
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) :is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--nova-ui-brand);
+  box-shadow: var(--nova-ui-focus-ring);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) button:not(.primary):not(.approve):not(.reject) {
+  border-color: var(--nova-ui-border);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) button.primary {
+  border-color: var(--nova-ui-brand);
+  color: #fff;
+  background: var(--nova-ui-brand);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) :is(table th, table td) {
+  border-color: var(--nova-ui-border);
+  text-align: start;
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) table th {
+  color: var(--nova-ui-muted);
+  background: var(--nova-ui-surface-muted);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) table td {
+  color: var(--nova-ui-text);
+}
+.nova-company .nova-award-card.selected {
+  border-inline-start-color: var(--nova-ui-brand);
+  background: var(--nova-ui-brand-soft);
+}
+.nova-company .nova-award-btn.approve {
+  border-color: var(--nova-ui-success);
+}
+.nova-company .nova-award-btn.reject {
+  border-color: var(--nova-ui-danger);
+}
+.nova-company .nova-copilot-logo {
+  color: #fff;
+  background: var(--nova-ui-brand);
+}
+.nova-company .nova-copilot-msg.assistant {
+  background: var(--nova-ui-surface-muted);
+  border-color: var(--nova-ui-border);
+}
+.nova-company .nova-cheques-attachment,
+.nova-company .nova-proc-report-note a {
+  color: var(--nova-ui-brand-strong);
+}
+.nova-company :is(.nova-award, .nova-cheques, .nova-copilot, .nova-payment-terms,
+  .nova-proc-report, .nova-agent-reports) :is(button, a, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--nova-ui-focus-ring);
+}
+@media (max-width: 700px) {
+  .nova-company :is(.nova-award, .nova-cheques, .nova-copilot,
+    .nova-payment-terms, .nova-proc-report, .nova-agent-reports) {
+    max-width: 100%;
+  }
+  .nova-company .nova-cheques-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

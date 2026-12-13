@@ -501,7 +501,7 @@ export default function QuotationsWorkspace({
     .nova-quotes h4{font-size:13px;margin:13px 0 8px}
     .nova-quotes p{font-size:11px;line-height:1.65;opacity:.78;margin:5px 0}
     .nova-quotes-btn{border:1px solid var(--border-color,rgba(130,130,150,.3));border-radius:8px;padding:7px 10px;background:var(--input-bg,transparent);color:inherit;font:inherit;font-size:11px;font-weight:650;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
-    .nova-quotes-btn.primary{background:#6752d5;border-color:#6752d5;color:#fff}
+    .nova-quotes-btn.primary{background:var(--accent,#6752d5);border-color:var(--accent,#6752d5);color:#fff}
     .nova-quotes-btn:disabled{opacity:.55;cursor:wait}
     .nova-quotes-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:13px}
     .nova-quotes-field{display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -515,10 +515,10 @@ export default function QuotationsWorkspace({
     .nova-quotes-table th{opacity:.75}
     .nova-quotes-table input{width:105px;max-width:100%;padding:7px;border:1px solid var(--border-color,rgba(130,130,150,.3));border-radius:7px;background:var(--input-bg,transparent);color:inherit}
     .nova-quotes-card{border:1px solid var(--border-color,rgba(130,130,150,.2));border-radius:9px;padding:10px;margin:8px 0;background:var(--card-bg,transparent)}
-    .nova-quotes-tag{display:inline-flex;align-items:center;padding:3px 7px;border-radius:20px;background:rgba(103,82,213,.13);color:#a99bf4;font-size:10px;font-weight:700}
+    .nova-quotes-tag{display:inline-flex;align-items:center;padding:3px 7px;border-radius:20px;background:var(--accent-soft);color:var(--accent-strong);font-size:10px;font-weight:700}
     .nova-quotes-alert{padding:8px 10px;border-radius:8px;margin:9px 0;font-size:11px;display:flex;gap:7px;align-items:flex-start}
-    .nova-quotes-alert.error{background:rgba(220,65,65,.1);color:#e36b6b}
-    .nova-quotes-alert.success{background:rgba(35,165,110,.1);color:#31ae7b}
+    .nova-quotes-alert.error{background:color-mix(in srgb,var(--danger,#d84b4b) 10%,var(--surface,white));color:var(--danger,#d84b4b)}
+    .nova-quotes-alert.success{background:color-mix(in srgb,var(--success,#239c70) 10%,var(--surface,white));color:var(--success,#239c70)}
     .nova-quotes-total{font-weight:750;font-size:13px}
     .nova-quotes-card-title{font-size:12px;font-weight:700}
     .nova-quotes-card-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin:7px 0;color:var(--text-secondary,inherit);font-size:10px}
@@ -539,7 +539,7 @@ export default function QuotationsWorkspace({
     .nova-quotes-preview-table-wrap{overflow-x:auto}
     .nova-quotes-preview-footer{display:flex;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--border-color,rgba(130,130,150,.2))}
     .nova-quotes-result{border:1px solid var(--border-color,rgba(130,130,150,.2));border-radius:9px;padding:10px;margin:8px 0}
-    .nova-quotes-result.best{border-color:#31ae7b}
+    .nova-quotes-result.best{border-color:var(--success,#31ae7b)}
     @media(max-width:600px){.nova-quotes-form,.nova-quotes-preview-grid{grid-template-columns:1fr}.nova-quotes-field.full{grid-column:auto}.nova-quotes-preview-backdrop{padding:7px}.nova-quotes-preview-dialog{max-height:94vh}}
   `;
 

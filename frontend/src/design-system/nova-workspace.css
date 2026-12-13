@@ -400,3 +400,125 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Core finance, inventory, HR and dashboard adapters */
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard) {
+  min-width: 0;
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard) :is(h1, h2, h3, h4, p) {
+  color: inherit;
+}
+.nova-company :is(.nova-accounts-panel, .nova-gl-card, .inv-panel, .nova-emp-panel,
+  .nova-dash-card, .nova-card, .nova-module-card) {
+  border: 1px solid var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-lg);
+  background: var(--nova-ui-surface);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-module-card) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-color: var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  background: var(--nova-ui-input);
+  color: var(--nova-ui-text);
+  font: inherit;
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-module-card) :is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--nova-ui-brand);
+  box-shadow: var(--nova-ui-focus-ring);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-module-card) button:not(.primary):not(.danger):not(.inv-primary) {
+  border-color: var(--nova-ui-border);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-module-card) button.primary,
+.nova-company .nova-inventory .inv-primary {
+  border-color: var(--nova-ui-brand);
+  background: var(--nova-ui-brand);
+  color: #fff;
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard) :is(table th, table td) {
+  border-color: var(--nova-ui-border);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard) table th {
+  background: var(--nova-ui-surface-muted);
+  color: var(--nova-ui-muted);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard) table td {
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard) :is(.nova-muted, .inv-muted, .nova-emp-muted) {
+  color: var(--nova-ui-muted);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard) :is(.nova-accounts-alert, .nova-gl-error, .inv-alert,
+  .nova-emp-alert.error, .nova-dash-error) {
+  border-color: color-mix(in srgb, var(--nova-ui-danger) 28%, transparent);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees)
+  :is(.nova-accounts-alert.success, .nova-emp-alert.success, .inv-success) {
+  color: var(--nova-ui-success);
+}
+.nova-company .nova-emp-btn.primary,
+.nova-company .nova-accounts button.primary,
+.nova-company .nova-gl button.primary {
+  background: var(--nova-ui-brand);
+  border-color: var(--nova-ui-brand);
+  color: #fff;
+}
+.nova-company .nova-emp-permission input {
+  accent-color: var(--nova-ui-brand);
+}
+.nova-company .nova-emp-status {
+  background: color-mix(in srgb, var(--nova-ui-success) 13%, transparent);
+  color: var(--nova-ui-success);
+}
+.nova-company .nova-emp-status.off {
+  background: color-mix(in srgb, var(--nova-ui-danger) 13%, transparent);
+  color: var(--nova-ui-danger);
+}
+.nova-company .nova-emp-modal,
+.nova-company .nova-emp-modal-head {
+  border-color: var(--nova-ui-border);
+  background: var(--nova-ui-surface);
+  color: var(--nova-ui-text);
+}
+.nova-company .nova-inventory .operation-switch button.active,
+.nova-company .nova-inventory .inv-tabs button.active {
+  border-color: var(--nova-ui-brand);
+  background: var(--nova-ui-brand-soft);
+  color: var(--nova-ui-brand-strong);
+}
+.nova-company .nova-dash-card {
+  box-shadow: var(--nova-ui-shadow-card);
+}
+.nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+  .nova-dashboard, .nova-module-card) :is(button, a, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--nova-ui-focus-ring);
+}
+@media (max-width: 760px) {
+  .nova-company :is(.nova-accounts-form, .nova-gl-grid, .nova-emp-form) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nova-company :is(.nova-accounts, .nova-gl, .nova-inventory, .nova-employees,
+    .nova-dashboard, .nova-module-card) {
+    max-width: 100%;
+    min-width: 0;
+  }
+}

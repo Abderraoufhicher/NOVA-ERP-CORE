@@ -1847,7 +1847,10 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
             <div className={`nova-company-layout${desktopSidebarCollapsed ? " sidebar-collapsed" : ""}`}>
               {sidebarOpen && <button className="nova-sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
               <aside className={sidebarOpen ? "nova-company-sidebar is-open" : "nova-company-sidebar"}>
-                
+                <div className="nova-sidebar-brand" aria-label="NOVA ERP">
+                  <span className="nova-sidebar-brand-mark">N</span>
+                  <span className="nova-sidebar-brand-copy"><strong>NOVA</strong><small>ENTERPRISE RESOURCE PLANNING</small></span>
+                </div>
                 <div className="nova-sidebar-caption">
                   {t.modules}
                 </div>

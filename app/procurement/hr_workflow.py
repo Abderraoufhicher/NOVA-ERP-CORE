@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, Float, ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.db import Base, get_db
+from app.db import Base, get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_extensions import CompanyCustomModule, CompanyCustomRecord

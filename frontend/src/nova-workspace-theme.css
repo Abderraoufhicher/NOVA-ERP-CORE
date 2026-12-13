@@ -1141,3 +1141,36 @@ html body #root .app-shell.dark .nova-company :is(.nova-company-icon,.nova-compa
   box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 22%, transparent) !important;
 }
 
+/* HR membership statuses and destructive actions retain their semantic meaning with user colors. */
+html body #root .app-shell.light .nova-company-content .nova-emp-status:not(.off),
+html body #root .app-shell.dark .nova-company-content .nova-emp-status:not(.off) {
+  color: var(--success) !important;
+  background: color-mix(in srgb, var(--success) 12%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-emp-status.off,
+html body #root .app-shell.dark .nova-company-content .nova-emp-status.off,
+html body #root .app-shell.light .nova-company-content .nova-emp-btn.danger,
+html body #root .app-shell.dark .nova-company-content .nova-emp-btn.danger {
+  color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+  border-color: color-mix(in srgb, var(--danger) 26%, var(--border)) !important;
+}
+/* Item labels and inventory health indicators use the proper semantic tokens. */
+html body #root .app-shell.light .nova-company-content .nova-items-badge,
+html body #root .app-shell.dark .nova-company-content .nova-items-badge,
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-ok,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-ok {
+  color: var(--success) !important;
+  background: color-mix(in srgb, var(--success) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-low,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-low {
+  color: var(--warning, #a66b16) !important;
+}
+/* Download remains a positive action while document viewing follows the brand accent. */
+html body #root .app-shell.light .nova-company-content .nova-document-action-bar button.download,
+html body #root .app-shell.dark .nova-company-content .nova-document-action-bar button.download {
+  color: #fff !important;
+  background: var(--success) !important;
+}
+

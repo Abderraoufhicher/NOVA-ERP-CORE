@@ -6,8 +6,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-nova}
       POSTGRES_USER: ${POSTGRES_USER:-nova}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/self-hosted/.env}
+      NOVA_MIGRATOR_PASSWORD: ${NOVA_MIGRATOR_PASSWORD:?Set NOVA_MIGRATOR_PASSWORD in deploy/self-hosted/.env}
+      NOVA_RUNTIME_PASSWORD: ${NOVA_RUNTIME_PASSWORD:?Set NOVA_RUNTIME_PASSWORD in deploy/self-hosted/.env}
     volumes:
       - nova_postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 10s

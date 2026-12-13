@@ -522,3 +522,49 @@
     min-width: 0;
   }
 }
+
+
+/* Theme-variable bridges for legacy inline-styled tax and HR request panels */
+.nova-company .nova-tax-config {
+  --nova-card: var(--nova-ui-surface);
+  --nova-border: var(--nova-ui-border);
+  --nova-accent: var(--nova-ui-brand);
+  --nova-danger: var(--nova-ui-danger);
+  --nova-success: var(--nova-ui-success);
+  color: var(--nova-ui-text);
+}
+.nova-company .nova-employee-requests {
+  --border: var(--nova-ui-border);
+  --surface: var(--nova-ui-surface);
+  --surface-2: var(--nova-ui-surface-muted);
+  --accent: var(--nova-ui-brand);
+  --success: var(--nova-ui-success);
+  --danger: var(--nova-ui-danger);
+  --muted: var(--nova-ui-muted);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-tax-config, .nova-employee-requests)
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-color: var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  background: var(--nova-ui-input);
+  color: var(--nova-ui-text);
+  font: inherit;
+}
+.nova-company :is(.nova-tax-config, .nova-employee-requests)
+  :is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--nova-ui-brand);
+  box-shadow: var(--nova-ui-focus-ring);
+}
+.nova-company :is(.nova-tax-config, .nova-employee-requests) :is(h2, h3, h4) {
+  color: var(--nova-ui-text);
+}
+.nova-company .nova-employee-requests article {
+  border-color: var(--nova-ui-border);
+  background: var(--nova-ui-surface);
+  color: var(--nova-ui-text);
+}

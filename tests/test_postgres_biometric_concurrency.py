@@ -212,6 +212,17 @@ def postgres_biometric_app():
         engine.dispose()
 
 
+
+def test_biometric_event_model_matches_migration_managed_foreign_keys():
+    # The Alembic migration intentionally manages only the company FK until
+    # Developer extension parent tables have migration-backed lifecycles.
+    foreign_key_columns = {
+        foreign_key.parent.name
+        for foreign_key in CompanyBiometricEvent.__table__.foreign_keys
+    }
+    assert foreign_key_columns == {"company_id"}
+
+
 def _post_concurrently(app, url, token, payloads):
     start_together = Barrier(len(payloads))
 

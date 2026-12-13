@@ -149,6 +149,14 @@ def postgres_biometric_app():
             token_hash=hashlib.sha256(raw_device_token.encode("utf-8")).hexdigest(),
             is_active=True,
         )
+        same_company_other_module = CompanyCustomModule(
+            company_id=company.id,
+            created_by=user.id,
+            name="Other Attendance",
+            fields=[],
+            is_active=True,
+            is_published=True,
+        )
         foreign_attendance_module = CompanyCustomModule(
             company_id=foreign_company.id,
             created_by=user.id,
@@ -157,8 +165,17 @@ def postgres_biometric_app():
             is_active=True,
             is_published=True,
         )
-        db.add(foreign_attendance_module)
+        db.add_all([same_company_other_module, foreign_attendance_module])
         db.flush()
+        same_company_other_raw_token = "other-module-device-token-" + uuid.uuid4().hex
+        same_company_other_device = CompanyBiometricDeviceToken(
+            company_id=company.id,
+            module_id=same_company_other_module.id,
+            created_by=user.id,
+            device_name="OTHER-MODULE-GATE",
+            token_hash=hashlib.sha256(same_company_other_raw_token.encode("utf-8")).hexdigest(),
+            is_active=True,
+        )
         foreign_raw_device_token = "foreign-device-token-" + uuid.uuid4().hex
         foreign_device = CompanyBiometricDeviceToken(
             company_id=foreign_company.id,
@@ -168,13 +185,14 @@ def postgres_biometric_app():
             token_hash=hashlib.sha256(foreign_raw_device_token.encode("utf-8")).hexdigest(),
             is_active=True,
         )
-        db.add_all([request, employee, device, foreign_device])
+        db.add_all([request, employee, device, same_company_other_device, foreign_device])
         db.commit()
         ids = {
             "company_id": company.id,
             "attendance_module_id": attendance_module.id,
         }
         foreign_token = foreign_raw_device_token
+        other_module_token = same_company_other_raw_token
 
     try:
         yield {
@@ -183,6 +201,7 @@ def postgres_biometric_app():
             "ids": ids,
             "token": raw_device_token,
             "foreign_token": foreign_token,
+            "other_module_token": other_module_token,
             "observed_tenant_contexts": observed_tenant_contexts,
         }
     finally:
@@ -331,4 +350,24 @@ def test_postgres_biometric_token_cannot_cross_company_boundary(postgres_biometr
     assert response.status_code == 401, response.text
     # A token rejected before exact company/module verification must not bind
     # any tenant context to this request Session.
+    assert context["observed_tenant_contexts"] == [None]
+
+
+
+def test_postgres_biometric_token_cannot_cross_module_boundary(postgres_biometric_app):
+    context = postgres_biometric_app
+    payload = {
+        "employee_code": "E-POSTGRES-1",
+        "device_id": "OTHER-MODULE-GATE",
+        "event_id": "pg-event-cross-module-token-001",
+        "timestamp": "2026-12-12T08:01:00+04:00",
+        "event_type": "check_in",
+    }
+    with TestClient(context["app"]) as client:
+        response = client.post(
+            _endpoint_url(context["ids"]),
+            json=payload,
+            headers={"X-Company-Device-Token": context["other_module_token"]},
+        )
+    assert response.status_code == 401, response.text
     assert context["observed_tenant_contexts"] == [None]

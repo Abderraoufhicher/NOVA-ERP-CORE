@@ -42,7 +42,7 @@ export default function BankingWorkspace({company,language="en"}){
  const prepareFx=async()=>{const r=await run(()=>prepareBankFXRevaluation(company.id,fxInput));if(r){setFxPreview(null);setFxInput(v=>({...v,closing_rate:""}))}};
  const postFx=id=>run(()=>postBankFXRevaluation(company.id,id));
  const reverseFx=row=>{const today=new Date().toISOString().slice(0,10);const period=periods.find(x=>x.status==="open"&&x.start_date<=today&&x.end_date>=today);if(!period){setError(t.fxNeedPeriod);return}run(()=>reverseBankFXRevaluation(company.id,row.id,period.id,today))};
- return <section className="nova-module-card" style={{display:"grid",gap:16}}>
+ return <section className="nova-module-card nova-banking-workspace" style={{display:"grid",gap:16}}>
   <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2>{t.title}</h2><p>{t.sub}</p></div><button type="button" disabled={busy} onClick={refresh}>{t.refresh}</button></header>
   <p className="nova-muted" style={{padding:12,borderRadius:10,background:"var(--surface-muted,rgba(120,120,120,.08))"}}>{t.currencyNote}<br/>{t.matchNote}</p>
   {error&&<p role="alert" style={{color:"var(--danger,#b42318)",background:"color-mix(in srgb,var(--danger,#b42318) 9%,var(--surface,white))",borderRadius:8,padding:"8px 10px"}}>{error}</p>}{notice&&<p role="status" style={{color:"var(--success,#16803c)",background:"color-mix(in srgb,var(--success,#16803c) 9%,var(--surface,white))",borderRadius:8,padding:"8px 10px"}}>{notice}</p>}
@@ -136,7 +136,7 @@ export default function BankingWorkspace({company,language="en"}){
     </form>
    </div>
    <h3>{t.statements}</h3>
-   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{statements.map(x=><button key={x.id} type="button" className={selected===x.id?"active":""} onClick={()=>loadStatement(x.id)}>{x.statement_number} · {x.status==="reconciled"?t.reconciled:t.open}</button>)}</div>
+   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{statements.map(x=><button key={x.id} type="button" className={`nova-bank-statement-btn${selected===x.id?" active":""}`} onClick={()=>loadStatement(x.id)}>{x.statement_number} · {x.status==="reconciled"?t.reconciled:t.open}</button>)}</div>
    {!statements.length&&<p>{t.noStatements}</p>}
   </div>
   {current&&<div className="nova-card" style={{padding:16,display:"grid",gap:12}}>

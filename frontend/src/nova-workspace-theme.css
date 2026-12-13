@@ -792,3 +792,28 @@ html body #root .app-shell.dark .nova-company-content .nova-agent-alert {
   background: color-mix(in srgb, var(--danger) 9%, var(--surface)) !important;
 }
 
+
+
+/* Standard alert roles use the workspace's configurable danger color. */
+html body #root .app-shell.light .nova-company-content [role="alert"],
+html body #root .app-shell.dark .nova-company-content [role="alert"] {
+  color: var(--danger) !important;
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--border)) !important;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+}
+
+/* Document viewing is a primary navigation action; downloads keep their success cue. */
+html body #root .app-shell.light .nova-company-content .nova-document-action-bar button.view,
+html body #root .app-shell.dark .nova-company-content .nova-document-action-bar button.view {
+  color: #fff !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-document-action-bar button.view:hover,
+html body #root .app-shell.dark .nova-company-content .nova-document-action-bar button.view:hover {
+  background: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-document-action-bar button.view:focus-visible,
+html body #root .app-shell.dark .nova-company-content .nova-document-action-bar button.view:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}

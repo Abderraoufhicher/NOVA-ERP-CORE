@@ -9,6 +9,7 @@ import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from threading import Barrier
 
 import pytest
 from fastapi import FastAPI
@@ -164,8 +165,11 @@ def postgres_biometric_app():
 
 
 def _post_concurrently(app, url, token, payloads):
+    start_together = Barrier(len(payloads))
+
     def send(payload):
         with TestClient(app) as client:
+            start_together.wait(timeout=10)
             return client.post(
                 url,
                 json=payload,

@@ -988,3 +988,66 @@ html body #root .app-shell.dark .nova-company-content .nova-po-audit-error {
   color: var(--danger) !important;
 }
 
+/* Dashboard rows and quick actions must remain readable in both themes. */
+html body #root .app-shell.light .nova-company-content .nova-dashboard,
+html body #root .app-shell.dark .nova-company-content .nova-dashboard {
+  color: var(--text) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-refresh,
+html body #root .app-shell.dark .nova-company-content .nova-dash-refresh {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-row,
+html body #root .app-shell.dark .nova-company-content .nova-dash-row,
+html body #root .app-shell.light .nova-company-content .nova-dash-request-row,
+html body #root .app-shell.dark .nova-company-content .nova-dash-request-row,
+html body #root .app-shell.light .nova-company-content .nova-dash-agent-list > div,
+html body #root .app-shell.dark .nova-company-content .nova-dash-agent-list > div {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-row:nth-child(odd),
+html body #root .app-shell.dark .nova-company-content .nova-dash-row:nth-child(odd) {
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-row:nth-child(even),
+html body #root .app-shell.dark .nova-company-content .nova-dash-row:nth-child(even) {
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-link,
+html body #root .app-shell.dark .nova-company-content .nova-dash-link {
+  color: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-show,
+html body #root .app-shell.dark .nova-company-content .nova-dash-show {
+  color: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-quick,
+html body #root .app-shell.dark .nova-company-content .nova-dash-quick {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-quick button,
+html body #root .app-shell.dark .nova-company-content .nova-dash-quick button {
+  color: #fff !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-quick button:hover,
+html body #root .app-shell.dark .nova-company-content .nova-dash-quick button:hover {
+  background: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-dash-spinner,
+html body #root .app-shell.dark .nova-company-content .nova-dash-spinner {
+  border-color: var(--accent-soft) !important;
+  border-top-color: var(--accent) !important;
+}
+/* Dashboard status values vary; keep raw labels neutral instead of implying success. */
+html body #root .app-shell.light .nova-company-content :is(.nova-dash-row em,.nova-dash-status),
+html body #root .app-shell.dark .nova-company-content :is(.nova-dash-row em,.nova-dash-status) {
+  color: var(--muted) !important;
+  background: var(--surface-2) !important;
+}
+

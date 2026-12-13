@@ -947,3 +947,44 @@ html body #root .app-shell.dark .nova-company-content .nova-po-action-btn.primar
   background: var(--accent) !important;
 }
 
+/* Vendor directory: table, filters, selected rows and navigation accents follow the current palette. */
+html body #root .app-shell.light .nova-company-content .nova-vendors .nv-table th,
+html body #root .app-shell.dark .nova-company-content .nova-vendors .nv-table th {
+  color: var(--text) !important;
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-vendors :is(.nv-filter-row .nv-filter,.nv-filter-panel,.nv-filter-field input,.nv-filter-field select,.nv-status-tabs button),
+html body #root .app-shell.dark .nova-company-content .nova-vendors :is(.nv-filter-row .nv-filter,.nv-filter-panel,.nv-filter-field input,.nv-filter-field select,.nv-status-tabs button) {
+  border-color: var(--border) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-vendors :is(.nv-command button[aria-pressed="true"],.nv-status-tabs button.active),
+html body #root .app-shell.dark .nova-company-content .nova-vendors :is(.nv-command button[aria-pressed="true"],.nv-status-tabs button.active) {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-vendors .nv-table tbody tr.selected,
+html body #root .app-shell.dark .nova-company-content .nova-vendors .nv-table tbody tr.selected {
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-vendors .nv-link,
+html body #root .app-shell.dark .nova-company-content .nova-vendors .nv-link {
+  color: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-vendors .nv-filter::placeholder,
+html body #root .app-shell.dark .nova-company-content .nova-vendors .nv-filter::placeholder {
+  color: var(--muted) !important;
+}
+
+/* Purchase-order audit event labels use the brand accent; failures remain semantic danger. */
+html body #root .app-shell.light .nova-company-content .nova-po-audit-action,
+html body #root .app-shell.dark .nova-company-content .nova-po-audit-action {
+  color: var(--accent-strong) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-audit-error,
+html body #root .app-shell.dark .nova-company-content .nova-po-audit-error {
+  color: var(--danger) !important;
+}
+

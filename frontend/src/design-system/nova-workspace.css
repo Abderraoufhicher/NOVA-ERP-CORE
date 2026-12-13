@@ -568,3 +568,140 @@
   background: var(--nova-ui-surface);
   color: var(--nova-ui-text);
 }
+
+
+/* Operational support panels: audit, PO lifecycle, developer and price history */
+.nova-company :is(.nova-accounting-ai, .nova-developer, .nova-manual-po,
+  .nova-po-actions, .nova-po-audit, .nova-po-directory, .nova-last-prices) {
+  color: var(--nova-ui-text);
+  min-width: 0;
+}
+.nova-company :is(.nova-accounting-ai, .nova-developer, .nova-manual-po,
+  .nova-po-actions, .nova-po-audit, .nova-po-directory, .nova-last-prices) {
+  --border-color: var(--nova-ui-border);
+  --card-bg: var(--nova-ui-surface);
+  --surface: var(--nova-ui-surface);
+  --surface-2: var(--nova-ui-surface-muted);
+  --input-bg: var(--nova-ui-input);
+  --text-primary: var(--nova-ui-text);
+  --muted: var(--nova-ui-muted);
+  --accent: var(--nova-ui-brand);
+  --accent-color: var(--nova-ui-brand);
+  --accent-soft: var(--nova-ui-brand-soft);
+  --danger: var(--nova-ui-danger);
+  --success: var(--nova-ui-success);
+}
+.nova-company :is(.naia-card, .nova-developer-card, .nova-developer-request,
+  .nova-manual-po-item, .nova-po-action-panel, .nova-po-action-item,
+  .nova-po-audit-entry, .nova-po-directory-card, .nova-po-command,
+  .nlp-table-wrap) {
+  border-color: var(--nova-ui-border);
+  background-color: var(--nova-ui-surface);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.naia-actions button.primary, .nova-developer button.primary,
+  .nova-manual-po-btn.primary, .nova-po-action-btn.primary,
+  .nova-po-directory-btn.primary, .nova-po-directory-btn.active) {
+  border-color: var(--nova-ui-brand);
+  background: var(--nova-ui-brand);
+  color: #fff;
+}
+.nova-company :is(.naia-pill, .naia-recommend, .nova-developer-note,
+  .nova-developer-status, .nova-po-audit-reason, .nova-po-audit-details pre,
+  .nova-po-directory-tag, .nova-po-download-options) {
+  border-color: var(--nova-ui-border);
+  background: var(--nova-ui-brand-soft);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-manual-po, .nova-po-action-panel, .nova-po-directory)
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-color: var(--nova-ui-border);
+  background: var(--nova-ui-input);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-manual-po, .nova-po-action-panel, .nova-po-directory)
+  :is(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--nova-ui-brand);
+  box-shadow: var(--nova-ui-focus-ring);
+}
+.nova-company :is(.nova-po-action-btn, .nova-po-directory-btn, .nlp-btn,
+  .nova-developer button, .naia-actions button) {
+  border-color: var(--nova-ui-border);
+}
+.nova-company :is(.nova-po-directory .nova-po-main-search,
+  .nova-po-directory .nova-po-advanced-filters,
+  .nova-po-directory .nova-po-filter-field select,
+  .nova-po-directory .nova-po-date-range input) {
+  border-color: var(--nova-ui-border);
+  background: var(--nova-ui-input);
+  color: var(--nova-ui-text);
+}
+.nova-company .nova-po-directory .nova-po-directory-table-wrap thead th {
+  background: var(--nova-ui-surface-muted);
+  color: var(--nova-ui-text);
+}
+.nova-company .nova-po-directory tbody tr.selected {
+  background: var(--nova-ui-brand-soft);
+}
+.nova-company .nova-po-directory tbody tr:hover {
+  background: color-mix(in srgb, var(--nova-ui-brand) 8%, transparent);
+}
+.nova-company .nova-po-directory .nova-po-top-btn.view {
+  background: var(--nova-ui-brand);
+}
+.nova-company .nova-po-directory .nova-po-top-btn.download {
+  background: var(--nova-ui-surface-muted);
+  color: var(--nova-ui-text);
+  border: 1px solid var(--nova-ui-border);
+}
+.nova-company .nova-po-audit-action {
+  background: var(--nova-ui-brand-soft);
+  color: var(--nova-ui-brand-strong);
+}
+.nova-company .nova-accounting-ai .naia-card,
+.nova-company .nova-developer .nova-developer-request {
+  background: var(--nova-ui-surface);
+}
+.nova-company .nova-developer-icon {
+  background: var(--nova-ui-brand-soft);
+  color: var(--nova-ui-brand-strong);
+}
+.nova-company .nova-developer-error,
+.nova-company .nova-po-action-error,
+.nova-company .nova-po-audit-error {
+  color: var(--nova-ui-danger);
+}
+.nova-company .nova-developer-success,
+.nova-company .nova-po-action-notice {
+  color: var(--nova-ui-success);
+}
+.nova-company .nova-last-prices .nlp-table th {
+  background: var(--nova-ui-surface-muted);
+  color: var(--nova-ui-text);
+}
+.nova-company .nova-last-prices .nlp-table td {
+  border-color: var(--nova-ui-border);
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-accounting-ai, .nova-developer, .nova-manual-po,
+  .nova-po-actions, .nova-po-audit, .nova-po-directory, .nova-last-prices)
+  :is(button, a, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--nova-ui-focus-ring);
+}
+@media (max-width: 640px) {
+  .nova-company :is(.nova-accounting-ai, .nova-developer, .nova-manual-po,
+    .nova-po-actions, .nova-po-audit, .nova-po-directory, .nova-last-prices) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .nova-company .nova-po-directory .nova-po-search-box,
+  .nova-company .nova-po-directory .nova-po-main-search {
+    min-width: 0;
+    width: 100%;
+  }
+}

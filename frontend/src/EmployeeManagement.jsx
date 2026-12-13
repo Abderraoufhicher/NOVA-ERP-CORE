@@ -551,7 +551,12 @@ export default function EmployeeManagement({
 
   const canManage =
     isAdmin ||
+    ownMembership?.role === "company_admin_limited" ||
     ownMembership?.role === "procurement_manager";
+  // hr_manager may read the member list (backend GET /members) but not
+  // invite or change roles; those controls stay manager-only.
+  const canReadMembers =
+    canManage || ownMembership?.role === "hr_manager";
 
   const load = useCallback(async () => {
     if (!companyId) return;
@@ -859,12 +864,13 @@ export default function EmployeeManagement({
           <p className="nova-emp-muted" style={{ marginTop: 12 }}>
             {t.loading}
           </p>
-        ) : !canManage ? (
+        ) : !canReadMembers ? (
           <p className="nova-emp-muted" style={{ marginTop: 12 }}>
             {t.adminOnly}
           </p>
         ) : (
           <>
+            {canManage && (
             <form
               className="nova-emp-form"
               onSubmit={handleAdd}
@@ -921,13 +927,16 @@ export default function EmployeeManagement({
                 {saving ? t.loading : t.add}
               </button>
             </form>
+            )}
 
+            {canManage && (
             <p
               className="nova-emp-muted"
               style={{ marginTop: 8 }}
             >
               {t.registered} {t.invitation}
             </p>
+            )}
 
             <div className="nova-emp-list">
               {members.length === 0 ? (
@@ -944,6 +953,7 @@ export default function EmployeeManagement({
                     String(currentUser?.id);
 
                   const canEdit =
+                    canManage &&
                     !isSelf &&
                     member.is_active &&
                     (isAdmin ||

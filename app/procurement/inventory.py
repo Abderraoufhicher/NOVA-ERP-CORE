@@ -16,6 +16,7 @@ from app.models import User
 from app.security import get_current_user
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import LedgerAccount, JournalEntry, JournalLine
+from app.permissions import roles_with_access
 from app.procurement.quotations import READ_ROLES, require_company_access
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.purchase_orders import (
@@ -57,18 +58,12 @@ WRITE_ROLES = (
     "warehouse_user",
     "operations_manager",
 )
-# Batch 7: stock visibility per matrix inventory-read (sales reads
-# availability, quality/project read stock). Valuation/cost
-# endpoints keep the narrower procurement READ_ROLES (unit costs
-# are commercial data, not stock status).
-INVENTORY_READ_ROLES = READ_ROLES + (
-    "sales_manager", "sales_user", "quality_manager", "quality_user",
-    "project_manager", "warehouse_manager", "warehouse_user",
-    "operations_manager",
-    # Manufacturing M1: production roles read stock status.
-    "production_manager", "production_planner",
-    "production_supervisor", "production_operator",
-)
+# Stock visibility is exactly the permission-matrix inventory-read
+# set (sales/quality/project/production/customer-service read stock
+# status; hr_manager/accounts_clerk/requester/employee do not).
+# Valuation/cost endpoints keep the narrower procurement READ_ROLES
+# (unit costs are commercial data, not stock status).
+INVENTORY_READ_ROLES = roles_with_access("inventory", "read")
 
 
 def make_id() -> str:
@@ -763,6 +758,60 @@ def list_inventory_balances(
     return result
 
 
+@router.get("/companies/{company_id}/inventory/receiving-orders")
+def list_receiving_orders(
+    company_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Issued POs available for goods receipt, without commercial data.
+
+    Warehouse roles hold inventory OPERATE but no procurement access in
+    the permission matrix, so the Inventory receiving screen must not
+    depend on the priced purchase-order lists. This returns only what
+    receiving needs (number, supplier name, currency, line quantities)
+    to the same roles that may post a receipt (WRITE_ROLES); unit
+    prices, totals, discounts and supplier contacts never leave here.
+    """
+    check_membership(db, company_id, user, WRITE_ROLES)
+    result = []
+    for source, order_model, item_model in (
+        ("rfq", PurchaseOrder, PurchaseOrderItem),
+        ("manual", ManualPurchaseOrder, ManualPurchaseOrderItem),
+    ):
+        orders = db.scalars(select(order_model).where(
+            order_model.company_id == company_id,
+            order_model.status == "issued",
+        ).order_by(order_model.created_at.desc())).all()
+        if not orders:
+            continue
+        lines = db.scalars(select(item_model).where(
+            item_model.company_id == company_id,
+            item_model.purchase_order_id.in_([o.id for o in orders]),
+        )).all()
+        lines_by_order = {}
+        for line in lines:
+            lines_by_order.setdefault(line.purchase_order_id, []).append({
+                "id": line.id,
+                "item_no": getattr(line, "item_no", None) or getattr(line, "item_code", None),
+                "item_description": line.item_description,
+                "unit": line.unit,
+                "quantity": str(line.quantity),
+            })
+        for order in orders:
+            result.append({
+                "id": order.id,
+                "source": source,
+                "po_number": order.po_number,
+                "status": order.status,
+                "currency": order.currency,
+                "supplier_name_snapshot": order.supplier_name_snapshot,
+                "warehouse_id": getattr(order, "warehouse_id", None),
+                "items": lines_by_order.get(order.id, []),
+            })
+    return result
+
+
 @router.get(
     "/companies/{company_id}/inventory/movements",
     response_model=list[MovementOut],
@@ -774,7 +823,7 @@ def list_inventory_movements(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user, READ_ROLES)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     stmt = select(InventoryMovement).where(
         InventoryMovement.company_id == company_id

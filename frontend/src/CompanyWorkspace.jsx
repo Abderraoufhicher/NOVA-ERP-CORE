@@ -517,7 +517,7 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "quality", "manufacturing", "customerService", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "quality", "manufacturing", "customerService", "operationsExtras", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["supportPlatform", "email", "developer", "companyAdministration", "platformAdministration"] },
@@ -661,6 +661,19 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "sales_manager", "quality_manager", "production_manager", "project_manager"].includes(currentMembershipRole);
   // Manufacturing/customer-service read roles from the permission matrix.
   const canViewManufacturing = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  // Procurement nav: matrix procurement-read intersected with the
+  // backend commercial READ_ROLES, so no shown section 403s on load
+  // (viewer/requester/warehouse_manager/production_manager have matrix
+  // read but no backend commercial access; accounts_clerk is the reverse).
+  const canViewProcurement = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
+  // Inventory nav: matrix inventory-read roles (backend INVENTORY_READ_ROLES).
+  const canViewInventory = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "viewer", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  // Employees: membership managers plus hr_manager (read-only member list).
+  const canViewEmployees = ["company_admin", "company_admin_limited", "procurement_manager", "hr_manager"].includes(currentMembershipRole);
+  // Human Resources holds sensitive HR/payroll registers; the backend
+  // restricts them to company_admin/hr_manager, so nav matches that
+  // (narrower than matrix hr-read) instead of showing a 403 page.
+  const canViewHumanResources = ["company_admin", "hr_manager"].includes(currentMembershipRole);
   const canViewCustomerService = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "customer_service_manager", "customer_service_agent"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
@@ -672,6 +685,10 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     (section.id !== "quality" || canViewQuality) &&
     (section.id !== "manufacturing" || canViewManufacturing) &&
     (section.id !== "customerService" || canViewCustomerService) &&
+    (!["vendors", "supplierQuotations", "purchaseOrders", "items", "paymentTerms", "procurementReports"].includes(section.id) || canViewProcurement) &&
+    (section.id !== "inventory" || canViewInventory) &&
+    (section.id !== "employees" || canViewEmployees) &&
+    (section.id !== "humanResources" || canViewHumanResources) &&
     (section.id !== "operationsExtras" || ["company_admin","company_admin_limited","general_manager","internal_auditor","operations_manager"].includes(currentMembershipRole))
   );
 
@@ -815,7 +832,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     { id: "purchaseOrders", label: t.purchaseOrders, icon: FileCheck },
     { id: "agents", label: t.agents, icon: Bot },
     { id: "more", label: t.more, icon: MoreHorizontal },
-  ];
+  ].filter((item) => item.id === "more" || visibleSections.some((section) => section.id === item.id));
 
   const styles = `
     .nova-company {

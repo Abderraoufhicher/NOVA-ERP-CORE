@@ -70,3 +70,48 @@ test("new workspaces contain no placeholder or dead buttons", () => {
     assert.doesNotMatch(code, /onClick=\{\(\) => \{\}\}|href="#"|href=\{"#"\}/, file);
   }
 });
+
+test("procurement/inventory/HR nav visibility matches backend access", () => {
+  const jsx = read("CompanyWorkspace.jsx");
+  const expected = {
+    // Matrix inventory-read, exactly (backend INVENTORY_READ_ROLES).
+    canViewInventory: ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_operator", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "sales_manager", "sales_user", "viewer", "warehouse_manager", "warehouse_user"],
+    // Matrix procurement-read intersected with backend commercial
+    // READ_ROLES: no shown section may 403 on load.
+    canViewProcurement: ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "project_manager", "quality_manager"],
+    canViewEmployees: ["company_admin", "company_admin_limited", "hr_manager", "procurement_manager"],
+    // Sensitive HR registers are backend-restricted to admin/HR.
+    canViewHumanResources: ["company_admin", "hr_manager"],
+  };
+  for (const [variable, roles] of Object.entries(expected)) {
+    const match = jsx.match(new RegExp(`${variable} = \\[(.*?)\\]\\.includes`));
+    assert.ok(match, `${variable} list not found`);
+    const actual = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    assert.deepEqual(actual, [...roles].sort(), variable);
+  }
+  for (const section of ["vendors", "supplierQuotations", "purchaseOrders", "items", "paymentTerms", "procurementReports"]) {
+    assert.ok(jsx.includes(`"${section}"`), section);
+  }
+  assert.match(jsx, /\["vendors", "supplierQuotations", "purchaseOrders", "items", "paymentTerms", "procurementReports"\]\.includes\(section\.id\) \|\| canViewProcurement/);
+  assert.match(jsx, /section\.id !== "inventory" \|\| canViewInventory/);
+  assert.match(jsx, /section\.id !== "employees" \|\| canViewEmployees/);
+  assert.match(jsx, /section\.id !== "humanResources" \|\| canViewHumanResources/);
+});
+
+test("operations extras is in the desktop workspace groups", () => {
+  const jsx = read("CompanyWorkspace.jsx");
+  const groups = jsx.match(/const workspaceGroups = \[([\s\S]*?)\n\];/);
+  assert.ok(groups, "workspaceGroups not found");
+  assert.match(groups[1], /"operationsExtras"/);
+});
+
+test("purchase orders directory imports the shared material catalog loader", () => {
+  const jsx = read("PurchaseOrdersDirectory.jsx");
+  assert.match(jsx, /import \{ loadSharedMaterialCatalog \} from "\.\/services\/materialCatalog";/);
+});
+
+test("sales workspace shows a loading indicator instead of the empty state", () => {
+  const jsx = read("SalesWorkspace.jsx");
+  assert.match(jsx, /const \[loading, setLoading\] = useState\(true\);/);
+  assert.match(jsx, /loading \? <p role="status">\{t\.loading\}<\/p> : <p>\{t\.empty\}<\/p>/);
+});

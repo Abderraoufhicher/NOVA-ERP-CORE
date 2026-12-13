@@ -87,6 +87,7 @@ export default function SalesWorkspace({ company, language = "en" }) {
   const [orders, setOrders] = useState([]);
   const [report, setReport] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [fulfillment, setFulfillment] = useState({});
@@ -98,8 +99,8 @@ export default function SalesWorkspace({ company, language = "en" }) {
   });
 
   const refresh = useCallback(async () => {
-    if (!company?.id) return;
-    setBusy(true); setError("");
+    if (!company?.id) { setLoading(false); return; }
+    setBusy(true); setLoading(true); setError("");
     try {
       const [c, i, w, q, o, r] = await Promise.all([
         getSalesCustomers(company.id), getSalesItems(company.id),
@@ -111,7 +112,7 @@ export default function SalesWorkspace({ company, language = "en" }) {
     } catch (err) {
       setError(err.message || t.error);
     } finally {
-      setBusy(false);
+      setBusy(false); setLoading(false);
     }
   }, [company?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -245,7 +246,7 @@ export default function SalesWorkspace({ company, language = "en" }) {
   );
 
   const table = (rows, numberKey, actions) => (
-    rows.length === 0 ? <p>{t.empty}</p> : (
+    rows.length === 0 ? (loading ? <p role="status">{t.loading}</p> : <p>{t.empty}</p>) : (
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead><tr>
           <th align="start">{t.number}</th><th align="start">{t.status}</th>
@@ -276,6 +277,7 @@ export default function SalesWorkspace({ company, language = "en" }) {
           </p>
         )}
       </header>
+      {loading && <div role="status" aria-live="polite">{t.loading}</div>}
       {error && <div role="alert">{error}</div>}
       {notice && <div>{notice}</div>}
       <form onSubmit={create}

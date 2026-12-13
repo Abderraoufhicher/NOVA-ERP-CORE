@@ -24,6 +24,7 @@ import ManualPurchaseOrderForm from "./ManualPurchaseOrderForm";
 import PurchaseOrderAuditPanel from "./PurchaseOrderAuditPanel";
 import ProcurementWorkspace from "./ProcurementWorkspace";
 import { getSuppliers, getStandardViews, getDefaultStandardView, createStandardView, downloadExport } from "./services/api";
+import { loadSharedMaterialCatalog } from "./services/materialCatalog";
 
 const translations = {
   ar: {

@@ -221,10 +221,15 @@ class ReverseEntryInput(BaseModel):
     description: str | None = Field(default=None, max_length=500)
 
 
-@router.get("/accounts")
-def list_accounts(company_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _member(db, company_id, user)
-    _company(db, company_id)
+def ensure_default_ledger_accounts(db: Session, company_id: str) -> list:
+    """Idempotently provision the default chart of accounts.
+
+    Safe to call on every read that depends on a system control
+    account (e.g. AP reconciliation on a fresh company): existing
+    codes/system keys are never overwritten, and a concurrent
+    provisioner losing the unique-constraint race simply re-reads.
+    Returns the company's ledger accounts ordered by code.
+    """
     rows = db.scalars(select(LedgerAccount).where(
         LedgerAccount.company_id == company_id
     ).order_by(LedgerAccount.code)).all()
@@ -246,7 +251,14 @@ def list_accounts(company_id: str, user: User = Depends(get_current_user), db: S
         rows = db.scalars(select(LedgerAccount).where(
             LedgerAccount.company_id == company_id
         ).order_by(LedgerAccount.code)).all()
-    return [_account_out(row) for row in rows]
+    return rows
+
+
+@router.get("/accounts")
+def list_accounts(company_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _member(db, company_id, user)
+    _company(db, company_id)
+    return [_account_out(row) for row in ensure_default_ledger_accounts(db, company_id)]
 
 
 @router.post("/accounts", status_code=201)

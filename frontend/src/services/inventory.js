@@ -172,6 +172,12 @@ export function getInventoryReceipts(companyId) {
   return inventoryRequest(`${base(companyId)}/receipts`);
 }
 
+// Issued POs for goods receipt without commercial pricing; warehouse
+// roles have inventory OPERATE but no procurement access.
+export function getReceivingOrders(companyId) {
+  return inventoryRequest(`${base(companyId)}/receiving-orders`);
+}
+
 export function getInventoryBins(companyId, warehouseId = "") {
   const query = warehouseId ? `?warehouse_id=${encodeURIComponent(warehouseId)}` : "";
   return inventoryRequest(`${base(companyId)}/bins${query}`);

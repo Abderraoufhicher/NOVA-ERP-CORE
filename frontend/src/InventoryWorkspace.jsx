@@ -36,6 +36,7 @@ import {
   seedInventoryValuation,
   getInventoryCostTransactions,
   getInventoryReconciliation,
+  getReceivingOrders,
 } from "./services/inventory";
 import DocumentActionBar from "./DocumentActionBar";
 import { loadSharedMaterialCatalog } from "./services/materialCatalog";
@@ -44,8 +45,6 @@ import { openDocumentWindow } from "./documentPrint";
 import InventoryOperations from "./InventoryOperations";
 import InventoryAdjustment from "./InventoryAdjustment";
 import InventoryTracking from "./InventoryTracking";
-import { getPurchaseOrders } from "./services/awards";
-import { getManualPurchaseOrders } from "./services/manualPurchaseOrders";
 
 
 const reconciliationWords = {
@@ -893,8 +892,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         itemData,
         balanceData,
         movementData,
-        orderData,
-        manualOrderData,
+        receivingResult,
         receiptData,
       ] = await Promise.all([
         getWarehouses(company.id),
@@ -902,8 +900,9 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         getInventoryItems(company.id),
         getInventoryBalances(company.id, warehouseFilter),
         getInventoryMovements(company.id, warehouseFilter, movementItemFilter),
-        getPurchaseOrders(company.id),
-        getManualPurchaseOrders(company.id),
+        // Receiving orders are optional for read-only inventory roles:
+        // a 403 there must not fail the whole Inventory page.
+        getReceivingOrders(company.id).catch(() => []),
         getInventoryReceipts(company.id),
       ]);
 
@@ -913,13 +912,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
       setBalances(Array.isArray(balanceData) ? balanceData : []);
       setMovements(Array.isArray(movementData) ? movementData : []);
       setReceipts(Array.isArray(receiptData) ? receiptData : []);
-      const rfqOrders = (Array.isArray(orderData) ? orderData : []).map(
-        (order) => ({ ...order, source: "rfq" })
-      );
-      const manualOrders = (Array.isArray(manualOrderData) ? manualOrderData : []).map(
-        (order) => ({ ...order, source: "manual" })
-      );
-      setOrders([...rfqOrders, ...manualOrders]);
+      setOrders(Array.isArray(receivingResult) ? receivingResult : []);
     } catch (err) {
       setError(err.message || t.error);
     } finally {

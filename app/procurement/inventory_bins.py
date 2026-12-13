@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
 from app.security import get_current_user
-from app.procurement.inventory import router, check_membership, get_warehouse, MANAGER_ROLES
+from app.procurement.inventory import router, check_membership, get_warehouse, MANAGER_ROLES, INVENTORY_READ_ROLES
 from app.procurement.inventory_models import InventoryBin, InventoryBalance
 
 class BinCreate(BaseModel):
@@ -104,7 +104,7 @@ def get_default_bin(db: Session, company_id: str, warehouse_id: str, lock: bool 
 @router.get("/companies/{company_id}/inventory/bins", response_model=list[BinOut])
 def list_bins(company_id: str, warehouse_id: str | None = None,
     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
     stmt = select(InventoryBin).where(InventoryBin.company_id == company_id, InventoryBin.is_active.is_(True))
     if warehouse_id:
         get_warehouse(db, company_id, warehouse_id)

@@ -354,7 +354,16 @@ def list_members(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership_manager(company_id, db, user)
+    # Read-only member directory: membership managers plus hr_manager
+    # (matrix hr OPERATE_APPROVE + administration READ). Inviting,
+    # role changes and deactivation stay manager-only below.
+    require_membership(
+        company_id, db, user,
+        allowed_roles=(
+            "company_admin", "company_admin_limited",
+            "procurement_manager", "hr_manager",
+        ),
+    )
 
     statement = (
         select(CompanyMembership)

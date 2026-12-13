@@ -1994,7 +1994,39 @@ def supplier_ap_gl_reconciliation(
         LedgerAccount.system_key == "accounts_payable",
     ))
     if payable_account is None:
-        raise HTTPException(409, "The company has no configured Accounts Payable control account")
+        # Fresh company: provision the default chart idempotently
+        # instead of depending on another Accounts/GL call having run
+        # first (load-order 409). Local import avoids a module cycle.
+        from app.procurement.general_ledger import ensure_default_ledger_accounts
+        ensure_default_ledger_accounts(db, company_id)
+        payable_account = db.scalar(select(LedgerAccount).where(
+            LedgerAccount.company_id == company_id,
+            LedgerAccount.system_key == "accounts_payable",
+        ))
+    if payable_account is None:
+        # Default code is taken by a non-system account, so the control
+        # account cannot be auto-provisioned; report an honest empty
+        # reconciliation rather than failing the whole Accounts load.
+        return {
+            "as_of": cutoff,
+            "status": "not_configured",
+            "basis": "posted supplier_invoice and supplier_payment source journals plus posted reversals",
+            "control_account_id": None,
+            "control_account_code": None,
+            "control_account_name": None,
+            "base_currency": company.currency,
+            "gl_control_balance_base": "0.0000",
+            "supplier_subledger_balance_base": "0.0000",
+            "difference_base": "0.0000",
+            "source_journal_count": 0,
+            "source_reversal_count": 0,
+            "partial_payment_count": 0,
+            "partial_payment_unresolved_count": 0,
+            "partial_payment_counts": {},
+            "partial_payment_details_truncated": False,
+            "partial_payment_details": [],
+            "note": "No Accounts Payable control account is configured yet; configure the chart of accounts to enable reconciliation.",
+        }
 
     source_journals = db.scalars(select(JournalEntry.id).where(
         JournalEntry.company_id == company_id,

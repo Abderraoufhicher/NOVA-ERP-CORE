@@ -1,0 +1,48 @@
+# Completion Matrix — feat/backend-frontend-completion-20261213
+
+Ancestry: `9fa5e5b` (enterprise-expansion) → `dd6d134` (ancestry audit, mapping,
+Operations Extras, design preview) → `99a39be` (completion report) → this commit
+(E2E defect fixes + matrix). `dd6d134` verified ancestor of `99a39be`.
+
+## Tests at exact dd6d134
+- Backend full: **872 passed / 0 failed / 28 skipped** (539s)
+- Frontend: npm ci ok, **28/28 tests**, production build ok (1642 modules)
+- After defect fixes: backend new 4 + subsets 68+112+12 passed; frontend **32/32**, build ok
+
+## Workspace E2E (local disposable PG 16.2, head cs20261213a, seeded 2 companies, 11 role logins)
+Cross-company probe: 403 on all 77 module paths. Evidence:
+`~/workspace/nova-erp-review/verification-evidence/` (results.json, 26 screenshots).
+
+| Module | Verdict | Notes |
+|---|---|---|
+| Sales | PASS | nav/API role-gated; loading indicator added |
+| Manufacturing | PASS | cost gate holds |
+| Customer Service | PASS | viewer denied |
+| Accounts | PASS after fix | reconciliation fresh-company 409 fixed (idempotent provisioning) |
+| Inventory | PASS after fix | warehouse receiving-orders (no pricing), bins matrix-gated, nav gated |
+| Procurement | PASS after fix | missing import crash fixed, nav gated |
+| Banking | PASS | |
+| HR | PASS after fix | nav gated admin/hr_manager, hr members read-only |
+| Operations Extras | PASS after fix | desktop nav restored, role-gated |
+
+## Preservation artifacts (regenerated at final head, see SHA256SUMS)
+- Git bundle (complete branch history, `git bundle verify` ok)
+- Source snapshot zip (HEAD tree)
+- SHA-256 checksums file
+
+## Push / PR after GitHub authentication is configured
+```bash
+cd ~/workspace/nova-erp-review/github-clone
+git push -u origin feat/backend-frontend-completion-20261213
+gh pr create --base main --head feat/backend-frontend-completion-20261213 \
+  --title "Backend-to-frontend completion" \
+  --body "See docs/BACKEND-FRONTEND-COMPLETION-REPORT.md and docs/COMPLETION-MATRIX.md"
+# Restore from bundle if needed:
+git clone nova-erp-backend-frontend-completion-<head>.bundle restored
+```
+
+## Status
+External Preview: **NOT READY** — no independent staging environment running
+(no hosting access, genuine backup restore, or production diagnostics yet).
+Production untouched; no main merge; MFA/RLS/tenant isolation preserved.
+NOT READY FOR PRODUCTION.

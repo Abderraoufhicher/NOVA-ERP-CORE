@@ -43,3 +43,35 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def assert_runtime_role_is_not_privileged(database_engine=engine) -> None:
+    """Fail closed when PostgreSQL runtime credentials can bypass row security.
+
+    PostgreSQL superusers and roles with BYPASSRLS ignore row-level security,
+    including FORCE ROW LEVEL SECURITY. SQLite and other local test backends
+    do not expose PostgreSQL role attributes and are intentionally unaffected.
+    """
+    if database_engine.dialect.name != "postgresql":
+        return
+
+    query = text(
+        "SELECT current_user, rolsuper, rolbypassrls "
+        "FROM pg_roles WHERE rolname = current_user"
+    )
+    with database_engine.connect() as connection:
+        role = connection.execute(query).one_or_none()
+
+    if role is None:
+        raise RuntimeError(
+            "NOVA database runtime role could not be verified; refusing to start."
+        )
+
+    role_name, is_superuser, bypasses_rls = role
+    if bool(is_superuser) or bool(bypasses_rls):
+        raise RuntimeError(
+            "NOVA database runtime role is over-privileged "
+            f"({role_name}); application credentials must be a non-superuser "
+            "role without BYPASSRLS. Keep schema migrations on a separate "
+            "privileged credential."
+        )

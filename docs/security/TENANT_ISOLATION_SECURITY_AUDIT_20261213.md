@@ -155,3 +155,35 @@ This is a source-level review of the listed route modules, not proof of PostgreS
 ### CI status for this audit checkpoint
 
 The audit branch head `e2f389dd8dd39bbb7ff5a580afb51c3fb5d3c604` was checked for push-triggered workflow runs; none were returned. Do not interpret this as a passing CI run. The earlier 576-passed/2-skipped result belongs to the audit base commit, not this documentation-only branch head.
+
+
+## Follow-up review — complete Alembic revision scan and runner test coverage (2026-12-13)
+
+### Alembic revision scan
+
+The Git tree at this audit branch head contains **89 files** under `migrations/versions/`. All 89 revision files were fetched and scanned for PostgreSQL RLS DDL and tenant-context primitives:
+- `ENABLE ROW LEVEL SECURITY`
+- `FORCE ROW LEVEL SECURITY`
+- `CREATE POLICY` / `DROP POLICY`
+- `current_setting(` / `set_config(`
+
+**Result: zero matches in all 89 revision files.** The repository's Alembic history therefore does not establish or maintain the RLS policies previously described as present in a database. This does not prove that no live policies exist: they may have been installed manually, by an external migration, or by another operational process. It does mean the repository does not reproducibly provision, validate, or roll back those policies through its current Alembic revision chain.
+
+No migration was added or changed during this review. Do not infer live database state from this source scan.
+
+### Developer runner — concrete test gap
+
+The worker tests currently cover path traversal, Python-file suffix, file-count/source-size bounds, a basic smoke execution, and syntax-error reporting. Two execution tests are skipped when the test process is not root.
+
+The tests do **not** cover:
+- bounded output while the child is writing (the implementation captures complete stdout/stderr in memory and truncates only after process exit);
+- timeout behavior and cleanup/reaping of the child process;
+- descendant processes surviving or escaping timeout cleanup;
+- a child producing output substantially beyond `MAX_OUTPUT_BYTES`;
+- queue result handling after a timeout or abrupt worker termination.
+
+The worker uses `subprocess.run(..., stdout=PIPE, stderr=PIPE, timeout=...)`; the current code does not create a dedicated process session/group or enforce an output byte ceiling during execution. The timeout result path returns captured partial output but the code contains no explicit process-group cleanup. This is a confirmed implementation/test gap. It is not proof that a child can escape every container-level resource limit; the README explicitly describes this as defense-in-depth, not a formally verified sandbox.
+
+### Scope and confidence
+
+This completes the textual scan of all 89 Alembic revision files for the listed RLS constructs and the source/test review of the developer runner worker. It does not constitute execution of migrations against PostgreSQL, inspection of live database catalogs, or proof of operating-system process isolation. The PostgreSQL integration and runtime tests remain required.

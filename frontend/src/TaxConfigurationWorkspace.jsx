@@ -62,7 +62,7 @@ export default function TaxConfigurationWorkspace({company,language="en",userRol
  const card={border:"1px solid var(--nova-border,#dce1e8)",borderRadius:14,padding:16,display:"grid",gap:12,background:"var(--nova-card,rgba(255,255,255,.7))"};
  const grid={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12};
  const btn={padding:"10px 14px",borderRadius:9,border:"1px solid var(--nova-border,#d5d9e2)",cursor:"pointer",fontWeight:700};
- return <section style={{display:"grid",gap:16}}>
+ return <section className="nova-tax-config" style={{display:"grid",gap:16}}>
   <header><h2 style={{margin:"0 0 6px"}}>{t.title}</h2><p style={{margin:0,opacity:.75}}>{t.subtitle}</p></header>
   <div style={{...card,background:"rgba(126,92,220,.08)"}}><strong>{t.warning}</strong></div>
   {error&&<div role="alert" style={{...card,color:"#b42318"}}>{error}</div>}{notice&&<div role="status" style={{...card,color:"#067647"}}>{notice}</div>}

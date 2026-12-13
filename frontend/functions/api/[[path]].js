@@ -1,4 +1,5 @@
 const PRODUCTION_API_ORIGIN = "https://nova-api-xpv0.onrender.com";
+const DEFAULT_STAGING_API_ORIGIN = "https://nova-erp-staging-api.onrender.com";
 const PRODUCTION_HOSTS = new Set([
   "nova-erp-core.pages.dev",
   "app.nova-erp.io",
@@ -13,8 +14,9 @@ function resolveUpstreamOrigin(hostname, env) {
   // the production API when a preview binding is missing or misconfigured.
   if (hostname.endsWith(".pages.dev")) {
     const configured = typeof env?.NOVA_STAGING_API_ORIGIN === "string"
+      && env.NOVA_STAGING_API_ORIGIN.trim()
       ? env.NOVA_STAGING_API_ORIGIN.trim()
-      : "";
+      : DEFAULT_STAGING_API_ORIGIN;
     if (!configured) return null;
 
     try {

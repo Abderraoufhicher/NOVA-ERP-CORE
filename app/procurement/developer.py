@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit
@@ -146,6 +146,7 @@ def _membership(db: Session, company_id: str, user: User):
     ))
     if membership is None or membership.role not in READ_ROLES:
         raise HTTPException(status_code=403, detail="Active company membership is required")
+    set_tenant_context(db, company_id)
     return membership
 
 

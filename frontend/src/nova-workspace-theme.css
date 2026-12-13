@@ -671,3 +671,22 @@ html body #root .app-shell.dark .nova-company-content .nova-po-directory .nova-p
   background: var(--accent-soft) !important;
 }
 
+/* Purchase-order directory selection and neutral tags follow the active palette. */
+html body #root .app-shell.light .nova-company-content .nova-po-directory .nova-po-directory-tag,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory .nova-po-directory-tag {
+  color: var(--accent-strong) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border)) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory tbody tr.selected td,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory tbody tr.selected td {
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory tbody tr:hover td,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory tbody tr:hover td {
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory .nova-po-link,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory .nova-po-link {
+  color: var(--accent-strong) !important;
+}

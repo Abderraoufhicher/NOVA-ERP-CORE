@@ -1,0 +1,194 @@
+# NOVA ERP — repository tenant-table classification checkpoint
+
+Date: 2026-12-13  
+Status: **provisional source-code inventory; not migration-ready; no production approval.**
+
+## 1. Evidence boundary
+
+This inventory is derived from the checked-in SQLAlchemy model declarations and selected Alembic revisions on `security/tenant-isolation-hardening-20261213`. It is not a live PostgreSQL catalog export. Before any policy migration, reconcile this list against the target database's `pg_class`, `pg_namespace`, `pg_policies`, `pg_roles`, ownership, grants, views, functions, triggers, partitions, and foreign keys.
+
+Do not interpret a table's presence in a section below as permission to enable RLS immediately. Some tables have parent-derived ownership, some are control-plane bootstrap data, and some belong to a legacy store/order subsystem that is not yet mapped to company tenancy.
+
+## 2. Identity and account tables — global bootstrap scope
+
+The current model declarations identify:
+
+- `users`
+- `auth_action_tokens`
+- `api_keys`
+- `revoked_access_tokens`
+- `user_security`
+- `user_ui_preferences`
+
+These tables are used by login, credential verification/recovery, API-key authentication, session revocation, and user-level preferences. Do not put them behind a generic company_id policy. If a future design adds row-level restrictions to any of them, it must be purpose-specific (for example, user_id self-scope) and must preserve login, token validation, password recovery, and owner access.
+
+## 3. Platform control-plane and tenant bootstrap tables
+
+- `companies`
+- `company_memberships`
+- `platform_admin_grants`
+
+These tables establish company existence, membership, registration/approval, and platform administration. They are not ordinary tenant business data.
+
+Important owner-access finding:
+
+- `app/platform_admin.py` authorizes the platform owner by comparing the authenticated user's email with `settings.nova_platform_owner_email`.
+- Platform-admin endpoints then query `companies`, `company_memberships`, `platform_admin_grants`, and `users` through the ordinary `get_db()` dependency.
+- A Python owner check does not change PostgreSQL's current role or grant database access. If RLS or grants later restrict these tables, the owner could still authenticate successfully but lose access to platform-management operations.
+
+Required design before applying RLS to these tables: a narrowly privileged control-plane database path (or narrowly scoped security-definer functions with fixed search paths and audited inputs). That path must not grant general access to tenant business tables. Tenant bootstrap also needs a safe way to validate the caller's own active membership before setting tenant context.
+
+## 4. Company-owned tables with a direct company_id in model declarations
+
+The following families have direct company ownership in the inspected model declarations and are candidates for tenant policies after authorization/context integration:
+
+### Core procurement and agent data
+
+- `agent_events`
+- `email_sender_profiles`
+- `email_sender_audits`
+- `procurement_suppliers`
+- `purchase_requests`
+- `procurement_rfqs`
+- `procurement_rfq_suppliers`
+- `supplier_categories`
+- `supplier_category_links`
+- `agent_instruction_profiles`
+- `procurement_award_decisions`
+- `procurement_award_audits`
+- `membership_permission_audits`
+
+### Company catalog and commercial settings
+
+- `material_catalog_items`
+- `material_catalog_categories`
+- `material_catalog_units`
+- `company_payment_terms`
+
+Despite the word “shared” in one historical migration filename, the inspected catalog rows include `company_id`; do not classify them as globally shared reference data.
+
+### Accounts, receivables, banking and ledger
+
+- `accounts_invoices`
+- `accounts_invoice_lines`
+- `accounts_installment_payments`
+- `accounts_cheque_requests`
+- `accounts_cheque_request_attachments`
+- `ar_customers`
+- `ar_invoices`
+- `ar_invoice_lines`
+- `ar_payments`
+- `ar_payment_allocations`
+- `ar_credit_notes`
+- `ar_credit_note_lines`
+- `bank_accounts`
+- `bank_statements`
+- `bank_statement_lines`
+- `bank_fx_revaluations`
+- `ledger_accounts`
+- `ledger_fiscal_periods`
+- `ledger_journal_entries`
+- `ledger_journal_lines`
+- `opening_balance_batches`
+- `opening_balance_lines`
+
+### Inventory and costing
+
+- `inventory_warehouses`
+- `inventory_items`
+- `inventory_bins`
+- `inventory_balances`
+- `inventory_receipts`
+- `inventory_receipt_lines`
+- `inventory_movements`
+- `manual_inventory_receipts`
+- `manual_inventory_receipt_lines`
+- `inventory_lots`
+- `inventory_lot_balances`
+- `inventory_serials`
+- `inventory_movement_tracking`
+- `inventory_valuation_balances`
+- `inventory_cost_transactions`
+- `inventory_cost_adjustments`
+- `inventory_wac_replay_adjustments`
+- `inventory_invoice_cost_settlements`
+
+### HR, payroll and tax
+
+- `payroll_compensations`
+- `payroll_runs`
+- `payroll_run_lines`
+- `expense_claims`
+- `company_tax_profiles`
+- `company_tax_codes`
+- `company_tax_rule_versions`
+- `company_tax_audit_events`
+- `company_tax_returns`
+- `company_tax_return_lines`
+
+### Company copilot, developer and infrastructure
+
+- `company_copilot_knowledge`
+- `company_copilot_messages`
+- `company_development_requests`
+- `company_development_audits`
+- `company_developer_workspaces`
+- `company_infrastructure_profiles`
+- `company_infrastructure_audits`
+- `company_infrastructure_connectors`
+- `company_infrastructure_connector_audits`
+
+## 5. Child tables requiring parent-derived tenant scope review
+
+The inspected declarations include child records without a direct `company_id`, or whose tenant relationship is primarily through a parent. They must not receive a generic policy that references a missing column:
+
+- `supplier_contacts` → supplier
+- `purchase_request_items` → purchase request
+- `procurement_rfq_items` → RFQ / source request item
+- `procurement_quotations` → RFQ supplier / RFQ
+- `procurement_quotation_items` → quotation / RFQ item
+- `rfq_agent_runs` → RFQ
+- `rfq_communication_logs` → RFQ / RFQ supplier
+- `accounts_installments` → accounts invoice
+
+For each, choose and test one explicit approach: a policy using an indexed, integrity-preserving parent `EXISTS` predicate, or a denormalized `company_id` backed by composite foreign keys/constraints. Never rely on an unvalidated parent ID supplied by the caller.
+
+## 6. Legacy store/order subsystem — separate tenancy decision required
+
+The inspected `app/models.py` declarations include:
+
+- `stores` (owner_id)
+- `products` (store_id)
+- `orders` (client_id and store_id)
+- `order_items` (order_id and product_id)
+
+These are user/store-scoped, not directly company-scoped in the inspected model. Do not silently fold them into the procurement-company RLS policy set. Decide whether they remain a distinct marketplace security domain or are explicitly migrated to company ownership, then design and test their policies separately.
+
+## 7. Context and lifecycle blockers confirmed in source
+
+- `app/db.py:get_db()` only yields and closes a pooled SQLAlchemy session; it does not establish tenant context.
+- `app/security.py:get_current_user()` commits in the API-key authentication path to update `last_used_at`. Tenant context must be established only after this authentication commit and after company membership/action authorization.
+- The accounting audit background worker opens its own `SessionLocal()` and currently has no tenant transaction context.
+- Central agent/service flows and platform-admin operations need explicit control-plane versus tenant-plane separation.
+- `app/main.py` calls `Base.metadata.create_all()` during startup while deployment also runs Alembic. Schema lifecycle must be resolved before relying on migration-only RLS guarantees.
+
+## 8. Test evidence and limitation
+
+The PostgreSQL contract harness is in `tests/test_postgres_rls_isolation.py`. It creates an isolated schema, a table owner, and a distinct non-owner/non-BYPASSRLS runtime role. It verifies fail-closed reads/writes, cross-company read/update/delete isolation, write checks, transaction-local context cleanup on a reused connection, FORCE RLS for the table owner, and malformed context.
+
+- Commit `bd06008fe54d422c60c6150ac3f679680f267701`, CI run #886: 581 passed, 2 skipped; dedicated RLS contract tests 5 passed; privileged runner tests 6 passed.
+- Commit `5702f1597485203d2fb24563af329011118a1a8a`, CI run #887: full-suite and extended RLS results are tracked separately; this revision adds the FORCE-owner and malformed-context cases.
+
+This harness tests PostgreSQL RLS mechanics in a disposable schema. It does **not** prove that NOVA's application tables have RLS enabled, that the application's actual login role is non-owner/non-BYPASSRLS, or that the owner/admin routes and background workers are already integrated.
+
+## 9. Exit criteria before any application-table RLS migration
+
+1. Export and reconcile the live PostgreSQL table/role/policy/grant inventory.
+2. Finalize the complete table-by-table classification, including every Alembic-created table and any manually managed object.
+3. Implement one shared authorization/context contract and prove it uses the same session/connection/transaction as protected queries.
+4. Resolve API-key commit ordering and all hidden commits.
+5. Provide separate, least-privilege tenant runtime and control-plane access paths; prove the owner can log in and manage companies without a blanket tenant-data bypass.
+6. Migrate and test every child-table policy and composite tenant foreign-key invariant.
+7. Migrate background workers and central services to explicit per-company transactions.
+8. Run integration tests against the actual NOVA schema using a real non-owner, non-superuser, non-BYPASSRLS login role.
+9. Test owner login, owner platform administration, account recovery, and rollback in isolated Staging before any production approval.

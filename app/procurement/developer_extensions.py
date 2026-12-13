@@ -706,7 +706,11 @@ def ingest_biometric_punch(
     ledger = CompanyBiometricEvent(
         company_id=company_id, attendance_module_id=module_id, device_token_id=device.id,
         device_id=payload.device_id, event_id=payload.event_id, employee_code=payload.employee_code,
-        event_type=payload.event_type, occurred_at=event_time, attendance_record_id=item.id,
+        event_type=payload.event_type,
+        # Store an absolute UTC instant. SQLite drops tzinfo on round-trip;
+        # storing UTC first keeps its naive value unambiguous for replay checks.
+        occurred_at=event_time.astimezone(timezone.utc),
+        attendance_record_id=item.id,
     )
     db.add(ledger)
     device.last_used_at = now()

@@ -575,7 +575,7 @@ export default function InventoryOperations({
         )}
 
         {mode === "opening" && (
-          <div className="inv-alert" style={{ background: "rgba(103,82,213,.10)", color: "inherit" }}>
+          <div className="inv-alert inv-info">
             {t.openingHelp}
           </div>
         )}

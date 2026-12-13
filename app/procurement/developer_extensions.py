@@ -728,6 +728,13 @@ def ingest_biometric_punch(
         ))
         if winner is None:
             raise
+        winner_time = winner.occurred_at
+        winner_time = (winner_time.replace(tzinfo=timezone.utc) if winner_time.tzinfo is None
+                       else winner_time.astimezone(timezone.utc))
+        if (winner.employee_code != payload.employee_code
+                or winner.event_type != payload.event_type
+                or winner_time != event_time.astimezone(timezone.utc)):
+            raise HTTPException(409, "Biometric event ID was concurrently accepted with a different payload")
         winner_record = db.get(CompanyCustomRecord, winner.attendance_record_id) if winner.attendance_record_id else None
         if winner_record is None:
             raise HTTPException(409, "The duplicate biometric event has no available attendance record")

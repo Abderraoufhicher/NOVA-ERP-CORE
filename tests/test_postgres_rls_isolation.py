@@ -82,6 +82,7 @@ def runtime_connection(rls_harness):
         if conn.in_transaction():
             conn.rollback()
         conn.execute(text("RESET ROLE"))
+        conn.commit()
         conn.close()
 
 

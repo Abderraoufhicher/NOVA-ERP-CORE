@@ -29,6 +29,17 @@ from app.procurement.developer_models import CompanyDevelopmentRequest
 from app.procurement.models import Company
 
 
+POSTGRES_BIOMETRIC_TABLES = [
+    User.__table__,
+    Company.__table__,
+    CompanyDevelopmentRequest.__table__,
+    CompanyCustomModule.__table__,
+    CompanyCustomRecord.__table__,
+    CompanyBiometricDeviceToken.__table__,
+    CompanyBiometricEvent.__table__,
+]
+
+
 @pytest.fixture
 def postgres_biometric_app():
     if os.environ.get("NOVA_ENABLE_POSTGRES_TESTS") != "1":
@@ -42,7 +53,7 @@ def postgres_biometric_app():
     with engine.begin() as conn:
         conn.execute(text(f'CREATE SCHEMA "{schema}"'))
     scoped_engine = engine.execution_options(schema_translate_map={None: schema})
-    Base.metadata.create_all(bind=scoped_engine)
+    Base.metadata.create_all(bind=scoped_engine, tables=POSTGRES_BIOMETRIC_TABLES)
 
     app = FastAPI()
     app.include_router(developer_extensions_router)
@@ -146,7 +157,7 @@ def postgres_biometric_app():
         }
     finally:
         app.dependency_overrides.clear()
-        Base.metadata.drop_all(bind=scoped_engine)
+        Base.metadata.drop_all(bind=scoped_engine, tables=POSTGRES_BIOMETRIC_TABLES)
         with engine.begin() as conn:
             conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
         engine.dispose()

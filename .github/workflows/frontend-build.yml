@@ -18,6 +18,7 @@ on:
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211
+      - fix/accounts-asi-one-audit
       - security/critical-audit-remediation-20261212-pr43
     paths:
       - "frontend/**"

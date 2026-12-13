@@ -49,7 +49,7 @@ export default function PayrollExpensesWorkspace({company,language="en",userRole
  return <section className="nova-module-card" style={{display:"grid",gap:16}}>
   <header style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h2>{t.title}</h2><p>{t.sub}</p></div><button type="button" onClick={refresh} disabled={busy}>{t.refresh}</button></header>
   <p className="nova-muted" style={{padding:12,borderRadius:10,background:"var(--surface-muted,rgba(120,120,120,.08))"}}>{t.accountingNote}<br/>{t.limitNote}</p>
-  {error&&<p role="alert" style={{color:"var(--danger,#b42318)"}}>{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {error&&<p role="alert" style={{color:"var(--danger,#b42318)",background:"color-mix(in srgb,var(--danger,#b42318) 9%,var(--surface,white))",borderRadius:8,padding:"8px 10px"}}>{error}</p>}{notice&&<p role="status" style={{color:"var(--success,#16803c)",background:"color-mix(in srgb,var(--success,#16803c) 9%,var(--surface,white))",borderRadius:8,padding:"8px 10px"}}>{notice}</p>}
   {canManage&&<div className="nova-card" style={{padding:16,display:"grid",gap:10}}>
    <h3>{t.comp}</h3>
    <form onSubmit={e=>{e.preventDefault();runAction(()=>savePayrollCompensation(company.id,comp))}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>

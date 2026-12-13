@@ -394,6 +394,14 @@ function App() {
     "--nova-muted": paletteColors.muted, "--border": paletteColors.border,
     "--nova-line": paletteColors.border, "--success": paletteColors.success,
     "--danger": paletteColors.danger,
+    "--nova-core-accent": paletteColors.primary,
+    "--nova-core-accent-hover": paletteColors.primaryDark,
+    "--nova-core-accent-soft": paletteColors.primarySoft,
+    "--nova-core-canvas": paletteColors.background,
+    "--nova-core-surface": paletteColors.surface,
+    "--nova-core-text": paletteColors.text,
+    "--nova-core-muted": paletteColors.muted,
+    "--nova-core-border": paletteColors.border,
   };
   function updatePaletteColor(key, value) {
     setPaletteColors((current) => {

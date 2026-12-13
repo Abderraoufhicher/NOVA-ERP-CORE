@@ -12,9 +12,11 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 
 from app.auth_router import router as auth_router
 from app.auth_2fa import router as auth_2fa_router
@@ -66,7 +68,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal, set_actor_context, set_tenant_context
+from app.db import Base, engine, get_db, SessionLocal, set_actor_context, set_tenant_context, assert_runtime_role_is_not_privileged, assert_metadata_tables_exist
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import Company, CompanyMembership, ProcurementRFQ
 from app.order_service import (
@@ -93,7 +95,39 @@ from app.security import get_current_user, require_roles, _get_redis_client
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize shared platform resources during the FastAPI lifespan."""
-    Base.metadata.create_all(bind=engine)
+    # FORCE ROW LEVEL SECURITY does not constrain PostgreSQL superusers or
+    # BYPASSRLS roles. Never serve tenant data with such runtime credentials.
+    assert_runtime_role_is_not_privileged(engine)
+    if engine.dialect.name == "postgresql":
+        # Production PostgreSQL schema is owned by Alembic migrations only.
+        # Never let ORM metadata silently create or drift production tables.
+        alembic_config = AlembicConfig("alembic.ini")
+        migration_script = ScriptDirectory.from_config(alembic_config)
+        expected_heads = set(migration_script.get_heads())
+        with engine.connect() as connection:
+            if not inspect(connection).has_table("alembic_version"):
+                raise RuntimeError(
+                    "NOVA PostgreSQL database has no Alembic version table; "
+                    "run 'alembic upgrade head' before starting the API."
+                )
+            applied_heads = set(
+                connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                ).scalars().all()
+            )
+        if applied_heads != expected_heads:
+            raise RuntimeError(
+                "NOVA PostgreSQL migrations are not at the repository heads; "
+                f"applied={sorted(applied_heads)}, expected={sorted(expected_heads)}. "
+                "Run 'alembic upgrade head' before starting the API."
+            )
+        # A current Alembic revision does not prove legacy ORM-created tables
+        # were adopted into migration history. Verify every registered model table.
+        assert_metadata_tables_exist(engine, Base.metadata)
+    else:
+        # Lightweight local SQLite/dev tests may still create their schema
+        # from ORM metadata; PostgreSQL never takes this path.
+        Base.metadata.create_all(bind=engine)
     if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
         from scripts.seed_agent_service import main as seed_agent_service
         seed_agent_service()

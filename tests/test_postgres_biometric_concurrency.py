@@ -81,7 +81,8 @@ def postgres_biometric_app():
             role="client",
         )
         company = Company(name="Biometric Concurrency Test")
-        db.add_all([user, company])
+        foreign_company = Company(name="Biometric Foreign Tenant Test")
+        db.add_all([user, company, foreign_company])
         db.flush()
 
         employee_module = CompanyCustomModule(
@@ -148,12 +149,32 @@ def postgres_biometric_app():
             token_hash=hashlib.sha256(raw_device_token.encode("utf-8")).hexdigest(),
             is_active=True,
         )
-        db.add_all([request, employee, device])
+        foreign_attendance_module = CompanyCustomModule(
+            company_id=foreign_company.id,
+            created_by=user.id,
+            name="Foreign Attendance",
+            fields=[],
+            is_active=True,
+            is_published=True,
+        )
+        db.add(foreign_attendance_module)
+        db.flush()
+        foreign_raw_device_token = "foreign-device-token-" + uuid.uuid4().hex
+        foreign_device = CompanyBiometricDeviceToken(
+            company_id=foreign_company.id,
+            module_id=foreign_attendance_module.id,
+            created_by=user.id,
+            device_name="FOREIGN-GATE-01",
+            token_hash=hashlib.sha256(foreign_raw_device_token.encode("utf-8")).hexdigest(),
+            is_active=True,
+        )
+        db.add_all([request, employee, device, foreign_device])
         db.commit()
         ids = {
             "company_id": company.id,
             "attendance_module_id": attendance_module.id,
         }
+        foreign_token = foreign_raw_device_token
 
     try:
         yield {
@@ -161,6 +182,7 @@ def postgres_biometric_app():
             "engine": scoped_engine,
             "ids": ids,
             "token": raw_device_token,
+            "foreign_token": foreign_token,
             "observed_tenant_contexts": observed_tenant_contexts,
         }
     finally:
@@ -288,3 +310,25 @@ def test_postgres_concurrent_checkin_checkout_preserves_one_daily_row(postgres_b
         assert attendance_rows[0].data["check_in"] == "08:00:00"
         assert attendance_rows[0].data["check_out"] == "17:00:00"
         assert db.scalar(select(func.count()).select_from(CompanyBiometricEvent)) == 2
+
+
+
+def test_postgres_biometric_token_cannot_cross_company_boundary(postgres_biometric_app):
+    context = postgres_biometric_app
+    payload = {
+        "employee_code": "E-POSTGRES-1",
+        "device_id": "FOREIGN-GATE-01",
+        "event_id": "pg-event-cross-company-token-001",
+        "timestamp": "2026-12-12T08:01:00+04:00",
+        "event_type": "check_in",
+    }
+    with TestClient(context["app"]) as client:
+        response = client.post(
+            _endpoint_url(context["ids"]),
+            json=payload,
+            headers={"X-Company-Device-Token": context["foreign_token"]},
+        )
+    assert response.status_code == 401, response.text
+    # A token rejected before exact company/module verification must not bind
+    # any tenant context to this request Session.
+    assert context["observed_tenant_contexts"] == [None]

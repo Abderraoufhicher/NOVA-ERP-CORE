@@ -538,8 +538,8 @@ export default function RFQWorkspace({
     }
 
     .nova-rfq-btn.primary{
-      background:#6752d5;
-      border-color:#6752d5;
+      background:var(--accent,#6752d5);
+      border-color:var(--accent,#6752d5);
       color:white
     }
 
@@ -623,8 +623,8 @@ export default function RFQWorkspace({
       font-size:11px;
       padding:5px 9px;
       border-radius:20px;
-      background:rgba(103,82,213,.13);
-      color:#a99bf4;
+      background:var(--accent-soft);
+      color:var(--accent-strong);
       font-weight:700
     }
 
@@ -647,13 +647,13 @@ export default function RFQWorkspace({
     }
 
     .nova-rfq-alert.error{
-      background:rgba(220,65,65,.1);
-      color:#e36b6b
+      background:color-mix(in srgb,var(--danger,#d84b4b) 10%,var(--surface,white));
+      color:var(--danger,#d84b4b)
     }
 
     .nova-rfq-alert.success{
-      background:rgba(35,165,110,.1);
-      color:#31ae7b
+      background:color-mix(in srgb,var(--success,#239c70) 10%,var(--surface,white));
+      color:var(--success,#239c70)
     }
 
     .nova-rfq-email-note{

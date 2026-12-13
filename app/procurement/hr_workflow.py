@@ -152,6 +152,7 @@ def active_member(db: Session, company_id: str, user: User) -> CompanyMembership
     ))
     if member is None:
         raise HTTPException(403, "Active company membership is required")
+    set_tenant_context(db, company_id)
     return member
 
 

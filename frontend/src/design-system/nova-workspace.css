@@ -1,0 +1,124 @@
+/* NOVA ERP shared UI primitives.
+ * Scoped to the company workspace so module styling cannot leak into auth/public pages.
+ * Components in every current and future module should consume these tokens/classes.
+ */
+.nova-company {
+  --nova-ui-brand: var(--accent, #7865dc);
+  --nova-ui-brand-strong: var(--accent-strong, #6752d5);
+  --nova-ui-brand-soft: var(--accent-soft, rgba(103, 82, 213, .10));
+  --nova-ui-text: var(--text, #303747);
+  --nova-ui-muted: var(--muted, #778092);
+  --nova-ui-border: var(--border, rgba(105, 115, 135, .20));
+  --nova-ui-surface: var(--surface, #fff);
+  --nova-ui-surface-muted: var(--surface-2, #f7f8fb);
+  --nova-ui-input: var(--input, #fff);
+  --nova-ui-success: var(--success, #218765);
+  --nova-ui-danger: var(--danger, #c84b55);
+  --nova-ui-warning: var(--warning, #a66b16);
+  --nova-ui-radius-sm: 8px;
+  --nova-ui-radius-md: 12px;
+  --nova-ui-radius-lg: 16px;
+  --nova-ui-radius-xl: 20px;
+  --nova-ui-space-1: 4px;
+  --nova-ui-space-2: 8px;
+  --nova-ui-space-3: 12px;
+  --nova-ui-space-4: 16px;
+  --nova-ui-space-5: 20px;
+  --nova-ui-space-6: 24px;
+  --nova-ui-shadow-card: 0 5px 18px rgba(31, 41, 55, .045);
+  --nova-ui-shadow-raised: 0 12px 30px rgba(31, 41, 55, .10);
+  --nova-ui-focus-ring: 0 0 0 3px var(--nova-ui-brand-soft);
+  color: var(--nova-ui-text);
+}
+
+/* Shared layout primitives */
+.nova-company .nova-ui-stack { display: flex; flex-direction: column; gap: var(--nova-ui-space-3); min-width: 0; }
+.nova-company .nova-ui-inline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nova-ui-space-2); min-width: 0; }
+.nova-company .nova-ui-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--nova-ui-space-3); margin-bottom: var(--nova-ui-space-4); }
+.nova-company .nova-ui-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--nova-ui-space-4); min-width: 0; }
+
+/* Cards, metrics and empty states */
+.nova-company .nova-ui-card {
+  min-width: 0;
+  padding: var(--nova-ui-space-4);
+  border: 1px solid var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-lg);
+  color: var(--nova-ui-text);
+  background: var(--nova-ui-surface);
+  box-shadow: var(--nova-ui-shadow-card);
+}
+.nova-company .nova-ui-card--interactive { transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.nova-company .nova-ui-card--interactive:hover { border-color: var(--nova-ui-brand); box-shadow: var(--nova-ui-shadow-raised); transform: translateY(-2px); }
+.nova-company .nova-ui-kpi { display: flex; flex-direction: column; gap: var(--nova-ui-space-2); }
+.nova-company .nova-ui-kpi__label { color: var(--nova-ui-muted); font-size: 12px; font-weight: 650; }
+.nova-company .nova-ui-kpi__value { color: var(--nova-ui-text); font-size: clamp(20px, 2.2vw, 28px); font-weight: 850; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.nova-company .nova-ui-empty { display: grid; justify-items: center; gap: var(--nova-ui-space-2); padding: clamp(24px, 4vw, 44px) 18px; border: 1px dashed var(--nova-ui-border); border-radius: var(--nova-ui-radius-lg); color: var(--nova-ui-muted); text-align: center; background: var(--nova-ui-surface-muted); }
+.nova-company .nova-ui-empty h3 { margin: 0; color: var(--nova-ui-text); font-size: 15px; }
+
+/* Consistent controls and accessible focus */
+.nova-company .nova-ui-button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  color: var(--nova-ui-text);
+  background: var(--nova-ui-surface);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.nova-company .nova-ui-button:hover { border-color: var(--nova-ui-brand); background: var(--nova-ui-brand-soft); }
+.nova-company .nova-ui-button--primary { border-color: transparent; color: #fff; background: linear-gradient(145deg, var(--nova-ui-brand), var(--nova-ui-brand-strong)); }
+.nova-company .nova-ui-button--primary:hover { color: #fff; background: var(--nova-ui-brand-strong); }
+.nova-company .nova-ui-button:disabled { opacity: .55; cursor: not-allowed; }
+.nova-company .nova-ui-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.nova-company .nova-ui-field > label { color: var(--nova-ui-text); font-size: 12px; font-weight: 700; }
+.nova-company .nova-ui-field :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  color: var(--nova-ui-text);
+  background: var(--nova-ui-input);
+  font: inherit;
+  font-size: 12px;
+}
+.nova-company .nova-ui-field textarea { min-height: 96px; resize: vertical; }
+.nova-company :is(.nova-ui-button, .nova-ui-field :is(input, select, textarea), .nova-ui-table-wrap a):focus-visible {
+  outline: none;
+  box-shadow: var(--nova-ui-focus-ring);
+  border-color: var(--nova-ui-brand);
+}
+
+/* Tables: preserve horizontal access on narrow screens instead of crushing columns. */
+.nova-company .nova-ui-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--nova-ui-border); border-radius: var(--nova-ui-radius-md); background: var(--nova-ui-surface); }
+.nova-company .nova-ui-table { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; text-align: start; }
+.nova-company .nova-ui-table th { color: var(--nova-ui-muted); background: var(--nova-ui-surface-muted); font-size: 11px; font-weight: 800; white-space: nowrap; }
+.nova-company .nova-ui-table :is(th, td) { padding: 11px 13px; border-bottom: 1px solid var(--nova-ui-border); text-align: start; vertical-align: middle; }
+.nova-company .nova-ui-table tbody tr:last-child td { border-bottom: 0; }
+.nova-company .nova-ui-table tbody tr:hover { background: var(--nova-ui-surface-muted); }
+
+/* Status chips */
+.nova-company .nova-ui-badge { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 9px; border-radius: 999px; color: var(--nova-ui-muted); background: var(--nova-ui-surface-muted); font-size: 10px; font-weight: 750; white-space: nowrap; }
+.nova-company .nova-ui-badge--success { color: var(--nova-ui-success); background: color-mix(in srgb, var(--nova-ui-success) 11%, transparent); }
+.nova-company .nova-ui-badge--warning { color: var(--nova-ui-warning); background: color-mix(in srgb, var(--nova-ui-warning) 12%, transparent); }
+.nova-company .nova-ui-badge--danger { color: var(--nova-ui-danger); background: color-mix(in srgb, var(--nova-ui-danger) 11%, transparent); }
+
+@media (max-width: 700px) {
+  .nova-company .nova-ui-toolbar { align-items: stretch; }
+  .nova-company .nova-ui-toolbar > :is(.nova-ui-inline, .nova-ui-button) { width: 100%; }
+  .nova-company .nova-ui-button { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nova-company .nova-ui-card--interactive,
+  .nova-company .nova-ui-button { transition: none; }
+}

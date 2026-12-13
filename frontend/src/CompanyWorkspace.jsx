@@ -1,5 +1,6 @@
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import "./design-system/nova-workspace.css";
 import {
   Building2,
   BookOpen,

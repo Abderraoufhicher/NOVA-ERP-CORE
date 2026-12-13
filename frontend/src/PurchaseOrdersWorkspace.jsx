@@ -393,16 +393,16 @@ ${order.delivery_location_snapshot ? `<div class="term"><strong>${escape(t.locat
     .nova-po p{font-size:11px;line-height:1.6;opacity:.8}
     .nova-po-card{margin:10px 0;padding:11px;border:1px solid var(--border-color,rgba(130,130,150,.22));border-radius:9px}
     .nova-po-meta{display:flex;gap:8px 13px;flex-wrap:wrap;margin:8px 0;font-size:10px;opacity:.8}
-    .nova-po-tag{padding:4px 8px;border-radius:20px;background:rgba(103,82,213,.13);font-size:10px;font-weight:700}
+    .nova-po-tag{padding:4px 8px;border-radius:20px;background:var(--accent-soft);color:var(--accent-strong);font-size:10px;font-weight:700}
     .nova-po-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 10px;border:1px solid var(--border-color,rgba(130,130,150,.3));border-radius:8px;background:var(--input-bg,transparent);color:inherit;font:inherit;font-size:11px;font-weight:650;cursor:pointer}
-    .nova-po-btn.primary{background:#6752d5;color:#fff;border-color:#6752d5}
+    .nova-po-btn.primary{background:var(--accent,#6752d5);color:#fff;border-color:var(--accent,#6752d5)}
     .nova-po-btn:disabled{opacity:.5;cursor:wait}
     .nova-po-field{display:flex;flex-direction:column;gap:5px;margin:10px 0}
     .nova-po-field label{font-size:11px;font-weight:700}
     .nova-po-field textarea{box-sizing:border-box;width:100%;min-height:65px;padding:9px;border:1px solid var(--border-color,rgba(130,130,150,.3));border-radius:8px;background:var(--input-bg,transparent);color:inherit;font:inherit;font-size:11px}
     .nova-po-alert{padding:9px 11px;border-radius:8px;margin:9px 0;font-size:11px}
-    .nova-po-alert.error{background:rgba(220,65,65,.1);color:#dc6868}
-    .nova-po-alert.success{background:rgba(35,165,110,.1);color:#31ae7b}
+    .nova-po-alert.error{background:color-mix(in srgb,var(--danger,#d84b4b) 10%,var(--surface,white));color:var(--danger,#d84b4b)}
+    .nova-po-alert.success{background:color-mix(in srgb,var(--success,#239c70) 10%,var(--surface,white));color:var(--success,#239c70)}
     .nova-po-total{font-size:14px;font-weight:800}
     .nova-po-preview-backdrop{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:10px;background:rgba(0,0,0,.58)}
     .nova-po-preview-dialog{width:min(820px,100%);max-height:92vh;overflow:auto;border:1px solid var(--border-color,rgba(130,130,150,.25));border-radius:12px;background:var(--card-bg,#fff);color:var(--text-primary,inherit);box-shadow:0 18px 60px rgba(0,0,0,.3)}

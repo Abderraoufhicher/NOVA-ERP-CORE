@@ -125,3 +125,33 @@ These are application/schema protections. They are not a substitute for database
 - Keep Cloudflare migration work separate.
 - Preserve platform owner access and the existing optional MFA behavior.
 - Never commit secrets, tokens, passwords, or `.env` files.
+
+
+## Follow-up review — finance routes and biometric attendance (2026-12-13)
+
+### Finance route pass
+
+A route-level pass was completed for the following modules on this branch: Accounts/AP, Accounts Receivable, Banking, General Ledger, Tax, Payroll, and Opening Balances.
+
+- The apparent missing guards on AP invoice approve/reject and cheque-request approve/reject are delegated to shared review helpers. Those helpers call the company membership/role guard and query the target row using both its identifier and `company_id`.
+- Banking CSV/OFX/MT940 import handlers delegate to `create_statement`; they do not implement a separate unguarded persistence path.
+- AR customer creation delegates authorization to `_member(..., write=True)`.
+- Payroll expense-claim creation calls `_member` and binds the new claim to the authenticated member's membership ID. Decision and journal-preparation actions enforce separate approver/poster role sets and filter the claim by company.
+- Tax uses its module-local `access` helper, which checks active company and active membership, then applies distinct read/write role sets.
+- Accounts, AR, Banking, General Ledger, and Opening Balances similarly use company access plus module-specific role checks. The route pass found no confirmed direct cross-company record lookup in these listed endpoints.
+
+This is a source-level review of the listed route modules, not proof of PostgreSQL RLS, exhaustive review of every nested helper/model constraint, or live database state.
+
+### T-06 follow-up — biometric device authorization is present; replay atomicity is not
+
+**Positive control confirmed:** the unauthenticated device-ingest endpoint requires an `X-Company-Device-Token`, hashes it, matches it only among active device tokens for the requested company and module, uses constant-time comparison, checks the submitted device ID against the registered device name, verifies the company is active, and requires a published/configured attendance module. Device registration and revocation are restricted to company admins.
+
+**Remaining defect:** event de-duplication is a read-before-write scan over JSON fields in attendance records. There is no demonstrated database uniqueness constraint for `(company_id, device_id, event_id)`, and the code commits only after it has searched for duplicates and updated/created the daily record. Concurrent replays can therefore both pass the duplicate check. The existing device-token check does not make event ingestion idempotent.
+
+**Additional data-integrity concern:** the active employee lookup filters custom records by `company_id` but does not constrain the lookup to a designated employee module. If multiple custom modules in one company contain the same employee code, the selected employee record can be ambiguous and the attendance row may inherit a name from an unrelated module. This is a data-integrity issue, not evidence of cross-company disclosure. The implementation should bind the employee source to an explicit employee module or an authoritative employee identifier.
+
+**Required tests/remediation:** add a dedicated event ledger with a database unique constraint, atomically claim an event and update the attendance projection in one transaction, and add concurrent replay tests against PostgreSQL. Add a test with duplicate employee codes across separate custom modules and define the authoritative employee source before changing behavior.
+
+### CI status for this audit checkpoint
+
+The audit branch head `e2f389dd8dd39bbb7ff5a580afb51c3fb5d3c604` was checked for push-triggered workflow runs; none were returned. Do not interpret this as a passing CI run. The earlier 576-passed/2-skipped result belongs to the audit base commit, not this documentation-only branch head.

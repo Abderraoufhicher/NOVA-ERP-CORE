@@ -113,10 +113,23 @@ def upgrade():
             WHERE i.id IS NULL OR i.rfq_id <> l.rfq_id
         """)).scalar_one() or 0
     )
+    # A pre-existing company_id is authoritative data until verified. Only
+    # NULL values may be backfilled from the parent RFQ; never silently
+    # reassign an invitation that already belongs to another company.
+    mismatched_invitation_owners = int(
+        bind.execute(sa.text("""
+            SELECT COUNT(*)
+            FROM procurement_rfq_suppliers i
+            JOIN procurement_rfqs r ON r.id = i.rfq_id
+            WHERE i.company_id IS NOT NULL
+              AND i.company_id <> r.company_id
+        """)).scalar_one() or 0
+    )
     violations = {
         "invitation_company_mismatch": mismatched_tenants,
         "invitation_contact_supplier_mismatch": mismatched_contacts,
         "communication_log_invitation_rfq_mismatch": mismatched_communications,
+        "invitation_existing_company_id_mismatch": mismatched_invitation_owners,
     }
     violations = {key: value for key, value in violations.items() if value}
     if violations:
@@ -130,7 +143,7 @@ def upgrade():
         SET company_id = r.company_id
         FROM procurement_rfqs AS r
         WHERE r.id = i.rfq_id
-          AND i.company_id IS DISTINCT FROM r.company_id
+          AND i.company_id IS NULL
     """))
 
     _ensure_unique(

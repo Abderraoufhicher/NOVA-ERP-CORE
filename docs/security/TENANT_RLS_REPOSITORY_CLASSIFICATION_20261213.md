@@ -54,6 +54,12 @@ The following families have direct company ownership in the inspected model decl
 - `supplier_categories`
 - `supplier_category_links`
 - `agent_instruction_profiles`
+- `procurement_purchase_orders`
+- `procurement_purchase_order_items`
+- `procurement_purchase_order_audits`
+- `procurement_manual_purchase_orders`
+- `procurement_manual_purchase_order_items`
+- `procurement_manual_purchase_order_audits`
 - `procurement_award_decisions`
 - `procurement_award_audits`
 - `membership_permission_audits`
@@ -125,6 +131,19 @@ Despite the word “shared” in one historical migration filename, the inspecte
 - `company_tax_audit_events`
 - `company_tax_returns`
 - `company_tax_return_lines`
+
+### HR workflow, audit automation and custom modules
+
+- `company_employee_profiles`
+- `company_hr_leave_requests`
+- `company_hr_leave_audit`
+- `company_hr_notifications`
+- `accounting_ai_audit_findings`
+- `accounting_ai_audit_runs`
+- `accounting_ai_audit_agent_reports`
+- `company_custom_modules`
+- `company_custom_records`
+- `company_biometric_device_tokens`
 
 ### Company copilot, developer and infrastructure
 

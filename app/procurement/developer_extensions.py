@@ -620,9 +620,13 @@ def ingest_biometric_punch(
         CompanyBiometricEvent.event_id == payload.event_id,
     ))
     if existing_event is not None:
+        stored_time = existing_event.occurred_at
+        stored_time = (stored_time.replace(tzinfo=timezone.utc) if stored_time.tzinfo is None
+                       else stored_time.astimezone(timezone.utc))
+        incoming_time = event_time.astimezone(timezone.utc)
         if (existing_event.employee_code != payload.employee_code
                 or existing_event.event_type != payload.event_type
-                or existing_event.occurred_at != event_time):
+                or stored_time != incoming_time):
             raise HTTPException(409, "Biometric event ID was already used with a different payload")
         existing_record = db.get(CompanyCustomRecord, existing_event.attendance_record_id) if existing_event.attendance_record_id else None
         if existing_record is None:

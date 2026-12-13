@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import (
     Company,
@@ -105,6 +105,7 @@ def require_company_access(
             detail="You do not have permission to manage RFQs",
         )
 
+    set_tenant_context(db, company_id)
     return membership
 
 

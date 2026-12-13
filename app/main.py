@@ -66,7 +66,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal, set_tenant_context
+from app.db import Base, engine, get_db, SessionLocal, set_actor_context, set_tenant_context
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import Company, CompanyMembership, ProcurementRFQ
 from app.order_service import (
@@ -705,6 +705,7 @@ def list_agent_events(
     db: Session = Depends(get_db),
 ):
     """Read events only for companies where the caller has active procurement access."""
+    set_actor_context(db, user.id)
     memberships_query = select(CompanyMembership.company_id).where(
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
@@ -773,6 +774,7 @@ def ingest_agent_event(
     db: Session = Depends(get_db),
 ):
     """Persist an idempotent agent event, scoped to a company the JWT user belongs to."""
+    set_actor_context(db, user.id)
     membership = db.scalar(
         select(CompanyMembership).where(
             CompanyMembership.company_id == payload.company_id,

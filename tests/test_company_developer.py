@@ -565,6 +565,7 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     assert any(row["id"] == leave_id for row in hr_inbox.json())
     # An unrelated module deliberately repeats the employee email and balance
     # field; leave approval must not synchronize into this module.
+    auth(client, tokens["owner"])
     unrelated_hr = client.post(
         f"/procurement/companies/{ids['a']}/developer/modules",
         json={"name": "Unrelated Payroll Notes", "fields": [
@@ -578,6 +579,7 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
         json={"data": {"email": "owner-a@example.com", "annual_leave_balance": 99}},
     )
     assert unrelated_hr_record.status_code == 201
+    auth(client, tokens["hr"])
     final_approved = client.post(
         f"/procurement/companies/{ids['a']}/hr/leave-requests/{leave_id}/hr-decision",
         json={"decision": "approve", "note": "Final HR approval"},

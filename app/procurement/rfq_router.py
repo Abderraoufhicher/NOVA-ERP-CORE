@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import (
     Company,
@@ -77,6 +77,7 @@ def require_company_access(
     user: User,
     write: bool = False,
 ) -> CompanyMembership:
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
 
     if company is None or not company.is_active:

@@ -568,25 +568,25 @@ html body #root .app-shell .nova-company-content :is(thead th,[role="columnheade
   background: #F5F7FA !important;
 }
 html body #root .app-shell .nova-company-content :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
-  border: 1px solid #DCE5EC !important;
+  border: 1px solid var(--border) !important;
   border-radius: 9px !important;
-  background: #FFFFFF !important;
-  color: #34465A !important;
+  background: var(--input, var(--surface)) !important;
+  color: var(--text) !important;
 }
 html body #root .app-shell .nova-company-content :is(button) { border-radius: 9px !important; }
 html body #root .app-shell .nova-company-content :is(.nova-ai-badge,.ai-badge,.nova-copilot-badge) {
-  border: 1px solid rgba(138,128,184,.28) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border)) !important;
   border-radius: 999px !important;
-  background: rgba(138,128,184,.09) !important;
-  color: #766DA5 !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-strong) !important;
 }
 html body #root .app-shell .nova-company-content :is(.nova-copilot,.nova-agent-runtime) {
-  border-color: #E8EEF3 !important;
-  background: #FFFFFF !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
 }
 html body #root .app-shell .nova-company-content :focus-visible,
 html body #root .app-shell :is(button,a,input,select,textarea):focus-visible {
-  outline: 2px solid #4F8F91 !important;
+  outline: 2px solid var(--accent) !important;
   outline-offset: 2px !important;
 }
 
@@ -619,16 +619,16 @@ html body #root .app-shell .auth-panel input {
   background: #FFFFFF !important;
 }
 html body #root .app-shell .auth-panel .submit-button {
-  border: 1px solid #4F8F91 !important;
+  border: 1px solid var(--accent) !important;
   border-radius: 10px !important;
-  background: #4F8F91 !important;
+  background: var(--accent) !important;
   color: #FFFFFF !important;
 }
 html body #root .app-shell .nova-create-company-entry {
-  border-color: #DCEBEA !important;
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border)) !important;
   border-radius: 10px !important;
-  color: #3E777A !important;
-  background: #EAF3F3 !important;
+  color: var(--accent-strong) !important;
+  background: var(--accent-soft) !important;
 }
 @media (max-width: 980px) {
   html body #root .app-shell .nova-company {
@@ -663,7 +663,7 @@ html body #root .app-shell .nova-create-company-entry {
     bottom: 0 !important;
     height: 100dvh !important;
     max-height: none !important;
-    background: #FFFFFF !important;
+    background: var(--surface) !important;
   }
   html body #root .app-shell .nova-company-content { padding: 0 0 20px !important; }
   html body #root .app-shell .nova-dash-grid {

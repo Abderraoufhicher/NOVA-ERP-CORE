@@ -17,7 +17,7 @@ SELECT format(
   :'runtime_password'
 ) WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nova_runtime') \gexec
 
-ALTER DATABASE :"POSTGRES_DB" OWNER TO nova_migrator;
+ALTER DATABASE :"db_name" OWNER TO nova_migrator;
 ALTER SCHEMA public OWNER TO nova_migrator;
 GRANT CONNECT ON DATABASE :"POSTGRES_DB" TO nova_runtime;
 GRANT USAGE ON SCHEMA public TO nova_runtime;

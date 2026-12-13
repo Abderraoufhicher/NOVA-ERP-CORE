@@ -18,6 +18,7 @@ on:
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - security/critical-audit-remediation-20261212-pr43
+      - security/tenant-isolation-hardening-20261213
   workflow_dispatch:
 
 permissions:
@@ -88,6 +89,13 @@ jobs:
           NOVA_TEST_POSTGRES_USER: "nova_test_user"
         run: |
           python -m pytest -q -rs
+
+      - name: Run PostgreSQL RLS isolation contract tests
+        env:
+          NOVA_ENABLE_POSTGRES_TESTS: "1"
+          TEST_POSTGRES_URL: "postgresql+psycopg://nova_test_user:nova_test_password@localhost:5432/nova_test"
+        run: |
+          python -m pytest -q -rs tests/test_postgres_rls_isolation.py
 
       - name: Run privileged isolation tests
         run: |

@@ -1,5 +1,13 @@
 # NOVA ERP — Enterprise Expansion Assessment (Batch 1)
 
+> **Status pointer (batch 9):** batches 1–8 are implemented on
+> `enterprise-expansion`; the final regression, classification of
+> every specification area, and deployment checklist are in
+> `docs/ENTERPRISE-EXPANSION-REPORT.md`. Final status there:
+> VERIFIED WITH REMAINING BLOCKERS — NOT READY FOR PRODUCTION.
+> The "not yet true" / plan language below is the batch-1 snapshot
+> and is superseded by that report.
+
 Status: architecture assessment + foundation implementation.
 Branch: `enterprise-expansion`. Nothing here is merged or deployed;
 production is untouched. This document records what exists today

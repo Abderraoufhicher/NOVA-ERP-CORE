@@ -20,4 +20,6 @@ COPY scripts ./scripts
 USER 10001:10001
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
+# Schema migrations run in a separate one-shot deployment service using
+# MIGRATION_DATABASE_URL. The API process receives only DATABASE_URL.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]

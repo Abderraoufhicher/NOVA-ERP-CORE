@@ -22,8 +22,12 @@ jobs:
         run: |
           cp deploy/self-hosted/.env.example deploy/self-hosted/.env
           DB_PASSWORD="$(openssl rand -hex 32)"
+          MIGRATOR_PASSWORD="$(openssl rand -hex 32)"
+          RUNTIME_PASSWORD="$(openssl rand -hex 32)"
           APP_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
           sed -i "s/REPLACE_WITH_A_LONG_RANDOM_HEX_PASSWORD/${DB_PASSWORD}/g" deploy/self-hosted/.env
+          sed -i "s/REPLACE_WITH_A_DISTINCT_MIGRATOR_PASSWORD/${MIGRATOR_PASSWORD}/g" deploy/self-hosted/.env
+          sed -i "s/REPLACE_WITH_A_DISTINCT_RUNTIME_PASSWORD/${RUNTIME_PASSWORD}/g" deploy/self-hosted/.env
           sed -i "s/REPLACE_WITH_A_UNIQUE_RANDOM_SECRET_AT_LEAST_32_CHARACTERS/${APP_SECRET}/g" deploy/self-hosted/.env
 
       - name: Validate Docker Compose configuration
@@ -113,7 +117,12 @@ jobs:
       - name: Start self-hosted stack and verify same-origin API
         run: |
           if ! docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml up -d --no-build --wait --wait-timeout 240; then
+            echo "::group::PostgreSQL initialization and migration logs"
+            docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml logs --no-color db migrate || true
+            echo "::endgroup::"
+            echo "::group::API startup logs"
             docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml logs --no-color api || true
+            echo "::endgroup::"
             docker compose --env-file deploy/self-hosted/.env -f deploy/self-hosted/compose.yaml ps -a || true
             exit 1
           fi

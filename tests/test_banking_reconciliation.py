@@ -761,9 +761,11 @@ def test_bank_auto_match_ignores_journal_lines_with_negative_side(bank_context):
             direction="outflow",amount=Decimal("100"))]),c["user"],c["db"])
     journal_line=c["db"].scalar(select(JournalLine).where(
         JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=ON")
     journal_line.debit=Decimal("-1")
     journal_line.credit=Decimal("100")
     c["db"].flush()
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=OFF")
 
     result=banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
 

@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.models import User
 from app.security import get_current_user
 from app.platform_admin_models import PlatformAdminGrant
@@ -229,6 +229,12 @@ def decide_company_registration(
     if data.decision == "approve":
         company.is_active = True
         membership.is_active = True
+        # The authenticated owner decision is the trusted control-plane
+        # approval. Provision company-owned defaults only after the tenant is
+        # active and explicitly scoped, in the same transaction.
+        from app.procurement.company_bootstrap import provision_default_agent_profiles
+        set_tenant_context(db, company.id)
+        provision_default_agent_profiles(db, company.id, applicant.id)
         verification_token = create_action_token(
             db=db,
             user_id=applicant.id,

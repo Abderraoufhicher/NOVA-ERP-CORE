@@ -28,8 +28,8 @@ A single `app.company_id` value cannot safely represent all three domains. In pa
 ### Public company registration — `app/company_registration.py`
 
 - Registration creates a global `users` row, an inactive `companies` row, and an inactive `company_memberships` row.
-- Today it also creates six `AgentInstructionProfile` rows while the company and membership are still inactive.
-- It creates a one-time `company_approval` action token and emails the platform owner's configured address.
+- The earlier implementation created six `AgentInstructionProfile` rows while the company and membership were still inactive. This has now been changed: pending submission creates no tenant-owned agent profiles.
+- It creates a one-time `company_approval` action token and emails the platform owner's configured address. The token currently stores `user_id` and `purpose`, but no company/request identifier; the approval endpoint selects the newest inactive membership for that user. This is a token-to-request binding gap that must be resolved before relying on the token approval path under the final control-plane design.
 - `POST /auth/company-registration-approval` consumes that bearer token, locks the pending membership/company, activates both, and then sends an email-verification token to the applicant.
 - This token-based approval path is separate from the authenticated owner decision route in `app/platform_admin.py`.
 
@@ -78,13 +78,13 @@ If separate credentials cannot be provisioned, the alternative must be a small s
 
 Registration is a control-plane operation until approval. The public submission path needs narrowly scoped writes to identity and pending-registration records; it must not receive general tenant-table privileges.
 
-The six default `AgentInstructionProfile` rows are tenant-owned configuration and should not be created while the company and membership are inactive. Move their creation to a shared, idempotent approval-provisioning operation that runs only after the owner/token approval has validated and activated the company/membership, then establishes that company's explicit bootstrap tenant context. Apply the same helper to both approval paths so their effects remain identical.
+The six default `AgentInstructionProfile` rows are tenant-owned configuration and must not be created while the company and membership are inactive. This has now been implemented in `app/procurement/company_bootstrap.py`: both approval paths activate the company/membership, establish that company's explicit tenant context, and call the same idempotent allowlisted provisioning helper within the approval transaction. Public pending registration no longer creates tenant-owned agent profiles. A new SQLite unit test covers the fixed allowlist, retry idempotency, preservation of existing instructions, and isolation from another company. CI for this code change is pending.
 
 The helper must:
 - accept only the company ID and authenticated/validated approver context from the server;
 - verify the company and owner membership are active within the same transaction;
 - create only the fixed allowlisted agent keys;
-- be idempotent under retries and concurrency;
+- be idempotent under retries and concurrency (the helper uses the existing unique key `(company_id, agent_key)`; a database-level concurrent-approval integration test remains required);
 - commit activation and provisioning atomically;
 - never create a general-purpose bypass or allow a caller to select arbitrary tenant-owned tables.
 

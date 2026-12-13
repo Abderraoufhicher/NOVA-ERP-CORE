@@ -16,7 +16,6 @@ from app.models import User
 from app.procurement.models import (
     Company,
     CompanyMembership,
-    AgentInstructionProfile,
     ProcurementSupplier,
     SupplierCategory,
     SupplierCategoryLink,

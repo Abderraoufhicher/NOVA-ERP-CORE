@@ -308,8 +308,8 @@ export default function GeneralLedgerWorkspace({ company, language = "ar", userR
         .nova-gl-table th{color:var(--muted,#888);font-size:10px}.nova-gl-scroll{overflow:auto}
         .nova-gl-line{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(100px,1fr) minmax(100px,.7fr) minmax(100px,.7fr) auto;gap:8px;align-items:end;margin:9px 0}
         .nova-gl-tag{font-size:10px;padding:4px 7px;border-radius:6px;background:var(--surface-2,rgba(120,120,140,.1))}
-        .nova-gl-message{padding:10px 12px;border-radius:8px;background:rgba(45,160,110,.1);color:var(--success,#239c70);font-size:12px}
-        .nova-gl-error{padding:10px 12px;border-radius:8px;background:rgba(220,65,65,.1);color:var(--danger,#d84b4b);font-size:12px}
+        .nova-gl-message{padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--success,#239c70) 11%,var(--surface,white));color:var(--success,#239c70);font-size:12px}
+        .nova-gl-error{padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--danger,#d84b4b) 11%,var(--surface,white));color:var(--danger,#d84b4b);font-size:12px}
         @media(max-width:800px){.nova-gl-grid{grid-template-columns:1fr}.nova-gl-kpis{grid-template-columns:1fr}.nova-gl-line{grid-template-columns:1fr 1fr}.nova-gl-line label:first-child{grid-column:1/-1}}
       `}</style>
 

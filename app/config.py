@@ -119,6 +119,30 @@ class Settings(BaseSettings):
     # Number of previous password hashes that may not be reused.
     password_history_count: int = Field(default=5, ge=0, le=24)
 
+    # Company subdomains (batch 8). Routing enforcement is opt-in:
+    # until wildcard DNS + TLS for *.{base} exist and this is enabled,
+    # host headers are ignored exactly as before. When enabled, a
+    # company-scoped request arriving on another company's subdomain
+    # (or an unknown slug) is rejected.
+    company_subdomain_base_domain: str = "operation.nova.com"
+    company_subdomain_routing_enabled: bool = False
+
+    # Outlook / Gmail OAuth (batch 8). All optional and fail-closed:
+    # without a client id the connect endpoint reports not_configured
+    # (503) instead of fabricating a connection. Client secrets are
+    # server-side only and never returned by any API.
+    outlook_oauth_client_id: str | None = None
+    outlook_oauth_client_secret: str | None = None
+    outlook_oauth_tenant_id: str = "common"
+    outlook_oauth_redirect_uri: str | None = None
+    gmail_oauth_client_id: str | None = None
+    gmail_oauth_client_secret: str | None = None
+    gmail_oauth_redirect_uri: str | None = None
+    # Dedicated secret (>=32 chars) encrypting stored OAuth tokens.
+    # Unset => token storage is refused outright (no plaintext, and no
+    # reuse of SECRET_KEY / the TOTP key for a third purpose).
+    integration_token_encryption_secret: str | None = None
+
     @field_validator("secret_key")
     @classmethod
     def reject_example_or_weak_secret(cls, value: str) -> str:

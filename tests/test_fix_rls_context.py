@@ -189,6 +189,20 @@ def test_migration_table_list_matches_models():
     assert "ENABLE ROW LEVEL SECURITY" in ent_g_source
     assert "FORCE ROW LEVEL SECURITY" in ent_g_source
     assert "tenant_isolation" in ent_g_source
+    # Batch 8 (ent20261213h) covers platform tables the same way.
+    ent_h_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions"
+        / "ent20261213h_platform_independence.py"
+    )
+    spec_h = importlib.util.spec_from_file_location("ent_h_migration", ent_h_path)
+    ent_h = importlib.util.module_from_spec(spec_h)
+    spec_h.loader.exec_module(ent_h)
+    assert ent_h.down_revision == "ent20261213g"
+    ent_h_source = ent_h_path.read_text()
+    assert "ENABLE ROW LEVEL SECURITY" in ent_h_source
+    assert "FORCE ROW LEVEL SECURITY" in ent_h_source
+    assert "tenant_isolation" in ent_h_source
     model_tables = {
         name for name, table in Base.metadata.tables.items()
         if "company_id" in table.c
@@ -202,6 +216,7 @@ def test_migration_table_list_matches_models():
         | set(ent_e.NEW_TABLES)
         | set(ent_f.NEW_TABLES)
         | set(ent_g.NEW_TABLES)
+        | set(ent_h.NEW_TABLES)
     )
     assert covered == model_tables
     # No table is double-covered or listed twice.

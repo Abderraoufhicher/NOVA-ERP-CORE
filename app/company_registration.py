@@ -210,6 +210,16 @@ def submit_company_registration(
         db.rollback()
         return dict(GENERIC_RESPONSE)
 
+    # Duplicate-company prevention (batch 8): clear 409 for a fresh
+    # applicant whose company name is taken modulo case/punctuation.
+    # Runs after the email anti-enumeration check above so account
+    # existence still never leaks; the normalized_name unique
+    # constraint arbitrates concurrent submissions (IntegrityError
+    # below maps to the same 409 when it is the name that collided).
+    from app.enterprise_platform import (
+        allocate_company_slug, assert_company_name_available)
+    assert_company_name_available(db, data.company_name)
+
     user = User(
         email=email,
         phone=data.phone,
@@ -221,9 +231,11 @@ def submit_company_registration(
     company = Company(
         id=str(uuid4()),
         name=data.company_name,
+        slug=allocate_company_slug(db, data.company_name),
         legal_name=data.legal_name,
         country=data.country,
         currency=data.currency,
+        status="pending_approval",
         is_active=False,
     )
     db.add_all([user, company])
@@ -297,9 +309,16 @@ def submit_company_registration(
         )
         db.commit()
     except IntegrityError:
+        db.rollback()
+        # Concurrent duplicate-company submission lost the unique-
+        # constraint race: clear 409 (name availability is the one
+        # fact this endpoint now intentionally reports).
+        try:
+            assert_company_name_available(db, data.company_name)
+        except HTTPException:
+            raise
         # Email/phone uniqueness conflict: same generic response as a
         # fresh submission so identifiers cannot be enumerated.
-        db.rollback()
         return dict(GENERIC_RESPONSE)
     except RuntimeError as error:
         db.rollback()
@@ -375,6 +394,7 @@ def approve_company_registration(
         )
 
     company.is_active = True
+    company.status = "active"
     membership.is_active = True
     # No other approval link for this applicant may remain usable.
     for token in db.scalars(

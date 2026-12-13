@@ -278,7 +278,11 @@ def _read_only_write_exempt(rest: str) -> bool:
     if rest.startswith("/document-signatures/") and rest.endswith("/verify"):
         return True
     # Own leave-request submission is self-service (decisions are not).
-    return rest == "/hr/leave-requests"
+    if rest == "/hr/leave-requests":
+        return True
+    # Support tickets are communication with the platform, not a
+    # company-data write; read-only roles may report issues.
+    return rest == "/support/tickets" or rest.startswith("/support/tickets/")
 
 
 def _guard_user_id(request: Request, db: Session) -> int | None:

@@ -352,8 +352,17 @@ def login(
                 )
             )
             has_platform_grant = bool(grant and grant.scopes)
+        # 4. Active member of a suspended company: may sign in to
+        # reach platform support; company data stays blocked by
+        # require_membership (company.is_active is False).
+        has_suspended_membership = any(
+            membership.is_active
+            and getattr(company, "status", None) == "suspended"
+            for membership, company in membership_rows
+        )
         if not (
             is_platform_owner or has_valid_pending_invite or has_platform_grant
+            or has_suspended_membership
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

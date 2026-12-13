@@ -12,12 +12,13 @@ from app.security import get_current_user
 from app.platform_admin_models import PlatformAdminGrant
 
 router = APIRouter(prefix="/platform-admin", tags=["Platform administration"])
-ALLOWED_SCOPES = {"companies_read", "registrations_read", "users_read", "services_read"}
+ALLOWED_SCOPES = {"companies_read", "registrations_read", "users_read", "services_read", "support"}
 SCOPE_LABELS = {
     "companies_read": "View registered companies",
     "registrations_read": "View company registration status",
     "users_read": "View account directory",
     "services_read": "View platform service status",
+    "support": "Handle company support tickets (no company business data)",
 }
 
 def require_owner(user: User, db: Session | None = None):
@@ -58,7 +59,7 @@ def require_scope(scope: str):
 
 class GrantRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
-    scopes: list[str] = Field(min_length=1, max_length=4)
+    scopes: list[str] = Field(min_length=1, max_length=5)
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value):

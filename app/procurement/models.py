@@ -1,6 +1,8 @@
 
 """Core procurement database models for NOVA."""
 
+import re
+import unicodedata
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
@@ -16,6 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy import event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -29,13 +32,78 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# --- Company identity (enterprise batch 8) ---------------------------------
+# Duplicate-company prevention and subdomain slugs. Normalization is
+# case/whitespace/punctuation-insensitive but keeps distinct scripts
+# distinct (Arabic vs Latin names never collapse into each other).
+
+#: Slugs that may never belong to a company (platform/infra names).
+RESERVED_COMPANY_SLUGS = frozenset({
+    "www", "api", "app", "admin", "platform", "support", "help", "mail",
+    "smtp", "ftp", "dns", "ns1", "ns2", "static", "assets", "cdn",
+    "auth", "login", "register", "account", "accounts", "billing",
+    "nova", "operation", "operations", "status", "health", "docs",
+    "developer", "developers", "console", "dashboard", "internal",
+    "system", "root", "test", "staging", "dev", "prod", "production",
+    "localhost", "example", "null", "undefined",
+})
+
+_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def normalize_company_name(name: str) -> str:
+    """Canonical form for duplicate detection.
+
+    NFKC + casefold, every run of non-alphanumeric characters becomes
+    one space, trimmed. "Acme  LLC", "acme-llc" and "ACME, LLC!" all
+    normalize to "acme llc".
+    """
+    folded = unicodedata.normalize("NFKC", name or "").casefold()
+    cleaned = "".join(ch if ch.isalnum() else " " for ch in folded)
+    return " ".join(cleaned.split())
+
+
+def slugify_company_name(name: str) -> str:
+    """ASCII subdomain slug from a company name (may be empty)."""
+    folded = unicodedata.normalize("NFKD", name or "")
+    ascii_only = folded.encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_only).strip("-")[:63].strip("-")
+    if slug and slug in RESERVED_COMPANY_SLUGS:
+        slug = f"{slug}-company"
+    return slug
+
+
+def is_valid_company_slug(slug: str) -> bool:
+    return bool(slug) and slug not in RESERVED_COMPANY_SLUGS and bool(
+        _SLUG_RE.match(slug))
+
+
 class Company(Base):
     __tablename__ = "companies"
+    __table_args__ = (
+        # Concurrent-safe duplicate prevention: the database, not a
+        # check-then-insert in application code, is the arbiter.
+        UniqueConstraint(
+            "normalized_name", name="uq_companies_normalized_name"),
+        UniqueConstraint("slug", name="uq_companies_slug"),
+        CheckConstraint(
+            "status IN ('pending_approval', 'active', 'suspended')",
+            name="ck_companies_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Derived from name by the event listener below; unique so two
+    # companies cannot register the same name modulo case/punctuation.
+    normalized_name: Mapped[str | None] = mapped_column(String(220))
+    # Subdomain slug ({slug}.operation.nova.com); unique, admin-changeable
+    # with history (company_slug_history). Nullable only for legacy rows
+    # the migration could not slugify (non-Latin names) until an admin
+    # sets one explicitly.
+    slug: Mapped[str | None] = mapped_column(String(63))
     legal_name: Mapped[str | None] = mapped_column(String(250))
     country: Mapped[str] = mapped_column(
         String(2), default="AE", nullable=False
@@ -43,12 +111,34 @@ class Company(Base):
     currency: Mapped[str] = mapped_column(
         String(3), default="AED", nullable=False
     )
+    # Lifecycle: pending_approval -> active <-> suspended. Suspension is
+    # non-destructive: data/memberships stay, is_active flips False so
+    # every existing company guard (require_membership, login gate)
+    # blocks member access; only platform/support paths remain.
+    status: Mapped[str] = mapped_column(
+        String(20), default="active", server_default="active",
+        nullable=False,
+    )
+    suspended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    suspension_reason: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )
+
+
+@event.listens_for(Company, "before_insert")
+@event.listens_for(Company, "before_update")
+def _company_identity_defaults(_mapper, _connection, company: Company):
+    # normalized_name always tracks name (renames cannot evade the
+    # duplicate check); slug is only filled when unset so an explicit
+    # admin slug change is never overwritten by a later rename.
+    company.normalized_name = normalize_company_name(company.name) or None
+    if not company.slug:
+        company.slug = slugify_company_name(company.name) or None
 
 
 class CompanyMembership(Base):

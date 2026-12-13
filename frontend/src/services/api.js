@@ -1344,3 +1344,16 @@ export async function downloadExport(companyId, dataset, format = "xlsx") {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+// PLATFORM INDEPENDENCE (enterprise batch 8): support, developer,
+// email integrations, data export. Server enforces admin/support
+// authorization; not_configured states surface as errors/statuses.
+const platformPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}${suffix}`;
+export async function getSupportTickets(companyId) { return request(platformPath(companyId, "/support/tickets")); }
+export async function createSupportTicket(companyId, payload) { return postJson(platformPath(companyId, "/support/tickets"), payload); }
+export async function getDeveloperSection(companyId) { return request(platformPath(companyId, "/platform/developer")); }
+export async function getEmailConnections(companyId) { return request(platformPath(companyId, "/integrations/email")); }
+export async function connectEmailProvider(companyId, provider) {
+  return postJson(platformPath(companyId, `/integrations/email/${encodeURIComponent(provider)}/connect`), {});
+}
+export async function createCompanyExport(companyId) { return postJson(platformPath(companyId, "/platform/export"), {}); }

@@ -47,6 +47,7 @@ const SalesWorkspace = lazy(() => import("./SalesWorkspace"));
 const ProjectsWorkspace = lazy(() => import("./ProjectsWorkspace"));
 const FixedAssetsWorkspace = lazy(() => import("./FixedAssetsWorkspace"));
 const QualityWorkspace = lazy(() => import("./QualityWorkspace"));
+const PlatformWorkspace = lazy(() => import("./PlatformWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
 const OpeningBalancesWorkspace = lazy(() => import("./OpeningBalancesWorkspace"));
@@ -98,6 +99,7 @@ const translations = {
     projects: "المشاريع وضبط التكاليف",
     fixedAssets: "الأصول الثابتة والذمم",
     quality: "إدارة الجودة",
+    supportPlatform: "الدعم والمنصة",
     banking: "الحسابات البنكية والتسوية",
     payrollExpenses: "الرواتب ومصروفات الموظفين",
     openingBalances: "الأرصدة الافتتاحية",
@@ -167,6 +169,7 @@ const translations = {
     projects: "Projets et coûts",
     fixedAssets: "Immobilisations et dettes",
     quality: "Gestion de la qualité",
+    supportPlatform: "Support et plateforme",
     banking: "Banques et rapprochement",
     payrollExpenses: "Paie et frais des employés",
     openingBalances: "Soldes d’ouverture",
@@ -236,6 +239,7 @@ const translations = {
     projects: "Projects & Cost Control",
     fixedAssets: "Fixed Assets & Payables",
     quality: "Quality Management",
+    supportPlatform: "Support & Platform",
     banking: "Banking & Reconciliation",
     payrollExpenses: "Payroll & Employee Expenses",
     openingBalances: "Opening Balances",
@@ -405,6 +409,12 @@ const sections = [
     mobile: false,
   },
   {
+    id: "supportPlatform",
+    icon: ShieldCheck,
+    label: "supportPlatform",
+    mobile: false,
+  },
+  {
     id: "banking",
     icon: Banknote,
     label: "banking",
@@ -478,7 +488,7 @@ const workspaceGroups = [
   { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "quality", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "procurementReports"] },
-  { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
+  { id: "platform", label: "platform", sections: ["supportPlatform", "email", "developer", "companyAdministration", "platformAdministration"] },
 ];
 
 const workspaceGroupLabels = {
@@ -738,6 +748,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "fixedAssets": return <FixedAssetsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "supportPlatform": return <PlatformWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

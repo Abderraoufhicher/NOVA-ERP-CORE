@@ -63,6 +63,10 @@ from app.procurement.materials import router as material_catalog_router
 from app.user_preferences import router as user_preferences_router
 from app.enterprise_foundation import router as enterprise_foundation_router
 from app.enterprise_productivity import router as enterprise_productivity_router
+from app.enterprise_platform import (
+    company_router as enterprise_platform_company_router,
+    platform_router as enterprise_platform_router,
+)
 from app.permissions import read_only_role_write_guard
 from app.procurement.enterprise_procurement import router as enterprise_procurement_router
 from app.procurement.enterprise_sales import router as enterprise_sales_router
@@ -210,6 +214,8 @@ app.include_router(enterprise_supplier_history_router)
 app.include_router(enterprise_finance_router)
 app.include_router(enterprise_fixed_assets_router)
 app.include_router(platform_admin_router)
+app.include_router(enterprise_platform_company_router)
+app.include_router(enterprise_platform_router)
 
 # Supplier award decisions and approval workflow
 app.include_router(awards_router, prefix="/procurement")

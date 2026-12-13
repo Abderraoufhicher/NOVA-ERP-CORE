@@ -241,12 +241,20 @@ def create_company(
 
     from uuid import uuid4
 
+    # Duplicate-company prevention (batch 8): clear 409, with the
+    # normalized_name unique constraint as concurrent arbiter.
+    from app.enterprise_platform import (
+        allocate_company_slug, assert_company_name_available)
+    assert_company_name_available(db, payload.name)
+
     company = Company(
         id=str(uuid4()),
         name=payload.name,
+        slug=allocate_company_slug(db, payload.name),
         legal_name=payload.legal_name,
         country=payload.country,
         currency=payload.currency,
+        status="active",
         is_active=True,
     )
     db.add(company)
@@ -281,6 +289,8 @@ def create_company(
         db.refresh(company)
     except IntegrityError:
         db.rollback()
+        # Name/slug unique-constraint race -> same clear 409.
+        assert_company_name_available(db, payload.name)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Could not create company",

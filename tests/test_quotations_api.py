@@ -109,12 +109,19 @@ def add_membership(active_user, company_id, user_id, role):
         return membership.id
 
 
+_company_counter = [0]
+
+
 def prepare_issued_rfq(client):
+    # Batch 8: duplicate normalized company names are rejected (409),
+    # so each fixture company gets a unique name.
+    _company_counter[0] += 1
+    suffix = "" if _company_counter[0] == 1 else f" {_company_counter[0]}"
     company_response = client.post(
         "/procurement/companies",
         json={
-            "name": "Quotation Test Company",
-            "legal_name": "Quotation Test Company LLC",
+            "name": f"Quotation Test Company{suffix}",
+            "legal_name": f"Quotation Test Company{suffix} LLC",
             "country": "AE",
             "currency": "AED",
         },

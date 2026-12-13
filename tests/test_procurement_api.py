@@ -87,12 +87,19 @@ def procurement_client():
         engine.dispose()
 
 
+_company_counter = [0]
+
+
 def create_company(client):
+    # Batch 8: duplicate normalized company names are rejected (409),
+    # so each fixture company gets a unique name.
+    _company_counter[0] += 1
+    suffix = "" if _company_counter[0] == 1 else f" {_company_counter[0]}"
     response = client.post(
         "/procurement/companies",
         json={
-            "name": "NOVA Test Company",
-            "legal_name": "NOVA Test Company LLC",
+            "name": f"NOVA Test Company{suffix}",
+            "legal_name": f"NOVA Test Company{suffix} LLC",
             "country": "AE",
             "currency": "AED",
         },

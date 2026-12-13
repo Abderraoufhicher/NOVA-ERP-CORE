@@ -21,6 +21,7 @@ def upgrade():
         # own schema migration is introduced.
         sa.Column("attendance_module_id", sa.String(length=36), nullable=False),
         sa.Column("device_token_id", sa.String(length=36), nullable=False),
+        sa.Column("device_id", sa.String(length=120), nullable=False),
         sa.Column("event_id", sa.String(length=160), nullable=False),
         sa.Column("employee_code", sa.String(length=40), nullable=False),
         sa.Column("event_type", sa.String(length=16), nullable=False),
@@ -28,8 +29,8 @@ def upgrade():
         sa.Column("attendance_record_id", sa.String(length=36), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint(
-            "company_id", "device_token_id", "event_id",
-            name="uq_biometric_event_company_device_event",
+            "company_id", "attendance_module_id", "device_id", "event_id",
+            name="uq_biometric_event_company_module_device_event",
         ),
     )
     op.create_index("ix_company_biometric_events_company_id", "company_biometric_events", ["company_id"])

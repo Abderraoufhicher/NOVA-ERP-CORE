@@ -73,13 +73,14 @@ class CompanyBiometricDeviceToken(Base):
 class CompanyBiometricEvent(Base):
     __tablename__ = "company_biometric_events"
     __table_args__ = (
-        UniqueConstraint("company_id", "device_token_id", "event_id",
-                         name="uq_biometric_event_company_device_event"),
+        UniqueConstraint("company_id", "attendance_module_id", "device_id", "event_id",
+                         name="uq_biometric_event_company_module_device_event"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     attendance_module_id: Mapped[str] = mapped_column(ForeignKey("company_custom_modules.id", ondelete="CASCADE"), nullable=False, index=True)
     device_token_id: Mapped[str] = mapped_column(ForeignKey("company_biometric_device_tokens.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_id: Mapped[str] = mapped_column(String(120), nullable=False)
     event_id: Mapped[str] = mapped_column(String(160), nullable=False)
     employee_code: Mapped[str] = mapped_column(String(40), nullable=False)
     event_type: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -603,6 +604,31 @@ def ingest_biometric_punch(
     if event_time.tzinfo is None:
         raise HTTPException(422, "Timestamp must include a timezone")
 
+    # Serialize all events for the same employee/day, including the first insert
+    # when no attendance row exists yet. PostgreSQL transaction locks are required
+    # for the production concurrency guarantee; the unique event key is the
+    # cross-worker idempotency boundary.
+    attendance_date = event_time.date().isoformat()
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        lock_key = f"biometric:{company_id}:{module_id}:{payload.employee_code}:{attendance_date}"
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"), {"lock_key": lock_key})
+
+    existing_event = db.scalar(select(CompanyBiometricEvent).where(
+        CompanyBiometricEvent.company_id == company_id,
+        CompanyBiometricEvent.attendance_module_id == module_id,
+        CompanyBiometricEvent.device_id == payload.device_id,
+        CompanyBiometricEvent.event_id == payload.event_id,
+    ))
+    if existing_event is not None:
+        if (existing_event.employee_code != payload.employee_code
+                or existing_event.event_type != payload.event_type
+                or existing_event.occurred_at != event_time):
+            raise HTTPException(409, "Biometric event ID was already used with a different payload")
+        existing_record = db.get(CompanyCustomRecord, existing_event.attendance_record_id) if existing_event.attendance_record_id else None
+        if existing_record is None:
+            raise HTTPException(409, "The biometric event was already accepted but its attendance record is unavailable")
+        return {"record": record_out(existing_record), "duplicate": True}
+
     employee_module = resolve_hr_employee_module(db, company_id, attendance_module_id=module_id)
     if employee_module is None:
         raise HTTPException(409, "This attendance module is not linked to an approved HR employee directory")
@@ -619,26 +645,6 @@ def ingest_biometric_punch(
         raise HTTPException(422, "Active employee code was not found in the linked employee directory")
     if len(employee_matches) != 1:
         raise HTTPException(409, "Employee code is duplicated in the linked employee directory")
-
-    # Serialize all events for the same employee/day, including the first insert
-    # when no attendance row exists yet. PostgreSQL transaction locks are required
-    # for the production concurrency guarantee; the unique event key is the
-    # cross-worker idempotency boundary.
-    attendance_date = event_time.date().isoformat()
-    if db.bind is not None and db.bind.dialect.name == "postgresql":
-        lock_key = f"biometric:{company_id}:{module_id}:{payload.employee_code}:{attendance_date}"
-        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"), {"lock_key": lock_key})
-
-    existing_event = db.scalar(select(CompanyBiometricEvent).where(
-        CompanyBiometricEvent.company_id == company_id,
-        CompanyBiometricEvent.device_token_id == device.id,
-        CompanyBiometricEvent.event_id == payload.event_id,
-    ))
-    if existing_event is not None:
-        existing_record = db.get(CompanyCustomRecord, existing_event.attendance_record_id) if existing_event.attendance_record_id else None
-        if existing_record is None:
-            raise HTTPException(409, "The biometric event was already accepted but its attendance record is unavailable")
-        return {"record": record_out(existing_record), "duplicate": True}
 
     # Backward compatibility for events accepted before the event ledger existed.
     rows = db.scalars(select(CompanyCustomRecord).where(
@@ -695,7 +701,7 @@ def ingest_biometric_punch(
         db.flush()
     ledger = CompanyBiometricEvent(
         company_id=company_id, attendance_module_id=module_id, device_token_id=device.id,
-        event_id=payload.event_id, employee_code=payload.employee_code,
+        device_id=payload.device_id, event_id=payload.event_id, employee_code=payload.employee_code,
         event_type=payload.event_type, occurred_at=event_time, attendance_record_id=item.id,
     )
     db.add(ledger)
@@ -712,7 +718,8 @@ def ingest_biometric_punch(
         db.rollback()
         winner = db.scalar(select(CompanyBiometricEvent).where(
             CompanyBiometricEvent.company_id == company_id,
-            CompanyBiometricEvent.device_token_id == device.id,
+            CompanyBiometricEvent.attendance_module_id == module_id,
+            CompanyBiometricEvent.device_id == payload.device_id,
             CompanyBiometricEvent.event_id == payload.event_id,
         ))
         if winner is None:

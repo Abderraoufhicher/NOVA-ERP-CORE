@@ -631,6 +631,10 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     duplicate_punch = client.post(punch_url, json=check_in_payload, headers={"X-Company-Device-Token": device_token})
     assert duplicate_punch.status_code == 201
     assert duplicate_punch.json()["duplicate"] is True
+    reused_event_id = client.post(punch_url, headers={"X-Company-Device-Token": device_token}, json={
+        **check_in_payload, "employee_code": "NOT-THE-ORIGINAL-EMPLOYEE",
+    })
+    assert reused_event_id.status_code == 409
     check_out = client.post(punch_url, headers={"X-Company-Device-Token": device_token}, json={
         **check_in_payload, "event_id": "evt-checkout-001",
         "timestamp": "2026-12-10T17:05:00+04:00", "event_type": "check_out",

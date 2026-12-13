@@ -53,6 +53,16 @@ html body #root .app-shell .topbar:has(.brand)::before {
 html body #root .app-shell:has(.nova-company-layout) .topbar .brand-name {
   color: var(--ds-color-topbar-text);
 }
+/* Defect (local staging E2E): nova-operations-ui.css sets the user
+   trigger to near-white text (#f8fafc) on a dark chip, but later
+   legacy sheets override its background to white/var(--surface)
+   without the color, leaving the signed-in user's name white on
+   white. Pair the trigger with the surface/text tokens (which flip
+   together in dark mode). */
+html body #root .app-shell .nova-user-trigger {
+  color: var(--ds-color-text) !important;
+  background: var(--ds-color-surface) !important;
+}
 
 /* --- Company page header ------------------------------------------- */
 html body #root .app-shell .nova-company-header {

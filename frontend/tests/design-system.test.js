@@ -48,6 +48,14 @@ test("design system is imported last so it consolidates legacy CSS", () => {
   }
 });
 
+test("user trigger pairs surface background with text token (no white-on-white)", () => {
+  const shell = read("design-system/shell.css");
+  const rule = shell.match(/\.nova-user-trigger\s*\{([^}]*)\}/);
+  assert.ok(rule, "design-system shell.css must restate .nova-user-trigger");
+  assert.match(rule[1], /color:\s*var\(--ds-color-text\)/);
+  assert.match(rule[1], /background:\s*var\(--ds-color-surface\)/);
+});
+
 test("new workspaces contain no placeholder or dead buttons", () => {
   for (const file of ["SalesWorkspace.jsx", "ManufacturingWorkspace.jsx", "QualityWorkspace.jsx", "CustomerServiceWorkspace.jsx", "ProjectsWorkspace.jsx", "FixedAssetsWorkspace.jsx"]) {
     const code = read(file);

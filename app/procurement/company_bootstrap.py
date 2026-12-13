@@ -1,6 +1,7 @@
 """Narrow, idempotent provisioning for a newly approved company."""
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.procurement.models import AgentInstructionProfile
@@ -46,8 +47,21 @@ def provision_default_agent_profiles(
             instructions="",
             updated_by=actor_user_id,
         )
-        db.add(profile)
-        created.append(profile)
+        try:
+            # A savepoint turns a concurrent unique-key race into a recoverable
+            # retry instead of aborting the approval's outer transaction.
+            with db.begin_nested():
+                db.add(profile)
+                db.flush()
+            created.append(profile)
+        except IntegrityError:
+            winner = db.scalar(
+                select(AgentInstructionProfile.id).where(
+                    AgentInstructionProfile.company_id == company_id,
+                    AgentInstructionProfile.agent_key == agent_key,
+                )
+            )
+            if winner is None:
+                raise
 
-    db.flush()
     return created

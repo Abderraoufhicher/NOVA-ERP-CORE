@@ -410,8 +410,8 @@ export default function ProcurementWorkspace({ company, language = "ar", request
     .nova-proc-tabs,.nova-proc-actions{display:flex;gap:8px;flex-wrap:wrap}
     .nova-proc-tabs{margin:16px 0;border-bottom:1px solid var(--border-color,rgba(130,130,150,.2));padding-bottom:10px}
     .nova-proc-btn{border:1px solid var(--border-color,rgba(130,130,150,.25));border-radius:10px;padding:10px 14px;background:var(--card-bg,rgba(120,120,140,.06));color:inherit;font:inherit;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:.2s}
-    .nova-proc-btn:hover{border-color:#7561dc;transform:translateY(-1px)}
-    .nova-proc-btn.active,.nova-proc-btn.primary{background:#6752d5;color:white;border-color:#6752d5}
+    .nova-proc-btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+    .nova-proc-btn.active,.nova-proc-btn.primary{background:var(--accent,#6752d5);color:white;border-color:var(--accent,#6752d5)}
     .nova-proc-btn:disabled{opacity:.55;cursor:wait;transform:none}
     .nova-proc-panel,.nova-proc-card{border:1px solid var(--border-color,rgba(130,130,150,.22));background:var(--card-bg,rgba(120,120,140,.04));border-radius:15px;padding:17px;margin:12px 0}
     .nova-proc-panel h3{font-size:16px;margin:0 0 14px}
@@ -420,12 +420,12 @@ export default function ProcurementWorkspace({ company, language = "ar", request
     .nova-proc-field.full{grid-column:1/-1}
     .nova-proc-field label{font-size:12px;font-weight:700}
     .nova-proc-field input,.nova-proc-field textarea,.nova-proc-field select,.nova-proc-search input{width:100%;padding:11px 12px;border:1px solid var(--border-color,rgba(130,130,150,.3));border-radius:9px;background:var(--input-bg,transparent);color:inherit;font:inherit;font-size:13px;outline:none}
-    .nova-proc-field input:focus,.nova-proc-field textarea:focus,.nova-proc-field select:focus,.nova-proc-search input:focus{border-color:#7561dc;box-shadow:0 0 0 3px rgba(103,82,213,.12)}
+    .nova-proc-field input:focus,.nova-proc-field textarea:focus,.nova-proc-field select:focus,.nova-proc-search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
     .nova-proc-field textarea{min-height:65px;resize:vertical}
     .nova-proc-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
     .nova-proc-muted{font-size:12px;opacity:.72;line-height:1.6}
     .nova-proc-card{padding:16px 18px;transition:border-color .2s,transform .2s}
-    .nova-proc-card:hover{border-color:rgba(103,82,213,.5);transform:translateY(-1px)}
+    .nova-proc-card:hover{border-color:color-mix(in srgb,var(--accent) 50%,var(--border-color));transform:translateY(-1px)}
     .nova-proc-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
     .nova-proc-card-title{font-size:15px;font-weight:800;display:block;margin-bottom:5px;overflow-wrap:anywhere}
     .nova-proc-reference{font-size:11px;opacity:.65;direction:ltr;display:inline-block}
@@ -469,7 +469,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
     .nova-proc-delete{border:0;background:transparent;color:#e36b6b;font:inherit;font-size:12px;cursor:pointer}
     .nova-proc-item-list{border-top:1px solid var(--border-color,rgba(130,130,150,.16));margin-top:12px;padding-top:9px;display:flex;gap:7px;flex-wrap:wrap}
     .nova-proc-item-chip{font-size:11px;padding:5px 9px;border-radius:7px;background:rgba(130,130,150,.09);opacity:.85}
-    .nova-proc-clear{border:0;background:transparent;color:#8d7ce2;font:inherit;font-size:12px;cursor:pointer;padding:5px}
+    .nova-proc-clear{border:0;background:transparent;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;padding:5px}
     .nova-proc-preview{position:fixed;inset:0;z-index:9999;background:rgba(10,12,20,.62);display:flex;align-items:center;justify-content:center;padding:18px}
     .nova-proc-preview-dialog{width:min(760px,100%);max-height:88vh;overflow:auto;background:var(--card-bg,#fff);color:var(--text-color,inherit);border:1px solid var(--border-color,rgba(130,130,150,.25));border-radius:15px;box-shadow:0 20px 70px rgba(0,0,0,.3)}
     .nova-proc-preview-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 17px;background:var(--card-bg,#fff);border-bottom:1px solid var(--border-color,rgba(130,130,150,.2))}

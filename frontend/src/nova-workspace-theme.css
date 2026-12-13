@@ -583,8 +583,8 @@ html body #root .app-shell.dark .nova-company :is(.nova-company-alert.error,.nov
   color: var(--danger) !important;
   background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
 }
-html body #root .app-shell.light .nova-company :is(.nova-company-alert.success,.nova-proc-alert.success,.nova-po-alert.success,.nova-quotes-alert.success,.nova-rfq-alert.success,.nova-accounts-alert.success,.nova-emp-alert.success,.inv-success),
-html body #root .app-shell.dark .nova-company :is(.nova-company-alert.success,.nova-proc-alert.success,.nova-po-alert.success,.nova-quotes-alert.success,.nova-rfq-alert.success,.nova-accounts-alert.success,.nova-emp-alert.success,.inv-success) {
+html body #root .app-shell.light .nova-company :is(.nova-company-alert.success,.nova-proc-alert.success,.nova-po-alert.success,.nova-quotes-alert.success,.nova-rfq-alert.success,.nova-accounts-alert.success,.nova-emp-alert.success,.inv-success,.nova-gl-message),
+html body #root .app-shell.dark .nova-company :is(.nova-company-alert.success,.nova-proc-alert.success,.nova-po-alert.success,.nova-quotes-alert.success,.nova-rfq-alert.success,.nova-accounts-alert.success,.nova-emp-alert.success,.inv-success,.nova-gl-message) {
   color: var(--success) !important;
   background: color-mix(in srgb, var(--success) 10%, var(--surface)) !important;
 }

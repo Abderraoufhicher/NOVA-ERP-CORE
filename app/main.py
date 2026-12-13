@@ -127,7 +127,7 @@ async def lifespan(_app: FastAPI):
     else:
         # Lightweight local SQLite/dev tests may still create their schema
         # from ORM metadata; PostgreSQL never takes this path.
-        Base.metadata.create_all(bind=engine)
+        # Production schema is migration-managed; never mutate it during API startup.
     if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
         from scripts.seed_agent_service import main as seed_agent_service
         seed_agent_service()

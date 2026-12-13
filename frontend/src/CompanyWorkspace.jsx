@@ -643,12 +643,12 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   )?.role || "viewer";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "project_manager"].includes(currentMembershipRole);
+  const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "production_manager", "production_planner", "customer_service_manager", "customer_service_agent", "project_manager"].includes(currentMembershipRole);
   // Projects read roles from the permission matrix (HR/sales_user/etc. excluded).
-  const canViewFixedAssets = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
+  const canViewFixedAssets = ["company_admin", "company_admin_limited", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   // Quality read roles from the permission matrix (sales/HR excluded).
-  const canViewQuality = ["company_admin", "company_admin_limited", "general_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "quality_manager", "quality_user", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
-  const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "sales_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
+  const canViewQuality = ["company_admin", "company_admin_limited", "general_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "sales_manager", "quality_manager", "production_manager", "project_manager"].includes(currentMembershipRole);
   // Manufacturing/customer-service read roles from the permission matrix.
   const canViewManufacturing = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
   const canViewCustomerService = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "customer_service_manager", "customer_service_agent"].includes(currentMembershipRole);
@@ -1442,7 +1442,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
         min-height: 64px;
         padding: 5px 7px calc(5px + env(safe-area-inset-bottom));
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         border-top: 1px solid var(--border, rgba(130,130,150,.2));
         background: var(--surface, #fff);
         box-shadow: 0 -5px 20px rgba(0,0,0,.07);
@@ -1733,6 +1733,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                               aria-label={t[section.label]}
                               title={t[section.label]}
                               className={activeSection === (section.target || section.id) ? "nova-sidebar-item active" : "nova-sidebar-item"}
+                              aria-current={activeSection === (section.target || section.id) ? "page" : undefined}
                               style={{ flex: 1 }}
                               onClick={() => selectSection(section.target || section.id)}
                             >
@@ -1741,6 +1742,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                             </button>
                             <button
                               type="button"
+                              className="nova-sidebar-favorite"
                               aria-label={isFavorite ? "Remove favorite" : "Add favorite"}
                               aria-pressed={isFavorite}
                               title={isFavorite ? "Remove favorite" : "Add favorite"}

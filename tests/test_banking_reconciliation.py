@@ -676,9 +676,11 @@ def test_manual_bank_match_rejects_journal_line_with_both_sides_positive(bank_co
             direction="inflow",amount=Decimal("100"))]),c["user"],c["db"])
     journal_line=c["db"].scalar(select(JournalLine).where(
         JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=ON")
     journal_line.debit=Decimal("100")
     journal_line.credit=Decimal("1")
     c["db"].flush()
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=OFF")
     with pytest.raises(HTTPException) as exc:
         banking.match_statement_line(c["company"].id,statement["id"],statement["lines"][0]["id"],
             banking.MatchInput(journal_line_id=journal_line.id),c["user"],c["db"])
@@ -734,9 +736,11 @@ def test_reconciliation_candidates_exclude_negative_sided_journal_lines(bank_con
             direction="outflow",amount=Decimal("100"))]),c["user"],c["db"])
     journal_line=c["db"].scalar(select(JournalLine).where(
         JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=ON")
     journal_line.debit=Decimal("-1")
     journal_line.credit=Decimal("100")
     c["db"].flush()
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=OFF")
 
     candidates=banking.reconciliation_candidates(
         c["company"].id,statement["id"],c["user"],c["db"],
@@ -1215,7 +1219,7 @@ def test_fee_transfer_rejects_credit_split_across_two_bank_accounts(bank_context
     with pytest.raises(HTTPException) as error:
         general_ledger.post_entry(c["company"].id, journal.id, c["user"], c["db"])
     assert error.value.status_code == 409
-    assert "one source bank" in error.value.detail
+    assert "distinct source bank" in error.value.detail
     assert c["db"].get(JournalEntry, journal.id).status == "draft"
 
 

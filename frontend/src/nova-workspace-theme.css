@@ -1051,3 +1051,42 @@ html body #root .app-shell.dark .nova-company-content :is(.nova-dash-row em,.nov
   background: var(--surface-2) !important;
 }
 
+/* Reconnect the root design tokens to App.jsx's live palette.
+   nova-calm-ai.css declares several tokens !important; these aliases are
+   inline on .app-shell and keep user-selected colors authoritative. */
+html body #root .app-shell.nova-core-ui:has(.nova-company-layout) {
+  --bg: var(--nova-core-canvas) !important;
+  --nova-page: var(--nova-core-canvas) !important;
+  --surface: var(--nova-core-surface) !important;
+  --surface-2: var(--nova-core-surface-alt) !important;
+  --surface-3: var(--nova-core-surface-raised) !important;
+  --input: var(--nova-core-input) !important;
+  --text: var(--nova-core-text) !important;
+  --nova-text: var(--nova-core-text) !important;
+  --muted: var(--nova-core-muted) !important;
+  --nova-muted: var(--nova-core-muted) !important;
+  --border: var(--nova-core-border) !important;
+  --nova-line: var(--nova-core-border) !important;
+  --accent: var(--nova-core-accent) !important;
+  --accent-strong: var(--nova-core-accent-hover) !important;
+  --accent-soft: var(--nova-core-accent-soft) !important;
+  --nova-primary: var(--nova-core-accent) !important;
+  --nova-primary-hover: var(--nova-core-accent-hover) !important;
+  --nova-primary-soft: var(--nova-core-accent-soft) !important;
+  --nova-pro-accent: var(--nova-core-accent) !important;
+  --nova-pro-accent-hover: var(--nova-core-accent-hover) !important;
+  --nova-pro-accent-soft: var(--nova-core-accent-soft) !important;
+  --nova-blue: var(--nova-core-accent) !important;
+  --nova-green: var(--nova-core-accent) !important;
+  --nova-active: var(--nova-core-sidebar-active) !important;
+  --nova-ops-ink: var(--nova-core-surface) !important;
+  --nova-ops-text: var(--nova-core-text) !important;
+  --nova-ops-muted: var(--nova-core-muted) !important;
+  --nova-ops-line: var(--nova-core-border) !important;
+  --nova-ops-canvas: var(--nova-core-canvas) !important;
+  --nova-ops-blue: var(--nova-core-accent) !important;
+  --nova-ops-selected: var(--nova-core-accent-soft) !important;
+  --success: var(--nova-core-success) !important;
+  --danger: var(--nova-core-danger) !important;
+}
+

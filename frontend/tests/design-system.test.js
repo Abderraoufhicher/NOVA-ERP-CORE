@@ -56,6 +56,14 @@ test("user trigger pairs surface background with text token (no white-on-white)"
   assert.match(rule[1], /background:\s*var\(--ds-color-surface\)/);
 });
 
+test("desktop sidebar toggle stays in flow (no fixed-position overlap)", () => {
+  const shell = read("design-system/shell.css");
+  const rule = shell.match(/\.nova-desktop-sidebar-toggle\s*\{([^}]*)\}/);
+  assert.ok(rule, "design-system shell.css must restate .nova-desktop-sidebar-toggle");
+  assert.match(rule[1], /position:\s*static\s*!important/);
+  assert.match(rule[1], /inset:\s*auto\s*!important/);
+});
+
 test("new workspaces contain no placeholder or dead buttons", () => {
   for (const file of ["SalesWorkspace.jsx", "ManufacturingWorkspace.jsx", "QualityWorkspace.jsx", "CustomerServiceWorkspace.jsx", "ProjectsWorkspace.jsx", "FixedAssetsWorkspace.jsx"]) {
     const code = read(file);

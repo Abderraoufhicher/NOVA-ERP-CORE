@@ -131,6 +131,14 @@ html body #root .app-shell .nova-sidebar-favorite {
    (and its state) was dead UI. Restore a working icon rail. */
 @media (min-width: 761px) {
   html body #root .app-shell .nova-desktop-sidebar-toggle {
+    /* Defect: nova-operations-ui.css pins this button position:fixed
+       at left:8px/top:5px for an old dark topbar. The header's
+       backdrop-filter makes it the containing block, so the toggle
+       anchored to the header corner and overlapped the company icon
+       in LTR and the refresh button in RTL. Keep it in flow. */
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
     display: inline-flex !important;
     align-items: center;
     justify-content: center;

@@ -1227,3 +1227,187 @@ html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-ok {
   color: var(--success) !important;
   background: transparent !important;
 }
+
+
+/* Awards: brand selection/actions and semantic approval, rejection and feedback states. */
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-card.selected,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-card.selected {
+  border-inline-start-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-btn.primary,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-btn.primary {
+  background: var(--accent) !important; border-color: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-btn.approve,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-btn.approve {
+  background: var(--success) !important; border-color: var(--success) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-btn.reject,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-btn.reject {
+  background: var(--danger) !important; border-color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-status.approved,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-status.approved {
+  color: var(--success) !important; background: color-mix(in srgb,var(--success) 12%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-status.rejected,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-status.rejected {
+  color: var(--danger) !important; background: color-mix(in srgb,var(--danger) 12%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-alert.error,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-alert.error {
+  color: var(--danger) !important; background: color-mix(in srgb,var(--danger) 10%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-alert.success,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-alert.success {
+  color: var(--success) !important; background: color-mix(in srgb,var(--success) 10%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award .nova-award-audit,
+html body #root .app-shell.dark .nova-company-content .nova-award .nova-award-audit {
+  border-inline-start-color: color-mix(in srgb,var(--accent) 55%,var(--border)) !important;
+}
+
+/* Cheque workflows: selected brand for primary actions, semantic alerts unchanged. */
+html body #root .app-shell.light .nova-company-content .nova-cheques button.primary,
+html body #root .app-shell.dark .nova-company-content .nova-cheques button.primary {
+  color: #fff !important; background: var(--accent) !important; border-color: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-cheques-note,
+html body #root .app-shell.dark .nova-company-content .nova-cheques-note {
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-cheques-alert,
+html body #root .app-shell.dark .nova-company-content .nova-cheques-alert {
+  color: var(--danger) !important; background: color-mix(in srgb,var(--danger) 10%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-cheques-alert.success,
+html body #root .app-shell.dark .nova-company-content .nova-cheques-alert.success {
+  color: var(--success) !important; background: color-mix(in srgb,var(--success) 10%,var(--surface)) !important;
+}
+
+/* Copilot conversation identity follows the workspace accent instead of a fixed navy. */
+html body #root .app-shell.light .nova-company-content .nova-copilot :is(.nova-copilot-logo,.nova-copilot-msg.user,.nova-copilot-send),
+html body #root .app-shell.dark .nova-company-content .nova-copilot :is(.nova-copilot-logo,.nova-copilot-msg.user,.nova-copilot-send) {
+  color: #fff !important; background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-copilot-prompt:hover,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-prompt:hover {
+  border-color: var(--accent) !important; background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-copilot-error,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-error {
+  color: var(--danger) !important;
+}
+
+/* Developer and infrastructure panels use semantic status tokens. */
+html body #root .app-shell.light .nova-company-content :is(.nova-developer,.nova-infra-preferences) .nova-developer-error,
+html body #root .app-shell.dark .nova-company-content :is(.nova-developer,.nova-infra-preferences) .nova-developer-error,
+html body #root .app-shell.light .nova-company-content .nova-infra-error,
+html body #root .app-shell.dark .nova-company-content .nova-infra-error {
+  color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(.nova-developer,.nova-infra-preferences) .nova-developer-success,
+html body #root .app-shell.dark .nova-company-content :is(.nova-developer,.nova-infra-preferences) .nova-developer-success,
+html body #root .app-shell.light .nova-company-content .nova-infra-success,
+html body #root .app-shell.dark .nova-company-content .nova-infra-success {
+  color: var(--success) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-infra-preferences button.primary,
+html body #root .app-shell.dark .nova-company-content .nova-infra-preferences button.primary {
+  color: #fff !important; background: var(--accent) !important; border-color: var(--accent) !important;
+}
+
+/* Procurement: palette-aware filters and semantic status/priority feedback. */
+html body #root .app-shell.light .nova-company-content .nova-proc-request-filters,
+html body #root .app-shell.dark .nova-company-content .nova-proc-request-filters,
+html body #root .app-shell.light .nova-company-content .nova-proc-request-filters input,
+html body #root .app-shell.dark .nova-company-content .nova-proc-request-filters input,
+html body #root .app-shell.light .nova-company-content .nova-proc-search input,
+html body #root .app-shell.dark .nova-company-content .nova-proc-search input {
+  border-color: var(--border) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-tag.approved,
+html body #root .app-shell.dark .nova-company-content .nova-proc-tag.approved,
+html body #root .app-shell.light .nova-company-content .nova-proc-priority.low,
+html body #root .app-shell.dark .nova-company-content .nova-proc-priority.low {
+  color: var(--success) !important; background: color-mix(in srgb,var(--success) 12%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-tag.rejected,
+html body #root .app-shell.dark .nova-company-content .nova-proc-tag.rejected,
+html body #root .app-shell.light .nova-company-content .nova-proc-priority.urgent,
+html body #root .app-shell.dark .nova-company-content .nova-proc-priority.urgent,
+html body #root .app-shell.light .nova-company-content .nova-proc-delete,
+html body #root .app-shell.dark .nova-company-content .nova-proc-delete {
+  color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-tag.rejected,
+html body #root .app-shell.dark .nova-company-content .nova-proc-tag.rejected {
+  background: color-mix(in srgb,var(--danger) 12%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-tag.submitted,
+html body #root .app-shell.dark .nova-company-content .nova-proc-tag.submitted,
+html body #root .app-shell.light .nova-company-content .nova-proc-priority.normal,
+html body #root .app-shell.dark .nova-company-content .nova-proc-priority.normal {
+  color: var(--accent-strong) !important; background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-priority.high,
+html body #root .app-shell.dark .nova-company-content .nova-proc-priority.high {
+  color: var(--warning,#a66b16) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-alert.error,
+html body #root .app-shell.dark .nova-company-content .nova-proc-alert.error {
+  color: var(--danger) !important; background: color-mix(in srgb,var(--danger) 10%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-proc-alert.success,
+html body #root .app-shell.dark .nova-company-content .nova-proc-alert.success {
+  color: var(--success) !important; background: color-mix(in srgb,var(--success) 10%,var(--surface)) !important;
+}
+
+/* Purchase-order directory controls are themed; document print templates remain untouched. */
+html body #root .app-shell.light .nova-company-content .nova-po-directory-btn:is(.primary,.active),
+html body #root .app-shell.dark .nova-company-content .nova-po-directory-btn:is(.primary,.active) {
+  color: #fff !important; background: var(--accent) !important; border-color: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory-filters :is(input,select),
+html body #root .app-shell.dark .nova-company-content .nova-po-directory-filters :is(input,select),
+html body #root .app-shell.light .nova-company-content .nova-po-main-search,
+html body #root .app-shell.dark .nova-company-content .nova-po-main-search,
+html body #root .app-shell.light .nova-company-content .nova-po-advanced-filters,
+html body #root .app-shell.dark .nova-company-content .nova-po-advanced-filters,
+html body #root .app-shell.light .nova-company-content .nova-po-filter-field select,
+html body #root .app-shell.dark .nova-company-content .nova-po-filter-field select,
+html body #root .app-shell.light .nova-company-content .nova-po-date-range input,
+html body #root .app-shell.dark .nova-company-content .nova-po-date-range input {
+  border-color: var(--border) !important; background-color: var(--surface) !important; color: var(--text) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory-table-wrap thead th,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory-table-wrap thead th {
+  background: var(--surface-2) !important; color: var(--text) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory tbody tr.selected,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory tbody tr.selected {
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-directory tbody tr:hover,
+html body #root .app-shell.dark .nova-company-content .nova-po-directory tbody tr:hover {
+  background: color-mix(in srgb,var(--accent-soft) 70%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-top-btn.view,
+html body #root .app-shell.dark .nova-company-content .nova-po-top-btn.view {
+  color: #fff !important; background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-top-btn.download,
+html body #root .app-shell.dark .nova-company-content .nova-po-top-btn.download {
+  color: #fff !important; background: var(--success) !important;
+}
+
+/* Customer receivables feedback follows semantic tokens consistently. */
+html body #root .app-shell.light .nova-company-content .nova-accounts-receivable [role="alert"],
+html body #root .app-shell.dark .nova-company-content .nova-accounts-receivable [role="alert"] {
+  color: var(--danger) !important; background: color-mix(in srgb,var(--danger) 9%,var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-accounts-receivable [role="status"],
+html body #root .app-shell.dark .nova-company-content .nova-accounts-receivable [role="status"] {
+  color: var(--success) !important; background: color-mix(in srgb,var(--success) 9%,var(--surface)) !important;
+}

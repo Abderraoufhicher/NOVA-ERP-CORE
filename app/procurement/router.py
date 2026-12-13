@@ -391,8 +391,17 @@ def create_supplier(
         updated_by=user.id,
     )
     db.add(supplier)
-
     try:
+        db.flush()
+        if supplier.approval_status == "pending":
+            from app.enterprise_foundation import notify_roles
+            notify_roles(
+                db, company_id=company_id, roles=SUPPLIER_APPROVAL_ROLES,
+                type="supplier_approval",
+                title=f"Supplier {supplier.name} needs approval",
+                entity_type="supplier", entity_id=supplier.id,
+                dedupe_key=f"supplier-pending:{supplier.id}",
+                exclude_user_id=user.id)
         db.commit()
         db.refresh(supplier)
     except IntegrityError:
@@ -500,11 +509,30 @@ def update_supplier(
             detail="Supplier name cannot be null",
         )
 
+    approval_change = changes.get("approval_status")
     for field, value in changes.items():
         setattr(supplier, field, value)
     if "status" in changes:
         supplier.is_active = supplier.status == "active"
     supplier.updated_by = user.id
+    if approval_change in ("approved", "rejected"):
+        from app.enterprise_foundation import notify_user
+        notify_user(
+            db, company_id=company_id, user_id=supplier.created_by,
+            type=f"supplier_{approval_change}",
+            title=f"Supplier {supplier.name} {approval_change}",
+            entity_type="supplier", entity_id=supplier.id,
+            dedupe_key=f"supplier-{approval_change}:{supplier.id}",
+            exclude_user_id=user.id)
+    elif approval_change == "pending":
+        from app.enterprise_foundation import notify_roles
+        notify_roles(
+            db, company_id=company_id, roles=SUPPLIER_APPROVAL_ROLES,
+            type="supplier_approval",
+            title=f"Supplier {supplier.name} needs approval",
+            entity_type="supplier", entity_id=supplier.id,
+            dedupe_key=f"supplier-pending:{supplier.id}:{supplier.updated_at}",
+            exclude_user_id=user.id)
 
     try:
         db.commit()
@@ -990,6 +1018,15 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
     request.reviewed_by = None
     request.reviewed_at = None
     request.rejection_reason = None
+    from app.enterprise_foundation import notify_roles
+    notify_roles(
+        db, company_id=company_id,
+        roles=("company_admin", "procurement_manager", "general_manager"),
+        type="purchase_request_approval",
+        title=f"Purchase request {request.request_number} needs approval",
+        entity_type="purchase_request", entity_id=request.id,
+        dedupe_key=f"pr-submit:{request.id}:{request.created_at}",
+        exclude_user_id=user.id)
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
@@ -998,7 +1035,7 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/approve", response_model=PurchaseRequestOut)
 def approve_purchase_request(company_id: str, request_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
+    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager", "general_manager"))
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
@@ -1008,6 +1045,14 @@ def approve_purchase_request(company_id: str, request_id: str, db: Session = Dep
     request.reviewed_by = user.id
     request.reviewed_at = datetime.now(timezone.utc)
     request.rejection_reason = None
+    from app.enterprise_foundation import notify_user
+    notify_user(
+        db, company_id=company_id, user_id=request.requested_by,
+        type="purchase_request_approved",
+        title=f"Purchase request {request.request_number} approved",
+        entity_type="purchase_request", entity_id=request.id,
+        dedupe_key=f"pr-approved:{request.id}",
+        exclude_user_id=user.id)
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
@@ -1016,7 +1061,7 @@ def approve_purchase_request(company_id: str, request_id: str, db: Session = Dep
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/reject", response_model=PurchaseRequestOut)
 def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseRequestDecision, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
+    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager", "general_manager"))
     reason = (payload.reason or "").strip()
     if len(reason) < 3:
         raise HTTPException(status_code=422, detail="A rejection reason of at least 3 characters is required")
@@ -1029,6 +1074,15 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     request.reviewed_by = user.id
     request.reviewed_at = datetime.now(timezone.utc)
     request.rejection_reason = reason
+    from app.enterprise_foundation import notify_user
+    notify_user(
+        db, company_id=company_id, user_id=request.requested_by,
+        type="purchase_request_rejected",
+        title=f"Purchase request {request.request_number} rejected",
+        body=reason,
+        entity_type="purchase_request", entity_id=request.id,
+        dedupe_key=f"pr-rejected:{request.id}:{request.reviewed_at}",
+        exclude_user_id=user.id)
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())

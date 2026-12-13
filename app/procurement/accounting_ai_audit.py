@@ -39,8 +39,8 @@ router = APIRouter(
     prefix="/procurement/companies/{company_id}/accounting-ai",
     tags=["Accounting AI Audit"],
 )
-READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
-WRITE_ROLES = ("company_admin", "accounts_manager")
+READ_ROLES = ("company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk")
+WRITE_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 MONEY_TOLERANCE = Decimal("0.0001")
 
 

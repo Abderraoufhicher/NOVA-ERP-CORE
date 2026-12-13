@@ -45,11 +45,26 @@ from app.procurement.inventory_models import (
 
 router = APIRouter(prefix="/procurement", tags=["Inventory"])
 
-MANAGER_ROLES = ("company_admin", "procurement_manager")
+MANAGER_ROLES = (
+    "company_admin", "procurement_manager",
+    "warehouse_manager", "operations_manager",
+)
 WRITE_ROLES = (
     "company_admin",
     "procurement_manager",
     "procurement_user",
+    "warehouse_manager",
+    "warehouse_user",
+    "operations_manager",
+)
+# Batch 7: stock visibility per matrix inventory-read (sales reads
+# availability, quality/project read stock). Valuation/cost
+# endpoints keep the narrower procurement READ_ROLES (unit costs
+# are commercial data, not stock status).
+INVENTORY_READ_ROLES = READ_ROLES + (
+    "sales_manager", "sales_user", "quality_manager", "quality_user",
+    "project_manager", "warehouse_manager", "warehouse_user",
+    "operations_manager",
 )
 
 
@@ -398,7 +413,7 @@ def list_warehouses(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user, READ_ROLES)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     return list(
         db.scalars(
@@ -468,7 +483,7 @@ def list_inventory_items(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user, READ_ROLES)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     return list(
         db.scalars(
@@ -573,7 +588,7 @@ def list_inventory_balances(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user, READ_ROLES)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
     reservations = (
         select(
             InventoryMovement.company_id.label("company_id"),
@@ -800,7 +815,7 @@ def get_purchase_order_received_quantities(
     db: Session = Depends(get_db),
 ):
     """Return received and remaining quantities for either PO source."""
-    check_membership(db, company_id, user, READ_ROLES)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     if purchase_order_type == "manual":
         order_model = ManualPurchaseOrder
@@ -1347,7 +1362,7 @@ def list_inventory_receipts(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user, READ_ROLES)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
     records = []
     for receipt_model, line_model, order_model, order_type in (
         (InventoryReceipt, InventoryReceiptLine, PurchaseOrder, "rfq"),

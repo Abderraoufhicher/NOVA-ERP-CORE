@@ -68,8 +68,12 @@ MAX_FILE_SIZE = 10 * 1024 * 1024
 # may prepare/post GL journals; general_manager reads and approves.
 # Procurement roles are deliberately absent: they cannot approve or
 # post supplier invoices.
-CLERK_ROLES = ("company_admin", "finance_manager", "general_manager",
+# Batch 7: general_manager reads/approves but must not create or
+# edit AP documents, so it leaves CLERK_ROLES; board/auditor read.
+CLERK_ROLES = ("company_admin", "finance_manager",
                "accounts_manager", "accounts_clerk")
+READ_ROLES = CLERK_ROLES + (
+    "general_manager", "board_member", "internal_auditor")
 MANAGER_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 APPROVER_ROLES = ("company_admin", "finance_manager", "general_manager",
                   "accounts_manager")
@@ -297,7 +301,7 @@ def _enforce_maker_checker(db, company_id, actor: User, maker_ids, roles, action
             "while another eligible member can do it",
         )
 
-def _member(db: Session, company_id: str, user: User, roles=CLERK_ROLES):
+def _member(db: Session, company_id: str, user: User, roles=READ_ROLES):
     member = require_company_access(db, company_id, user, write=False)
     if member.role not in roles:
         raise HTTPException(403, "You do not have permission to access accounts")
@@ -1168,7 +1172,7 @@ async def upload_invoice(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    _member(db, company_id, user)
+    _member(db, company_id, user, CLERK_ROLES)
     name = _safe_attachment_filename(file.filename or "invoice")
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
@@ -1445,7 +1449,7 @@ def create_invoice_lines(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    _member(db, company_id, user)
+    _member(db, company_id, user, CLERK_ROLES)
     invoice = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id,
         AccountsInvoice.company_id == company_id,
@@ -3227,6 +3231,14 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
     row.reviewed_by = user.id
     row.reviewed_at = datetime.now(timezone.utc)
     row.review_note = payload.note.strip() if payload.note else None
+    from app.enterprise_foundation import notify_user
+    notify_user(
+        db, company_id=company_id,
+        user_id=row.submitted_for_approval_by or row.uploaded_by,
+        type=f"ap_invoice_{decision}",
+        title=f"Supplier invoice {row.invoice_number} {decision}",
+        entity_type="accounts_invoice", entity_id=row.id,
+        dedupe_key=f"ap-{decision}:{row.id}", exclude_user_id=user.id)
     db.commit()
     db.refresh(row)
     return _out(row, db)
@@ -3236,7 +3248,7 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
 def submit_invoice_for_approval(company_id: str, invoice_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """registered -> pending_approval (legacy status stays
     pending_review; approval_state exposes the staging)."""
-    _member(db, company_id, user)
+    _member(db, company_id, user, CLERK_ROLES)
     row = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id,
         AccountsInvoice.company_id == company_id).with_for_update())
@@ -3250,6 +3262,13 @@ def submit_invoice_for_approval(company_id: str, invoice_id: str, db: Session = 
         row.submitted_for_approval_by = user.id
         row.submitted_for_approval_at = datetime.now(timezone.utc)
         _refresh_match(db, row)
+        from app.enterprise_foundation import notify_roles
+        notify_roles(
+            db, company_id=company_id, roles=APPROVER_ROLES,
+            type="ap_invoice_approval",
+            title=f"Supplier invoice {row.invoice_number} needs approval",
+            entity_type="accounts_invoice", entity_id=row.id,
+            dedupe_key=f"ap-submit:{row.id}", exclude_user_id=user.id)
         db.commit()
         db.refresh(row)
     return _out(row, db)
@@ -4120,6 +4139,14 @@ def _review_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     row.reviewed_by = user.id
     row.reviewed_at = datetime.now(timezone.utc)
     row.review_note = payload.note.strip() if payload.note else None
+    from app.enterprise_foundation import notify_user
+    notify_user(
+        db, company_id=company_id,
+        user_id=row.submitted_for_approval_by or row.uploaded_by,
+        type=f"ap_invoice_{decision}",
+        title=f"Supplier invoice {row.invoice_number} {decision}",
+        entity_type="accounts_invoice", entity_id=row.id,
+        dedupe_key=f"ap-{decision}:{row.id}", exclude_user_id=user.id)
     db.commit()
     db.refresh(row)
     return _cheque_out(db, row)

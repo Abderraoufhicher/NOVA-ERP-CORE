@@ -1314,3 +1314,33 @@ export async function getQualityHolds(companyId, status = null) {
 }
 export async function getQualityNcrs(companyId) { return request(qualityPath(companyId, "/ncrs")); }
 export async function getQualityTrends(companyId) { return request(qualityPath(companyId, "/reports/trends")); }
+
+// PRODUCTIVITY (enterprise batch 7): favorites, standard views, exports
+const productivityPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}${suffix}`;
+export async function getFavorites(companyId) { return request(productivityPath(companyId, "/favorites")); }
+export async function addFavorite(companyId, payload) { return postJson(productivityPath(companyId, "/favorites"), payload); }
+export async function removeFavorite(companyId, favoriteId) {
+  return request(productivityPath(companyId, `/favorites/${encodeURIComponent(favoriteId)}`), { method: "DELETE" });
+}
+export async function getStandardViews(companyId, module) {
+  return request(productivityPath(companyId, `/standard-views?module=${encodeURIComponent(module)}`));
+}
+export async function getDefaultStandardView(companyId, module) {
+  return request(productivityPath(companyId, `/standard-views/default?module=${encodeURIComponent(module)}`));
+}
+export async function createStandardView(companyId, payload) { return postJson(productivityPath(companyId, "/standard-views"), payload); }
+export async function downloadExport(companyId, dataset, format = "xlsx") {
+  const token = getToken();
+  const response = await fetch(
+    `${API_BASE_URL}${productivityPath(companyId, `/exports/${dataset}?format=${format}`)}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  );
+  if (!response.ok) throw new Error("Export failed");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${dataset}.${format}`;
+  link.click();
+  URL.revokeObjectURL(url);
+}

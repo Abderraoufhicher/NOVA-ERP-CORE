@@ -445,6 +445,27 @@ function App() {
     document.documentElement.dir = isArabic ? "rtl" : "ltr";
   }, [language, isArabic, preferencesReady]);
 
+  // Spelling assistance groundwork (batch 7): enable the browser's
+  // native spellcheck, in the UI language, on free-text inputs.
+  // No external service; quality depends on the browser dictionary.
+  useEffect(() => {
+    const apply = (root) => {
+      root.querySelectorAll?.("textarea, input:not([type]) , input[type='text'], input[type='search']").forEach((field) => {
+        field.spellcheck = true;
+        field.lang = language;
+        field.setAttribute("autocapitalize", "sentences");
+      });
+    };
+    apply(document);
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => mutation.addedNodes.forEach((node) => {
+        if (node.nodeType === 1) apply(node);
+      }));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [language]);
+
   useEffect(() => {
     safeStorageSet("localStorage", "nova_theme", dark ? "dark" : "light");
     if (preferencesReady && getToken()) saveUserUIPreferences({ theme: dark ? "dark" : "light" }).catch(() => {});

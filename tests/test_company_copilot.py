@@ -902,7 +902,10 @@ def test_copilot_project_procurement_context_is_company_scoped_and_not_a_project
         assert project_context["purchase_orders_by_project_reference"] == []
         assert "Confidential Site B" not in str(project_context)
         assert "not a project" in project_context["coverage_note"].casefold()
-        assert "Projects" in evidence["not_connected"]
+        # Batch 7: project aggregates are connected (role-scoped);
+        # payroll/individual salaries remain not connected.
+        assert "projects" in evidence["domains"]
+        assert any("Payroll" in item for item in evidence["not_connected"])
 
         employee_evidence = company_intelligence_evidence(db, ids["a"], "employee")
         assert employee_evidence["domains"]["procurement"] == {

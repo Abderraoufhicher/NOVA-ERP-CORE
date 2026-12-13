@@ -23,7 +23,7 @@ import {
 import ManualPurchaseOrderForm from "./ManualPurchaseOrderForm";
 import PurchaseOrderAuditPanel from "./PurchaseOrderAuditPanel";
 import ProcurementWorkspace from "./ProcurementWorkspace";
-import { getSuppliers } from "./services/api";
+import { getSuppliers, getStandardViews, getDefaultStandardView, createStandardView, downloadExport } from "./services/api";
 
 const translations = {
   ar: {
@@ -550,6 +550,48 @@ export default function PurchaseOrdersDirectory({
   const [sortColumn, setSortColumn] = useState("po_number");
   const [sortDirection, setSortDirection] = useState("asc");
   const [viewName, setViewName] = useState("My view");
+  const [savedViews, setSavedViews] = useState([]);
+
+  useEffect(() => {
+    if (!company?.id) return;
+    let cancelled = false;
+    getStandardViews(company.id, "purchase_orders")
+      .then((rows) => { if (!cancelled) setSavedViews(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (!cancelled) setSavedViews([]); });
+    return () => { cancelled = true; };
+  }, [company?.id]);
+
+  function applyStandardView(view) {
+    const filters = view?.filters || {};
+    setFilter(filters.filter || "all");
+    setSearchText(filters.searchText || "");
+    setAdvancedFilters(filters.advancedFilters || {});
+    if (view?.sort?.column) setSortColumn(view.sort.column);
+    if (view?.sort?.direction) setSortDirection(view.sort.direction);
+    setViewName(view?.name || "My view");
+  }
+
+  async function saveCurrentStandardView() {
+    if (!company?.id) return;
+    const name = window.prompt(language === "ar" ? "اسم العرض" : language === "fr" ? "Nom de la vue" : "View name");
+    if (!name?.trim()) return;
+    try {
+      const created = await createStandardView(company.id, {
+        module: "purchase_orders", name: name.trim(), scope: "personal",
+        columns: [], filters: { filter, searchText, advancedFilters },
+        sort: { column: sortColumn, direction: sortDirection },
+      });
+      setSavedViews((rows) => [...rows, created]);
+      setViewName(created.name);
+    } catch (err) { setError(err.message || t.error); }
+  }
+
+  async function restoreDefaultStandardView() {
+    if (!company?.id) return;
+    try {
+      applyStandardView(await getDefaultStandardView(company.id, "purchase_orders"));
+    } catch (err) { setError(err.message || t.error); }
+  }
   const [workspaceView, setWorkspaceView] = useState("orders");
 
   const [issueFormId, setIssueFormId] = useState("");
@@ -1037,7 +1079,15 @@ export default function PurchaseOrdersDirectory({
         {activeCommandTab==="Purchase" && <div className="nova-po-subcommand">
           {t.erp.groups.map(([heading,...items],groupIndex)=><div key={heading}><strong>{heading}</strong>{items.map((item,itemIndex)=><button type="button" key={item} onClick={()=>{if(groupIndex===0){setEditingOrder(null);setShowForm(true);}else if(groupIndex===1&&itemIndex===0){handleIssueSelected();}else if(groupIndex===1&&itemIndex===1){handleCancelSelected();}else if(groupIndex===2&&itemIndex===0){handleSendSupplierConfirmation();}else if(groupIndex===2&&itemIndex===1){setFilter("issued");setViewName("Issued orders");}}}>{item}</button>)}</div>)}
         </div>}
-        <div className="nova-po-list-title"><h2>{t.erp.allOrders}</h2><select value={viewName} onChange={e=>{const value=e.target.value;setViewName(value);setFilter(value==="Draft orders"?"draft":value==="Issued orders"?"issued":"all");}}><option value="My view">{t.erp.myView}</option><option value="All orders">{t.erp.allView}</option><option value="Draft orders">{t.erp.draftView}</option><option value="Issued orders">{t.erp.issuedView}</option></select></div>
+        <div className="nova-po-list-title"><h2>{t.erp.allOrders}</h2>
+          <select value={viewName} aria-label="Standard view" onChange={e=>{const value=e.target.value;const saved=savedViews.find((view)=>view.name===value);if(saved){applyStandardView(saved);return;}setViewName(value);setFilter(value==="Draft orders"?"draft":value==="Issued orders"?"issued":"all");}}>
+            <option value="My view">{t.erp.myView}</option><option value="All orders">{t.erp.allView}</option><option value="Draft orders">{t.erp.draftView}</option><option value="Issued orders">{t.erp.issuedView}</option>
+            {savedViews.map((view)=><option key={view.id} value={view.name}>{view.name}{view.scope==="shared"?" *":""}</option>)}
+          </select>
+          <button type="button" className="nova-po-directory-btn" onClick={saveCurrentStandardView}>{language==="ar"?"حفظ العرض":language==="fr"?"Enregistrer la vue":"Save view"}</button>
+          <button type="button" className="nova-po-directory-btn" onClick={restoreDefaultStandardView}>{language==="ar"?"الافتراضي":language==="fr"?"Par défaut":"Default"}</button>
+          <button type="button" className="nova-po-directory-btn" onClick={()=>downloadExport(company.id,"purchase-orders","xlsx").catch((err)=>setError(err.message||t.error))}>Excel</button>
+        </div>
         <div className="nova-po-filter-row">
           <div className="nova-po-search-box nova-po-main-search">
             <Search size={15}/>

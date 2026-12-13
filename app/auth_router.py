@@ -12,12 +12,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth_tokens import create_action_token, consume_action_token
+from app.auth_tokens import create_action_token, consume_action_token, hash_action_token
 from app.config import settings
 from app.db import get_db, platform_access_context
 from app.email_service import send_email
-from app.models import APIKey, AuthActionToken, RevokedAccessToken, User
+from app.models import APIKey, AuthActionToken, PasswordHistory, RevokedAccessToken, User
 from app.schemas import (
+    ChangePasswordRequest,
     EmailRequest,
     ResetPasswordRequest,
     Token,
@@ -138,6 +139,49 @@ def send_password_reset_email(user: User, raw_token: str) -> None:
         text_body=text_body,
         html_body=html_body,
     )
+
+
+def _assert_password_not_reused(db: Session, user: User, new_password: str) -> None:
+    """Reject reuse of the current or last N passwords (batch 7)."""
+    if verify_password(new_password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="New password must differ from your current password",
+        )
+    count = settings.password_history_count
+    if count <= 0:
+        return
+    previous = db.scalars(
+        select(PasswordHistory)
+        .where(PasswordHistory.user_id == user.id)
+        .order_by(PasswordHistory.created_at.desc(), PasswordHistory.id.desc())
+        .limit(count)
+    ).all()
+    for row in previous:
+        if verify_password(new_password, row.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"New password must not reuse any of your last "
+                    f"{count} passwords"
+                ),
+            )
+
+
+def _record_password_history(db: Session, user: User, old_hash: str) -> None:
+    """Archive the replaced hash and prune beyond the policy count."""
+    count = settings.password_history_count
+    if count <= 0:
+        return
+    db.add(PasswordHistory(user_id=user.id, hashed_password=old_hash))
+    db.flush()
+    rows = db.scalars(
+        select(PasswordHistory)
+        .where(PasswordHistory.user_id == user.id)
+        .order_by(PasswordHistory.created_at.desc(), PasswordHistory.id.desc())
+    ).all()
+    for stale in rows[count:]:
+        db.delete(stale)
 
 
 @router.post(
@@ -650,6 +694,20 @@ def reset_password(
         f"reset-ip:{get_client_ip(request)}"
     ])
 
+    # Validate reuse before consuming the single-use token, so a
+    # rejected password does not burn the reset link.
+    peeked = db.scalar(
+        select(AuthActionToken).where(
+            AuthActionToken.token_hash == hash_action_token(data.token),
+            AuthActionToken.purpose == "password_reset",
+            AuthActionToken.used_at.is_(None),
+        )
+    )
+    if peeked is not None:
+        peeked_user = db.get(User, peeked.user_id)
+        if peeked_user is not None and peeked_user.email_verified:
+            _assert_password_not_reused(db, peeked_user, data.new_password)
+
     action_token = consume_action_token(
         db=db,
         raw_token=data.token,
@@ -672,6 +730,7 @@ def reset_password(
             detail="Invalid password reset request",
         )
 
+    _record_password_history(db, user, user.hashed_password)
     user.hashed_password = hash_password(data.new_password)
     # Invalidate all JWT sessions and service API keys after credential recovery.
     user.auth_version += 1
@@ -701,3 +760,41 @@ def reset_password(
     return {
         "message": "Password reset successfully. Please sign in."
     }
+
+
+@router.post("/change-password")
+def change_password(
+    data: ChangePasswordRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Change own password: policy + history + session invalidation.
+
+    Rate-limited like login; a wrong current password records a
+    login failure. On success every JWT/API key is invalidated
+    (auth_version bump), including the caller's -- sign in again.
+    """
+    keys = [f"change-password-user:{user.id}",
+            f"change-password-ip:{get_client_ip(request)}"]
+    check_login_attempts(keys)
+    if not verify_password(data.current_password, user.hashed_password):
+        record_login_failure(keys)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    _assert_password_not_reused(db, user, data.new_password)
+    _record_password_history(db, user, user.hashed_password)
+    user.hashed_password = hash_password(data.new_password)
+    user.auth_version += 1
+    now = datetime.now(timezone.utc)
+    for api_key in db.scalars(
+        select(APIKey).where(
+            APIKey.user_id == user.id,
+            APIKey.revoked_at.is_(None),
+        ).with_for_update()
+    ).all():
+        api_key.revoked_at = now
+    db.commit()
+    return {"message": "Password changed successfully. Please sign in again."}

@@ -79,13 +79,12 @@ router = APIRouter(
 )
 
 WRITE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
-MANAGER_ROLES = (
-    "company_admin",
-    "procurement_manager",
-    "general_manager",
-    "finance_manager",
-)
-REVIEW_ROLES = MANAGER_ROLES + ("quality_manager",)
+# Batch 7: GM/finance_manager may approve procurement (matrix
+# read+approve) but may not edit procurement documents (criteria,
+# cancel-remaining, close stay with procurement management).
+MANAGER_ROLES = ("company_admin", "procurement_manager")
+APPROVE_ROLES = MANAGER_ROLES + ("general_manager", "finance_manager")
+REVIEW_ROLES = APPROVE_ROLES + ("quality_manager",)
 
 
 def _id() -> str:
@@ -1381,7 +1380,7 @@ def _reapprove_po(db, company_id, order_id, kind, payload, user):
 def reapprove_award_po(company_id: str, order_id: str, payload: POReasonRequest,
                        user: User = Depends(get_current_user),
                        db: Session = Depends(get_db)):
-    _require(db, company_id, user, MANAGER_ROLES)
+    _require(db, company_id, user, APPROVE_ROLES)
     return _reapprove_po(db, company_id, order_id, "rfq", payload, user)
 
 
@@ -1389,7 +1388,7 @@ def reapprove_award_po(company_id: str, order_id: str, payload: POReasonRequest,
 def reapprove_manual_po(company_id: str, order_id: str, payload: POReasonRequest,
                         user: User = Depends(get_current_user),
                         db: Session = Depends(get_db)):
-    _require(db, company_id, user, MANAGER_ROLES)
+    _require(db, company_id, user, APPROVE_ROLES)
     return _reapprove_po(db, company_id, order_id, "manual", payload, user)
 
 

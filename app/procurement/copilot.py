@@ -29,6 +29,8 @@ from app.procurement.copilot_enterprise_data import (
     format_company_intelligence_evidence,
 )
 from app.language_registry import SUPPORTED_NOVA_LANGUAGES, PRIMARY_NOVA_LANGUAGE_NAMES
+from app.permissions import MODULES as _PERMISSION_MODULES
+from app.permissions import role_has_access as _role_has_access
 from app.security import get_current_user
 
 router = APIRouter(prefix="/procurement", tags=["Company Copilot"])
@@ -231,6 +233,81 @@ def _platform_catalog(application, db: Session, company: Company):
             "data_access": "metadata catalog only; operational records require approved connectors",
             "writes": "disabled",
         },
+    }
+
+
+# Batch 7: the stored catalog is company-wide metadata, but a chat
+# answer (local or external provider) must only ever see the part
+# of it the caller's role may read. Tables/endpoints are classified
+# by keyword; unclassified items fail closed for non-executive roles.
+_CATALOG_MODULE_KEYWORDS = {
+    "procurement": ("supplier", "rfq", "quotation", "purchase", "award",
+                    "procurement", "vendor"),
+    "inventory": ("inventory", "warehouse", "bin", "stock", "material"),
+    "finance": ("account", "ledger", "journal", "bank", "tax", "cheque",
+                "receivable", "payable", "fiscal", "opening_balance",
+                "invoice"),
+    "sales": ("sales", "customer", "crm"),
+    "projects": ("project", "cost_center", "tender"),
+    "fixed_assets": ("fixed_asset", "depreciation"),
+    "quality": ("quality", "inspection", "ncr", "capa", "certificate"),
+    "hr": ("employee", "leave", "payroll", "compensation", "hr_",
+           "people-finance", "human"),
+    "administration": ("member", "signator", "standard_view", "favorite",
+                       "notification", "department", "developer",
+                       "infrastructure", "email_sender", "agent"),
+    "audit": ("audit",),
+}
+_FULL_CATALOG_ROLES = {
+    "company_admin", "general_manager", "board_member", "internal_auditor",
+}
+
+
+def _catalog_item_allowed(name: str, role: str) -> bool:
+    if role in _FULL_CATALOG_ROLES:
+        return True
+    lowered = (name or "").lower()
+    # Every company endpoint shares this prefix; classify by the
+    # module segment after it, not by the word "procurement".
+    if lowered.startswith("/procurement/companies/"):
+        parts = lowered.split("/", 4)
+        lowered = "/" + parts[4] if len(parts) > 4 else "/"
+    for module in _PERMISSION_MODULES:
+        if any(keyword in lowered
+               for keyword in _CATALOG_MODULE_KEYWORDS.get(module, ())):
+            return _role_has_access(role, module, "read")
+    return False
+
+
+def _filtered_catalog(catalog: dict, role: str) -> dict:
+    """Role-scoped view of the catalog for answers/provider calls."""
+    if role in _FULL_CATALOG_ROLES:
+        return catalog
+    platform = catalog.get("platform", {})
+    tables = [t for t in platform.get("tables", [])
+              if _catalog_item_allowed(t.get("name", ""), role)]
+    endpoints = [e for e in platform.get("company_endpoints", [])
+                 if _catalog_item_allowed(e.get("path", ""), role)]
+    api_modules = []
+    for module in platform.get("api_modules", []):
+        operations = [op for op in module.get("operations", [])
+                      if _catalog_item_allowed(op.get("path", ""), role)]
+        if operations:
+            api_modules.append({
+                "name": module.get("name"), "route_count": len(operations),
+                "operations": operations})
+    return {
+        "company": catalog.get("company", {}),
+        "access_context": {"tenant_scoped": True, "role": role},
+        "platform": {
+            "api_version": platform.get("api_version"),
+            "tables": tables, "company_endpoints": endpoints,
+            "api_modules": api_modules,
+        },
+        # Custom-module schemas may describe any department; without
+        # a department mapping they fail closed for non-executives.
+        "company_modules": [],
+        "security": catalog.get("security", {}),
     }
 
 
@@ -645,10 +722,14 @@ def chat(company_id: str, payload: ChatInput, request: Request, db: Session = De
                 "You may provide general professional guidance only."
             )
 
+    # Role-filtered catalog: neither the local answer nor the
+    # external provider ever sees schema/routes outside the
+    # caller's module permissions.
+    role_catalog = _filtered_catalog(saved.catalog, membership.role)
     enhanced = None
     if external_opted_in:
         enhanced = _provider_answer(
-            provider_messages, saved.catalog, response_language, membership.role,
+            provider_messages, role_catalog, response_language, membership.role,
             operational_context=authorized_operational_context,
             task_type=task_type,
             company_evidence=company_evidence,
@@ -664,7 +745,7 @@ def chat(company_id: str, payload: ChatInput, request: Request, db: Session = De
         mode = "role_restricted" if live_result.get("source") == "role_policy" else "live_data_read_only"
         data_source = live_result.get("source") or "company_read_only_records"
     else:
-        answer = _local_answer(payload.message, saved.catalog, response_language)
+        answer = _local_answer(payload.message, role_catalog, response_language)
         mode = "asi1_unavailable_local_fallback"
         data_source = "company_technical_catalog"
     db.add(CompanyCopilotMessage(company_id=company_id, user_id=user.id,

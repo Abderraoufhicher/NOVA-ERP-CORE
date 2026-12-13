@@ -256,6 +256,74 @@ def notify(
     return row
 
 
+def notify_roles(
+    db: Session,
+    *,
+    company_id: str,
+    roles,
+    type: str,
+    title: str,
+    body: str | None = None,
+    link: str | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    dedupe_key: str | None = None,
+    exclude_user_id: int | None = None,
+) -> list[Notification]:
+    """Notify every active member holding one of ``roles`` (no commit).
+
+    Used for approval queues: the dedupe key makes repeat submits /
+    retries idempotent per recipient.
+    """
+    user_ids = db.scalars(
+        select(CompanyMembership.user_id).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.role.in_(tuple(roles)),
+            CompanyMembership.is_active.is_(True),
+        )
+    ).all()
+    created = []
+    for user_id in dict.fromkeys(user_ids):
+        if exclude_user_id is not None and user_id == exclude_user_id:
+            continue
+        created.append(notify(
+            db, company_id=company_id, user_id=user_id, type=type,
+            title=title, body=body, link=link, entity_type=entity_type,
+            entity_id=entity_id, dedupe_key=dedupe_key))
+    return created
+
+
+def notify_user(
+    db: Session,
+    *,
+    company_id: str,
+    user_id: int | None,
+    type: str,
+    title: str,
+    body: str | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    dedupe_key: str | None = None,
+    exclude_user_id: int | None = None,
+) -> Notification | None:
+    """Notify one member if present and not the actor (no commit)."""
+    if user_id is None or user_id == exclude_user_id:
+        return None
+    is_member = db.scalar(
+        select(CompanyMembership.id).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.user_id == user_id,
+            CompanyMembership.is_active.is_(True),
+        )
+    )
+    if is_member is None:
+        return None
+    return notify(
+        db, company_id=company_id, user_id=user_id, type=type, title=title,
+        body=body, entity_type=entity_type, entity_id=entity_id,
+        dedupe_key=dedupe_key)
+
+
 class AuditEventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

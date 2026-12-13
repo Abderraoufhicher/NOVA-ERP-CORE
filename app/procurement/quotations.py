@@ -46,6 +46,12 @@ READ_ROLES = (
     "finance_manager",
     "board_member",
     "internal_auditor",
+    # Batch 7: remaining matrix procurement-read roles. Sales/HR are
+    # deliberately absent (supplier pricing is not sales/HR data;
+    # sales sees PO status counts via Copilot only).
+    "project_manager",
+    "quality_manager",
+    "operations_manager",
 )
 CENT = Decimal("0.0001")
 SCORE_QUANTUM = Decimal("0.01")

@@ -29,7 +29,9 @@ from app.security import get_current_user
 router = APIRouter(prefix="/procurement/companies/{company_id}/receivables", tags=["Accounts Receivable"])
 # finance_manager included per the enterprise permission matrix
 # (finance operate/approve); sales invoice issue/post delegates here.
-READ_ROLES = ("company_admin", "finance_manager", "accounts_manager", "accounts_clerk")
+# Batch 7: GM/board/auditor read (matrix finance read); sales_manager
+# reads receivables for customer context. HR/procurement denied.
+READ_ROLES = ("company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk", "sales_manager")
 WRITE_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 Q4 = Decimal("0.0001")
 Q8 = Decimal("0.00000001")

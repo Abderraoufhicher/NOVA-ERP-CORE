@@ -31,9 +31,10 @@ import {
   Minus,
   Maximize2,
   Minimize2,
+  Star,
 } from "lucide-react";
 
-import { getCompanies, createCompany } from "./services/api";
+import { getCompanies, createCompany, getFavorites, addFavorite, removeFavorite } from "./services/api";
 const EmployeeManagement = lazy(() => import("./EmployeeManagement"));
 const CompanyAdministration = lazy(() => import("./CompanyAdministration"));
 const PlatformAdministration = lazy(() => import("./PlatformAdministration"));
@@ -565,6 +566,34 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(Boolean(openCreateOnMount));
+  const [favorites, setFavorites] = useState([]);
+
+  useEffect(() => {
+    if (!selectedId) { setFavorites([]); return; }
+    let cancelled = false;
+    getFavorites(selectedId)
+      .then((rows) => { if (!cancelled) setFavorites(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (!cancelled) setFavorites([]); });
+    return () => { cancelled = true; };
+  }, [selectedId]);
+
+  async function toggleFavorite(section) {
+    if (!selectedId) return;
+    const existing = favorites.find((row) => row.screen_key === section.id);
+    try {
+      if (existing) {
+        await removeFavorite(selectedId, existing.id);
+        setFavorites((rows) => rows.filter((row) => row.id !== existing.id));
+      } else {
+        const created = await addFavorite(selectedId, {
+          screen_key: section.id,
+          label: t[section.label] || section.id,
+          sort_order: favorites.length,
+        });
+        setFavorites((rows) => [...rows, created]);
+      }
+    } catch { /* favorites are best-effort UI state */ }
+  }
 
   const selectedCompany = companies.find(
     (company) => String(company.id) === String(selectedId)
@@ -581,7 +610,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     (membership) => String(membership.company_id) === String(selectedId) && membership.is_active
   )?.role || "viewer";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
-  const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
+  const canViewFinance = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "project_manager"].includes(currentMembershipRole);
   // Projects read roles from the permission matrix (HR/sales_user/etc. excluded).
   const canViewFixedAssets = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
@@ -1630,6 +1659,21 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                   {t.modules}
                 </div>
 
+                {favorites.length > 0 && (
+                  <div className="nova-sidebar-group">
+                    <div className="nova-sidebar-caption">{language === "ar" ? "المفضلة" : language === "fr" ? "Favoris" : "Favorites"}</div>
+                    {favorites.map((favorite) => {
+                      const section = visibleSections.find((item) => item.id === favorite.screen_key);
+                      if (!section) return null;
+                      const Icon = section.icon;
+                      return (
+                        <button type="button" key={favorite.id} className={activeSection === section.id ? "nova-sidebar-item active" : "nova-sidebar-item"} onClick={() => selectSection(section.target || section.id)}>
+                          <Icon size={17} /><span>{favorite.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {workspaceGroups.map((group) => {
                   const groupSections = group.sections
                     .map((id) => visibleSections.find((section) => section.id === id))
@@ -1641,18 +1685,31 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                       <div className="nova-sidebar-caption">{groupLabels[group.id] || workspaceGroupLabels.en[group.id]}</div>
                       {groupSections.map((section) => {
                         const Icon = section.icon;
+                        const isFavorite = favorites.some((row) => row.screen_key === section.id);
                         return (
-                          <button
-                            type="button"
-                            key={section.id}
-                            aria-label={t[section.label]}
-                            title={t[section.label]}
-                            className={activeSection === (section.target || section.id) ? "nova-sidebar-item active" : "nova-sidebar-item"}
-                            onClick={() => selectSection(section.target || section.id)}
-                          >
-                            <Icon size={17} />
-                            <span>{t[section.label]}</span>
-                          </button>
+                          <div key={section.id} style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                            <button
+                              type="button"
+                              aria-label={t[section.label]}
+                              title={t[section.label]}
+                              className={activeSection === (section.target || section.id) ? "nova-sidebar-item active" : "nova-sidebar-item"}
+                              style={{ flex: 1 }}
+                              onClick={() => selectSection(section.target || section.id)}
+                            >
+                              <Icon size={17} />
+                              <span>{t[section.label]}</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={isFavorite ? "Remove favorite" : "Add favorite"}
+                              aria-pressed={isFavorite}
+                              title={isFavorite ? "Remove favorite" : "Add favorite"}
+                              onClick={() => toggleFavorite(section)}
+                              style={{ background: "none", border: 0, cursor: "pointer", color: isFavorite ? "#f59e0b" : "inherit", padding: 4 }}
+                            >
+                              <Star size={14} fill={isFavorite ? "currentColor" : "none"} />
+                            </button>
+                          </div>
                         );
                       })}
                     </div>

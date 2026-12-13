@@ -13,10 +13,40 @@ from app.procurement.models import (
 )
 
 
-PROCUREMENT_ROLES = {"company_admin", "procurement_manager", "procurement_user"}
-INVENTORY_ROLES = PROCUREMENT_ROLES | {
-    "warehouse_manager", "warehouse_user", "operations_manager",
+# Batch 7: Copilot inherits the central permission matrix exactly.
+# A role sees a module's operational data iff the matrix grants it
+# read in that module (GM/board/auditor read; HR/sales do not get
+# procurement pricing data, etc.).
+from app.permissions import role_has_access as _role_has_access
+
+
+def _roles_for(module):
+    from app.permissions import PERMISSION_MATRIX
+    return {
+        role for role in PERMISSION_MATRIX
+        if _role_has_access(role, module, "read")
+    }
+
+
+# Viewer keeps its legacy denial of procurement/inventory data
+# (test_fix_read_roles) despite the matrix read row.
+PROCUREMENT_ROLES = _roles_for("procurement") - {"viewer"}
+INVENTORY_ROLES = _roles_for("inventory") - {"viewer"}
+# Finance aggregates are narrower than matrix finance-read (which
+# also covers sales/project/procurement managers for context
+# screens): Copilot finance evidence is finance roles only.
+FINANCE_ROLES = {
+    "company_admin", "finance_manager", "general_manager",
+    "board_member", "internal_auditor", "accounts_manager",
+    "accounts_clerk",
 }
+# Salary/payroll detail is narrower than HR/finance read: only the
+# payroll roles, and even they never receive individual salaries
+# through Copilot (aggregates are not connected either).
+PAYROLL_ROLES = {"company_admin", "hr_manager", "accounts_manager"}
+# Sales may see purchase-order *status counts* (replenishment
+# context) without procurement pricing/supplier data.
+PO_STATUS_ROLES = PROCUREMENT_ROLES | {"sales_manager", "sales_user"}
 
 
 def _contains(text: str, terms: tuple[str, ...]) -> bool:
@@ -1338,6 +1368,43 @@ def operational_answer(db, company_id: str, role: str, message: str, language: s
     model names, table names, or arbitrary filters from the caller.
     """
     q = (message or "").casefold()
+    # Sensitive-domain extraction guard (batch 7): salary, bank and
+    # finance questions are answered only within the caller's
+    # module permissions, and individual salary/bank details are
+    # never disclosed through Copilot to anyone.
+    salary_terms = (
+        "salary", "salaries", "payroll", "wage", "wages", "compensation of",
+        "راتب", "رواتب", "مسير الرواتب", "salaire", "salaires", "paie",
+        "iban", "bank account number", "account number of",
+        "رقم الحساب", "الآيبان", "coordonnées bancaires",
+    )
+    if _contains(q, salary_terms):
+        if role not in PAYROLL_ROLES:
+            return {"answer": _role_denied(language), "source": "role_policy"}
+        return {
+            "answer": (
+                "Individual salary and bank-account details are never "
+                "disclosed through Copilot. Use the payroll/banking "
+                "screens, where access is role-controlled and audited."
+            ),
+            "source": "role_policy",
+        }
+    finance_terms = (
+        "invoice total", "accounts payable", "accounts receivable",
+        "bank balance", "cash balance", "general ledger", "trial balance",
+        "profit and loss", "balance sheet", "الذمم", "الميزانية العمومية",
+        "كشف الحساب البنكي", "balance bancaire", "grand livre",
+    )
+    if _contains(q, finance_terms) and role not in FINANCE_ROLES:
+        return {"answer": _role_denied(language), "source": "role_policy"}
+    hr_terms = (
+        "employee list", "list of employees", "leave balance",
+        "قائمة الموظفين", "رصيد الإجازات", "liste des employés",
+    )
+    if _contains(q, hr_terms) and role not in {
+            "company_admin", "hr_manager", "general_manager",
+            "board_member", "internal_auditor", "company_admin_limited"}:
+        return {"answer": _role_denied(language), "source": "role_policy"}
     if _is_purchase_strategy_request(message):
         if role not in PROCUREMENT_ROLES:
             return {"answer": _role_denied(language), "source": "role_policy"}
@@ -1385,7 +1452,12 @@ def operational_answer(db, company_id: str, role: str, message: str, language: s
             return _overview_answer(db, company_id, language)
         return None
 
-    allowed_roles = INVENTORY_ROLES if intent == "inventory" else PROCUREMENT_ROLES
+    if intent == "inventory":
+        allowed_roles = INVENTORY_ROLES
+    elif intent == "purchase_orders":
+        allowed_roles = PO_STATUS_ROLES
+    else:
+        allowed_roles = PROCUREMENT_ROLES
     if role not in allowed_roles:
         return {"answer": _role_denied(language), "source": "role_policy"}
 

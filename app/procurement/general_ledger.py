@@ -28,7 +28,7 @@ router = APIRouter(prefix="/procurement/companies/{company_id}/ledger", tags=["G
 # Enterprise batch 5: finance_manager is a finance poster (matrix
 # finance OPERATE_APPROVE); general_manager reads. Procurement roles
 # still have no GL access, so they cannot post supplier invoices.
-READ_ROLES = ("company_admin", "finance_manager", "general_manager", "accounts_manager", "accounts_clerk")
+READ_ROLES = ("company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk")
 WRITE_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 Q4 = Decimal("0.0001")
 Q8 = Decimal("0.00000001")

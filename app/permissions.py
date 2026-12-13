@@ -24,10 +24,16 @@ existing ``require_membership``) and then the matrix, returning the
 membership so callers can reuse it (actor role, membership id).
 """
 
-from fastapi import HTTPException, status
+from hashlib import sha256
+
+from fastapi import Depends, HTTPException, Request, status
+from jose import JWTError, jwt
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import User
+from app.config import settings
+from app.db import get_db
+from app.models import APIKey, User
 from app.procurement.models import CompanyMembership
 from app.procurement.router import require_membership
 
@@ -233,3 +239,111 @@ def require_module_access(
             ),
         )
     return membership
+
+
+def roles_with_access(module: str, action: str) -> tuple[str, ...]:
+    """Every matrix role allowed ``action`` in ``module`` (sorted).
+
+    Router role tuples that mirror a matrix row should be derived
+    from this instead of hand-copied, so the matrix stays the single
+    source of truth.
+    """
+    return tuple(sorted(
+        role for role in PERMISSION_MATRIX
+        if role_has_access(role, module, action)
+    ))
+
+
+#: Write paths a read-only role may still use: their own
+#: notifications, favorites and personal standard views (shared-view
+#: creation is separately admin-gated in its handler), and the
+#: read-only Copilot chat (a POST query; it executes no business
+#: write). Suffix match against the path after the company id.
+_READ_ONLY_WRITE_EXEMPT_SUFFIXES = (
+    "/favorites",
+    "/standard-views",
+    "/copilot/chat",
+)
+
+
+def _read_only_write_exempt(rest: str) -> bool:
+    if rest in _READ_ONLY_WRITE_EXEMPT_SUFFIXES:
+        return True
+    if rest.startswith("/favorites/") or rest.startswith("/standard-views/"):
+        return True
+    # Marking one of their own notifications read.
+    if rest.startswith("/notifications/") and rest.endswith("/read"):
+        return True
+    # Signature verification is a read-only hash check.
+    if rest.startswith("/document-signatures/") and rest.endswith("/verify"):
+        return True
+    # Own leave-request submission is self-service (decisions are not).
+    return rest == "/hr/leave-requests"
+
+
+def _guard_user_id(request: Request, db: Session) -> int | None:
+    """Authenticated user id from JWT/API key, or None.
+
+    Invalid/absent credentials return None: the route's own auth
+    dependency then produces the proper 401. This guard only ever
+    *adds* a 403 for a positively identified read-only member.
+    """
+    api_key = request.headers.get("x-api-key")
+    if api_key:
+        record = db.scalar(select(APIKey).where(
+            APIKey.key_hash == sha256(api_key.encode("utf-8")).hexdigest(),
+            APIKey.revoked_at.is_(None),
+        ))
+        return record.user_id if record is not None else None
+    authorization = request.headers.get("authorization", "")
+    if not authorization.lower().startswith("bearer "):
+        return None
+    try:
+        payload = jwt.decode(
+            authorization[7:].strip(), settings.secret_key,
+            algorithms=["HS256"],
+        )
+    except JWTError:
+        return None
+    if payload.get("type") != "access":
+        return None
+    sub = payload.get("sub")
+    return int(sub) if isinstance(sub, str) and sub.isdecimal() else None
+
+
+def read_only_role_write_guard(
+    request: Request, db: Session = Depends(get_db)
+) -> None:
+    """Global guard: auditor/board/viewer may not write company data.
+
+    Installed as an app-level dependency so it covers every current
+    and future company route, including routers whose hand-written
+    role tuples accidentally include a read-only role. Exemptions:
+    own notifications/favorites/personal views and Copilot chat
+    (see ``_READ_ONLY_WRITE_EXEMPT_SUFFIXES``). Own-profile and
+    preference routes live outside ``/procurement/companies/...``
+    and are unaffected. Platform-owner status grants nothing here:
+    only the membership role in the path company is consulted.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    parts = request.url.path.strip("/").split("/")
+    if len(parts) < 4 or parts[0] != "procurement" or parts[1] != "companies":
+        return
+    company_id = parts[2]
+    rest = "/" + "/".join(parts[3:])
+    if _read_only_write_exempt(rest):
+        return
+    user_id = _guard_user_id(request, db)
+    if user_id is None:
+        return
+    role = db.scalar(select(CompanyMembership.role).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id == user_id,
+        CompanyMembership.is_active.is_(True),
+    ))
+    if role in READ_ONLY_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{role}' is read-only and may not modify company data",
+        )

@@ -23,8 +23,8 @@ from app.security import get_current_user
 
 router=APIRouter(prefix="/procurement/companies/{company_id}/opening-balance-batches",tags=["Opening Balances"])
 Q4=Decimal("0.0001")
-READ_ROLES=("company_admin","accounts_manager","accounts_clerk")
-WRITE_ROLES=("company_admin","accounts_manager")
+READ_ROLES=("company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk")
+WRITE_ROLES=("company_admin","finance_manager","accounts_manager")
 BLOCKED_SYSTEM_KEYS={"inventory","accounts_receivable","accounts_payable","accruals",
     "payroll_payable","employee_reimbursements_payable","payroll_deductions_payable"}
 

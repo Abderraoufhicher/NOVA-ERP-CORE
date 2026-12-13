@@ -62,6 +62,8 @@ from app.procurement import infrastructure as infrastructure_models  # noqa: F40
 from app.procurement.materials import router as material_catalog_router
 from app.user_preferences import router as user_preferences_router
 from app.enterprise_foundation import router as enterprise_foundation_router
+from app.enterprise_productivity import router as enterprise_productivity_router
+from app.permissions import read_only_role_write_guard
 from app.procurement.enterprise_procurement import router as enterprise_procurement_router
 from app.procurement.enterprise_sales import router as enterprise_sales_router
 from app.procurement.enterprise_quality import router as enterprise_quality_router
@@ -116,6 +118,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
+    # Batch 7: auditor/board/viewer write guard on every route.
+    dependencies=[Depends(read_only_role_write_guard)],
     title="Nova Platform API",
     version="1.0.0",
     lifespan=lifespan,
@@ -197,6 +201,7 @@ app.include_router(copilot_router)
 app.include_router(material_catalog_router)
 app.include_router(user_preferences_router)
 app.include_router(enterprise_foundation_router)
+app.include_router(enterprise_productivity_router)
 app.include_router(enterprise_procurement_router)
 app.include_router(enterprise_sales_router)
 app.include_router(enterprise_quality_router)

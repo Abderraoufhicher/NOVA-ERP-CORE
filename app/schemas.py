@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.config import settings
+
 
 def validate_email_address(value: str) -> str:
     value = value.strip().lower()
@@ -17,9 +19,14 @@ def validate_email_address(value: str) -> str:
 
 
 def validate_password_strength(value: str) -> str:
+    """Configurable policy (batch 7); set-time only, never login."""
     if len(value.encode("utf-8")) > 72:
         raise ValueError("Password must be at most 72 UTF-8 bytes")
-
+    if len(value) < settings.password_min_length:
+        raise ValueError(
+            f"Password must be at least {settings.password_min_length} "
+            "characters long"
+        )
     if (
         not any(char.islower() for char in value)
         or not any(char.isupper() for char in value)
@@ -28,7 +35,10 @@ def validate_password_strength(value: str) -> str:
         raise ValueError(
             "Password must contain uppercase, lowercase, and numeric characters"
         )
-
+    if settings.password_require_symbol and not any(
+        not char.isalnum() for char in value
+    ):
+        raise ValueError("Password must contain a symbol character")
     return value
 
 
@@ -87,6 +97,16 @@ class VerifyEmailRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return validate_password_strength(value)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=72)
     new_password: str = Field(min_length=8, max_length=72)
 
     @field_validator("new_password")

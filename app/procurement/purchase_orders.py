@@ -45,7 +45,7 @@ def _now() -> datetime:
 router = APIRouter(prefix="/procurement", tags=["Purchase Orders"])
 
 CREATE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
-ISSUE_ROLES = ("company_admin", "procurement_manager")
+ISSUE_ROLES = ("company_admin", "procurement_manager", "general_manager")
 
 
 class PurchaseOrder(Base):
@@ -694,6 +694,13 @@ def create_purchase_order(
             after_state=_state(order),
         )
     )
+    from app.enterprise_foundation import notify_roles
+    notify_roles(
+        db, company_id=company_id, roles=ISSUE_ROLES,
+        type="purchase_order_approval",
+        title=f"Purchase order {order.po_number} is ready to issue",
+        entity_type="purchase_order", entity_id=order.id,
+        dedupe_key=f"po-draft:{order.id}", exclude_user_id=user.id)
 
     try:
         db.commit()
@@ -806,6 +813,13 @@ def issue_purchase_order(
             after_state=_state(order),
         )
     )
+    from app.enterprise_foundation import notify_user
+    notify_user(
+        db, company_id=company_id, user_id=order.created_by,
+        type="purchase_order_issued",
+        title=f"Purchase order {order.po_number} issued",
+        entity_type="purchase_order", entity_id=order.id,
+        dedupe_key=f"po-issued:{order.id}", exclude_user_id=user.id)
 
     db.commit()
     db.refresh(order)

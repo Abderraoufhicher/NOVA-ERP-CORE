@@ -25,7 +25,7 @@ router = APIRouter(
     prefix="/procurement/companies/{company_id}/banking/fx-revaluations",
     tags=["Bank FX Revaluation"],
 )
-WRITE_ROLES = ("company_admin", "accounts_manager")
+WRITE_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 Q4 = Decimal("0.0001")
 Q8 = Decimal("0.00000001")
 MAX_FX_AMOUNT = Decimal("99999999999999.9999")
@@ -34,7 +34,7 @@ MAX_FX_RATE = Decimal("9999999999.99999999")
 
 def _member(db: Session, company_id: str, user: User, write: bool = False):
     member = require_company_access(db, company_id, user, write=False)
-    allowed = WRITE_ROLES if write else ("company_admin", "accounts_manager", "accounts_clerk")
+    allowed = WRITE_ROLES if write else ("company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk")
     if member.role not in allowed:
         raise HTTPException(403, "You do not have permission to access bank FX revaluation")
     return member

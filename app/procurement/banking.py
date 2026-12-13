@@ -27,8 +27,9 @@ from app.procurement.bank_models import BankAccount, BankStatement, BankStatemen
 from app.security import get_current_user
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/banking", tags=["Banking & Reconciliation"])
-READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
-WRITE_ROLES = ("company_admin", "accounts_manager")
+# Batch 7 matrix: finance_manager operates, GM/board/auditor read.
+READ_ROLES = ("company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk")
+WRITE_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 Q4 = Decimal("0.0001")
 
 

@@ -32,14 +32,32 @@ from app.procurement.purchase_orders import PurchaseOrder
 from app.procurement.manual_purchase_orders import ManualPurchaseOrder
 
 
-PROCUREMENT_ROLES = {"company_admin", "procurement_manager", "procurement_user"}
-FINANCE_ROLES = {"company_admin", "finance_manager", "finance_user", "accountant", "accounts_clerk"}
-HR_ROLES = {"company_admin", "hr_manager", "hr_user"}
-INVENTORY_ROLES = {
-    "company_admin", "procurement_manager", "procurement_user",
-    "warehouse_manager", "warehouse_user", "operations_manager",
+# Batch 7: domains inherit the central permission matrix. Finance
+# and HR aggregates are narrower than plain module read (see
+# copilot_data.FINANCE_ROLES); salary data is never included.
+from app.permissions import PERMISSION_MATRIX as _MATRIX
+from app.permissions import role_has_access as _has
+
+
+def _roles_for(module):
+    return {role for role in _MATRIX if _has(role, module, "read")}
+
+
+PROCUREMENT_ROLES = _roles_for("procurement") - {"viewer"}
+FINANCE_ROLES = {
+    "company_admin", "finance_manager", "general_manager",
+    "board_member", "internal_auditor", "accounts_manager",
+    "accounts_clerk",
 }
-CUSTOM_MODULE_ROLES = {"company_admin", "department_manager"}
+HR_ROLES = {
+    "company_admin", "company_admin_limited", "hr_manager",
+    "general_manager", "board_member", "internal_auditor",
+}
+INVENTORY_ROLES = _roles_for("inventory") - {"viewer"}
+SALES_ROLES = _roles_for("sales")
+PROJECT_ROLES = _roles_for("projects")
+QUALITY_ROLES = _roles_for("quality")
+CUSTOM_MODULE_ROLES = {"company_admin", "general_manager"}
 
 
 def _count(db, model, company_id: str) -> int:
@@ -66,13 +84,12 @@ def company_intelligence_evidence(db, company_id: str, role: str) -> dict[str, A
     evidence: dict[str, Any] = {
         "scope": "Only this company; all records are read-only and filtered by company_id.",
         "domains": {},
-        "not_connected": ["Projects", "Sales and CRM", "Payroll", "General ledger", "Budgets and cash-flow forecasts"],
+        "not_connected": ["Payroll and individual salaries", "General ledger detail", "Budgets and cash-flow forecasts"],
     }
 
-    # Department labels and aggregate headcounts are organizational metadata,
-    # not individual HR records. Make this minimal view available to every
-    # authenticated company member while keeping names, leave reasons, balances,
-    # and other personal HR fields behind the HR role boundary.
+    # Department labels and aggregate headcounts are organizational
+    # metadata available to every member; names, leave reasons and
+    # balances stay behind the HR role boundary below.
     department_rows = db.execute(
         select(EmployeeProfile.department, func.count())
         .where(EmployeeProfile.company_id == company_id)
@@ -95,9 +112,9 @@ def company_intelligence_evidence(db, company_id: str, role: str) -> dict[str, A
         "department_count_from_employee_profiles": len(named_departments),
         "departments": named_departments,
         "source_note": (
-            "Departments are distinct non-empty labels on this company's employee profiles. "
-            "This is a recorded-data view, not a certified complete organization chart. "
-            "No employee names or individual HR details are included."
+            "Departments are distinct non-empty labels on this company's "
+            "employee profiles. No employee names or individual HR "
+            "details are included."
         ),
     }
 
@@ -351,6 +368,71 @@ def company_intelligence_evidence(db, company_id: str, role: str) -> dict[str, A
         }
     else:
         evidence["domains"]["inventory_warehousing"] = {"access": "not included for this role"}
+
+    if role in SALES_ROLES:
+        from app.procurement.enterprise_sales import SalesOrder
+        sales_rows = db.execute(
+            select(SalesOrder.status, SalesOrder.currency, func.count(),
+                   func.coalesce(func.sum(SalesOrder.total_amount), 0))
+            .where(SalesOrder.company_id == company_id)
+            .group_by(SalesOrder.status, SalesOrder.currency)
+            .order_by(SalesOrder.status, SalesOrder.currency)
+        ).all()
+        evidence["domains"]["sales"] = {
+            "sales_orders": _count(db, SalesOrder, company_id),
+            "orders_by_status_and_currency": [
+                {"status": str(status), "currency": str(currency),
+                 "count": int(count), "total_amount": str(total)}
+                for status, currency, count, total in sales_rows
+            ],
+        }
+    else:
+        evidence["domains"]["sales"] = {"access": "not included for this role"}
+
+    if role in PROJECT_ROLES:
+        from app.procurement.project_models import Project
+        project_domain: dict[str, Any] = {
+            "projects": _count(db, Project, company_id),
+            "projects_by_status": [
+                {"status": status, "count": count}
+                for status, count in _status_counts(db, Project, company_id)
+            ],
+        }
+        # Contract values only for profit-access roles (batch 4).
+        if role in {"company_admin", "general_manager", "finance_manager",
+                    "board_member", "internal_auditor"}:
+            value_rows = db.execute(
+                select(Project.currency, func.count(),
+                       func.coalesce(func.sum(Project.contract_value), 0),
+                       func.coalesce(func.sum(Project.approved_budget), 0))
+                .where(Project.company_id == company_id)
+                .group_by(Project.currency)
+                .order_by(Project.currency)
+            ).all()
+            project_domain["contract_and_budget_by_currency"] = [
+                {"currency": str(currency), "count": int(count),
+                 "contract_value": str(contract), "approved_budget": str(budget)}
+                for currency, count, contract, budget in value_rows
+            ]
+        evidence["domains"]["projects"] = project_domain
+    else:
+        evidence["domains"]["projects"] = {"access": "not included for this role"}
+
+    if role in QUALITY_ROLES:
+        try:
+            from app.procurement.quality_models import QualityInspection
+            evidence["domains"]["quality"] = {
+                "inspections": _count(db, QualityInspection, company_id),
+                "inspections_by_status": [
+                    {"status": status, "count": count}
+                    for status, count in _status_counts(
+                        db, QualityInspection, company_id)
+                ],
+            }
+        except Exception:
+            evidence["domains"]["quality"] = {"access": "not available"}
+    else:
+        evidence["domains"]["quality"] = {"access": "not included for this role"}
 
     if role in CUSTOM_MODULE_ROLES:
         modules = db.scalars(select(CompanyCustomModule).where(

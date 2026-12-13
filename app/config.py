@@ -110,6 +110,15 @@ class Settings(BaseSettings):
         le=120,
     )
 
+    # Password policy (batch 7). Applied only when a password is set
+    # (registration, reset, change) -- existing passwords keep
+    # working, so raising these never locks out current users,
+    # including the platform owner and company admins.
+    password_min_length: int = Field(default=10, ge=8, le=64)
+    password_require_symbol: bool = False
+    # Number of previous password hashes that may not be reused.
+    password_history_count: int = Field(default=5, ge=0, le=24)
+
     @field_validator("secret_key")
     @classmethod
     def reject_example_or_weak_secret(cls, value: str) -> str:

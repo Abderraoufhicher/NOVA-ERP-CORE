@@ -37,7 +37,7 @@ router = APIRouter(
     tags=["Procurement Award Decisions"],
 )
 
-DECISION_ROLES = ("company_admin", "procurement_manager")
+DECISION_ROLES = ("company_admin", "procurement_manager", "general_manager")
 WRITE_ROLES = (
     "company_admin",
     "procurement_manager",

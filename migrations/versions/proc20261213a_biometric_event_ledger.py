@@ -16,16 +16,16 @@ def upgrade():
         sa.Column("id", sa.String(length=36), primary_key=True),
         sa.Column("company_id", sa.String(length=36),
                   sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("attendance_module_id", sa.String(length=36),
-                  sa.ForeignKey("company_custom_modules.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("device_token_id", sa.String(length=36),
-                  sa.ForeignKey("company_biometric_device_tokens.id", ondelete="CASCADE"), nullable=False),
+        # These Developer extension tables are currently created from ORM metadata
+        # rather than Alembic history; keep string references here until their
+        # own schema migration is introduced.
+        sa.Column("attendance_module_id", sa.String(length=36), nullable=False),
+        sa.Column("device_token_id", sa.String(length=36), nullable=False),
         sa.Column("event_id", sa.String(length=160), nullable=False),
         sa.Column("employee_code", sa.String(length=40), nullable=False),
         sa.Column("event_type", sa.String(length=16), nullable=False),
         sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("attendance_record_id", sa.String(length=36),
-                  sa.ForeignKey("company_custom_records.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("attendance_record_id", sa.String(length=36), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint(
             "company_id", "device_token_id", "event_id",

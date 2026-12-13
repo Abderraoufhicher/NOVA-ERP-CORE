@@ -746,3 +746,49 @@ html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-alert
   background: var(--accent-soft) !important;
 }
 
+/* Assistant and developer surfaces inherit the selected accent and semantic feedback colors. */
+html body #root .app-shell.light .nova-company-content .nova-copilot-logo,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-logo {
+  color: #fff !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-copilot-msg.user,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-msg.user,
+html body #root .app-shell.light .nova-company-content .nova-copilot-send,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-send {
+  color: #fff !important;
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-copilot-send:hover,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-send:hover {
+  background: var(--accent-strong) !important;
+  border-color: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-copilot-send:focus-visible,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-send:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+html body #root .app-shell.light .nova-company-content .nova-copilot-prompt:hover,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-prompt:hover {
+  color: var(--accent-strong) !important;
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-copilot-error,
+html body #root .app-shell.dark .nova-company-content .nova-copilot-error,
+html body #root .app-shell.light .nova-company-content .nova-developer-error,
+html body #root .app-shell.dark .nova-company-content .nova-developer-error {
+  color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-developer-success,
+html body #root .app-shell.dark .nova-company-content .nova-developer-success {
+  color: var(--success) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-agent-alert,
+html body #root .app-shell.dark .nova-company-content .nova-agent-alert {
+  color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface)) !important;
+}
+

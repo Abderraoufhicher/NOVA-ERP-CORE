@@ -49,14 +49,15 @@ A single `app.company_id` value cannot safely represent all three domains. In pa
 
 ### A. Identity context before tenant context
 
-Introduce a transaction-local authenticated-actor context, distinct from tenant context:
+Introduce a transaction-local authenticated-actor context, distinct from tenant context. The first application implementation is now present:
 
-- After authentication has completed (including any API-key last-used commit), install the verified internal `user.id` as an actor context on the request Session.
-- Use it only for narrow self-identity and membership-resolution policies.
-- The membership resolver must expose only the authenticated actor's own membership rows and the minimum company status needed to validate access.
-- After company active-state, membership active-state, and action/role authorization pass, install `app.company_id`.
-- Tenant tables remain fail-closed when `app.company_id` is absent, malformed, or mismatched.
-- Actor and tenant context must be transaction-local and re-applied safely across transaction boundaries; neither may leak through pooled connections.
+- `app/db.py:set_actor_context()` binds a Session to one positive internal `user.id`, stores it in Session-local state, and sets PostgreSQL `app.user_id` with transaction-local `set_config(..., true)`.
+- The Session `after_begin` hook reapplies actor context first and tenant context second after each new transaction. It rejects switching the authenticated actor within one Session; tenant switching remains permitted only between completed transactions for explicitly authorized multi-company workflows.
+- Actor context is installed before membership resolution in the shared procurement membership helper, module-local RFQ/HR/tax/agent-control/copilot/infrastructure/developer/sender helpers, agent-event endpoints, `/auth/me`, company listing/bootstrap, and delegated-admin grant lookup.
+- API-key authentication's last-used commit still occurs before these route-level calls, so actor context is not erased by that commit.
+- The membership resolver must expose only the authenticated actor's own membership rows and the minimum company status needed to validate access. After company active-state, membership active-state, and action/role authorization pass, the application installs `app.company_id`.
+- Tenant tables remain fail-closed when `app.company_id` is absent, malformed, or mismatched. Actor and tenant context must not leak through pooled connections.
+- These GUCs are application-supplied context, not cryptographic identity: a database client with arbitrary SQL execution can set custom GUCs. RLS here is defense-in-depth against missing tenant filters, not a substitute for parameterized SQL, secure query construction, or the separate control-plane credential boundary.
 
 The actor context is not a substitute for authentication. It must be set only from the authenticated `User` object, never from request JSON, headers, query parameters, or client-selected GUC values.
 
@@ -128,20 +129,21 @@ The existing application helper hashes tokens and uses row locking; preserve tho
 ## Acceptance tests before any RLS migration
 
 1. Tenant request with no actor context cannot resolve a membership.
-2. Actor A can resolve only A's own memberships, including pending status where explicitly required.
-3. Actor A cannot enumerate another user's membership or company directory.
-4. Active member A can set tenant context for company A only after active company, membership, and role checks.
-5. A cannot read/write/delete company B rows, including child rows.
-6. Missing, malformed, or stale actor/tenant context fails closed.
-7. API-key authentication's last-used commit happens before actor/tenant context and cannot erase it.
-8. Reused pooled connections do not retain actor or tenant context across Sessions.
-9. Owner login and global identity remain functional without an active company membership.
-10. Owner control-plane routes work without granting the owner tenant-plane bypass.
-11. Delegated admins can perform only their explicit scopes and cannot approve, grant themselves scopes, or read tenant financial data.
-12. Both company approval paths atomically activate the company/membership and provision the same six default agent profiles; replay and concurrent approval are rejected safely.
-13. Public registration can create only pending identity/company/membership records and cannot create arbitrary tenant-owned records.
-14. Auth token flows remain one-time, purpose-bound, expiry-checked, and do not reveal unrelated token rows.
-15. Background workers and central services use explicit, auditable company-scoped jobs and do not receive global tenant bypass.
+2. Actor context is installed only from an authenticated internal `User.id`, cannot be switched within one Session, is reapplied transaction-locally, and does not leak to a new Session on a reused connection.
+3. Actor A can resolve only A's own memberships, including pending status where explicitly required.
+4. Actor A cannot enumerate another user's membership or company directory.
+5. Active member A can set tenant context for company A only after active company, membership, and role checks.
+6. A cannot read/write/delete company B rows, including child rows.
+7. Missing, malformed, or stale actor/tenant context fails closed.
+8. API-key authentication's last-used commit happens before actor/tenant context and cannot erase it.
+9. Reused pooled connections do not retain actor or tenant context across Sessions.
+10. Owner login and global identity remain functional without an active company membership.
+11. Owner control-plane routes work without granting the owner tenant-plane bypass.
+12. Delegated admins can perform only their explicit scopes and cannot approve, grant themselves scopes, or read tenant financial data.
+13. Both company approval paths atomically activate the company/membership and provision the same six default agent profiles; replay and concurrent approval are rejected safely.
+14. Public registration can create only pending identity/company/membership records and cannot create arbitrary tenant-owned records.
+15. Auth token flows remain one-time, purpose-bound, expiry-checked, and do not reveal unrelated token rows.
+16. Background workers and central services use explicit, auditable company-scoped jobs and do not receive global tenant bypass.
 
 ## Migration gate
 

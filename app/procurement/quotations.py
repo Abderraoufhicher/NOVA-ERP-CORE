@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import (
     Company,
@@ -115,6 +115,7 @@ def score_value(value):
 
 
 def require_company_access(db, company_id, user, write=False):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(404, "Company not found")

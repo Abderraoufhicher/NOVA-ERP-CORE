@@ -68,7 +68,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal, set_actor_context, set_tenant_context, assert_runtime_role_is_not_privileged
+from app.db import Base, engine, get_db, SessionLocal, set_actor_context, set_tenant_context, assert_runtime_role_is_not_privileged, assert_metadata_tables_exist
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import Company, CompanyMembership, ProcurementRFQ
 from app.order_service import (
@@ -121,6 +121,9 @@ async def lifespan(_app: FastAPI):
                 f"applied={sorted(applied_heads)}, expected={sorted(expected_heads)}. "
                 "Run 'alembic upgrade head' before starting the API."
             )
+        # A current Alembic revision does not prove legacy ORM-created tables
+        # were adopted into migration history. Verify every registered model table.
+        assert_metadata_tables_exist(engine, Base.metadata)
     else:
         # Lightweight local SQLite/dev tests may still create their schema
         # from ORM metadata; PostgreSQL never takes this path.

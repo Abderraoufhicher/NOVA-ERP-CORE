@@ -187,3 +187,14 @@ The worker uses `subprocess.run(..., stdout=PIPE, stderr=PIPE, timeout=...)`; th
 ### Scope and confidence
 
 This completes the textual scan of all 89 Alembic revision files for the listed RLS constructs and the source/test review of the developer runner worker. It does not constitute execution of migrations against PostgreSQL, inspection of live database catalogs, or proof of operating-system process isolation. The PostgreSQL integration and runtime tests remain required.
+
+
+## Tenant RLS design checkpoint and CI branch wiring (2026-12-13)
+
+A separate design document was added at `docs/security/TENANT_RLS_IMPLEMENTATION_DESIGN_20261213.md`. It records the proposed transaction-local context contract, tenant/control-plane separation, table classification, least-privilege role model, staged migration plan, and mandatory PostgreSQL test matrix. It is explicitly a design proposal, not an implementation or production approval.
+
+The automated test workflow's push and pull-request branch filters now include `security/tenant-isolation-hardening-20261213`, so subsequent commits on this branch are intended to receive the same PostgreSQL migration and test jobs.
+
+GitHub's workflow-runs lookup returned no push-triggered run for the latest branch checkpoint. Therefore, this wiring change is not being reported as a successful workflow execution. No test result is claimed for the latest branch commits.
+
+No tenant context helper, RLS policy, database role, Alembic migration, or runtime route behavior has been changed in this checkpoint. This is deliberate: route-level company selection and the API-key authentication commit must be reconciled before introducing transaction-local RLS enforcement.

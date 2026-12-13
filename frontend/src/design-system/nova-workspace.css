@@ -201,3 +201,103 @@
     padding: 12px;
   }
 }
+
+
+/* Procurement and supplier screens: replace legacy fixed brand surfaces with the
+   active workspace palette while retaining status and priority semantics. */
+.nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq, .nova-vendors) {
+  min-width: 0;
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq, .nova-vendors) :is(h2, h3, h4) {
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-proc-panel, .nova-proc-card, .nova-po, .nova-po-card,
+  .nova-quotes, .nova-quotes-card, .nova-quotes-result, .nova-rfq-panel,
+  .nova-rfq-card, .nv-detail, .nv-command, .nv-filter-panel) {
+  border-color: var(--nova-ui-border);
+  background-color: var(--nova-ui-surface);
+  color: var(--nova-ui-text);
+  box-shadow: var(--nova-ui-shadow-card);
+}
+.nova-company :is(.nova-proc-btn, .nova-po-btn, .nova-quotes-btn, .nova-rfq-btn) {
+  border-color: var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  color: var(--nova-ui-text);
+  background: var(--nova-ui-surface);
+}
+.nova-company :is(.nova-proc-btn, .nova-po-btn, .nova-quotes-btn, .nova-rfq-btn):not(.primary):not(.active):hover {
+  border-color: var(--nova-ui-brand);
+  background: var(--nova-ui-brand-soft);
+}
+.nova-company :is(.nova-proc-btn.primary, .nova-proc-btn.active,
+  .nova-po-btn.primary, .nova-quotes-btn.primary, .nova-rfq-btn.primary,
+  .nv-status-tabs button.active) {
+  border-color: var(--nova-ui-brand-strong);
+  color: #fff;
+  background: var(--nova-ui-brand);
+}
+.nova-company :is(.nova-proc-field, .nova-quotes-field, .nova-rfq-field,
+  .nova-po-field, .nv-filter-field) :is(input, select, textarea),
+.nova-company :is(.nova-proc-search, .nova-proc-filter, .nv-filter, .nv-command) :is(input, select) {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-color: var(--nova-ui-border);
+  border-radius: var(--nova-ui-radius-sm);
+  color: var(--nova-ui-text);
+  background: var(--nova-ui-input);
+  font: inherit;
+}
+.nova-company :is(.nova-proc-field, .nova-quotes-field, .nova-rfq-field,
+  .nova-po-field, .nv-filter-field) :is(input, select, textarea):focus-visible,
+.nova-company :is(.nova-proc-search, .nova-proc-filter, .nv-filter) :is(input, select):focus-visible {
+  outline: none;
+  border-color: var(--nova-ui-brand);
+  box-shadow: var(--nova-ui-focus-ring);
+}
+.nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq, .nova-vendors) :is(table th, table td) {
+  border-color: var(--nova-ui-border);
+  text-align: start;
+}
+.nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq, .nova-vendors) table th {
+  color: var(--nova-ui-muted);
+  background: var(--nova-ui-surface-muted);
+}
+.nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq, .nova-vendors) table td {
+  color: var(--nova-ui-text);
+}
+.nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq, .nova-vendors) table tbody tr:hover {
+  background: var(--nova-ui-surface-muted);
+}
+.nova-company .nv-table th {
+  background: var(--nova-ui-surface-muted);
+  color: var(--nova-ui-text);
+}
+.nova-company .nv-table tbody tr.selected {
+  background: var(--nova-ui-brand-soft);
+}
+.nova-company .nv-link {
+  color: var(--nova-ui-brand-strong);
+}
+.nova-company :is(.nova-proc-alert, .nova-po-alert, .nova-quotes-alert, .nova-rfq-alert).error {
+  color: var(--nova-ui-danger);
+}
+.nova-company :is(.nova-proc-alert, .nova-po-alert, .nova-quotes-alert, .nova-rfq-alert).success {
+  color: var(--nova-ui-success);
+}
+.nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq, .nova-vendors) :is(button, a, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--nova-ui-focus-ring);
+}
+.nova-company :is(.nova-proc-preview-dialog, .nova-po-preview-dialog, .nova-quotes-preview-dialog) {
+  border-color: var(--nova-ui-border);
+  background: var(--nova-ui-surface);
+  color: var(--nova-ui-text);
+}
+@media (max-width: 700px) {
+  .nova-company :is(.nova-proc, .nova-po, .nova-quotes, .nova-rfq) {
+    padding: 12px;
+    margin-inline: 0;
+  }
+}

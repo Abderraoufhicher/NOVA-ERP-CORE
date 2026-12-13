@@ -79,7 +79,7 @@ def _create_new_tables(bind):
             sa.ForeignKeyConstraint(["company_id", "variance_account_id"], ["ledger_accounts.company_id", "ledger_accounts.id"], name="fk_mfg_acct_config_company_variance", ondelete="RESTRICT"),
             sa.ForeignKeyConstraint(["company_id", "labor_clearing_account_id"], ["ledger_accounts.company_id", "ledger_accounts.id"], name="fk_mfg_acct_config_company_labor", ondelete="RESTRICT"),
         )
-    _ensure_index(bind, "manufacturing_accounting_configs", "ix_manufacturing_accounting_configs_overhead_clearing_account_id", ["overhead_clearing_account_id"])
+    _ensure_index(bind, "manufacturing_accounting_configs", "ix_mfg_acct_cfg_overhead_clearing_acct", ["overhead_clearing_account_id"])
     _ensure_index(bind, "manufacturing_accounting_configs", "ix_manufacturing_accounting_configs_grni_account_id", ["grni_account_id"])
     _ensure_index(bind, "manufacturing_accounting_configs", "ix_manufacturing_accounting_configs_variance_account_id", ["variance_account_id"])
     _ensure_index(bind, "manufacturing_accounting_configs", "ix_manufacturing_accounting_configs_machine_clearing_account_id", ["machine_clearing_account_id"])

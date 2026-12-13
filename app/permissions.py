@@ -277,6 +277,26 @@ def allowed_actions(role: str, module: str) -> frozenset:
     return actions
 
 
+#: Roles allowed to see manufacturing money values (production-order
+#: estimated/actual costing, BOM estimated cost, material/FG/time
+#: costs and rates). Narrower than manufacturing read: planners,
+#: supervisors, operators, sales, quality, warehouse, procurement,
+#: auditors and board members get quantities/dates/status only.
+#: ``accounts_manager`` is deliberately absent: the matrix gives it
+#: no manufacturing access at all, so adding it here would not be
+#: matrix-consistent (it keeps finance-module access instead).
+MANUFACTURING_COST_ROLES = frozenset({
+    "company_admin", "production_manager", "finance_manager",
+    "general_manager",
+})
+
+
+def can_view_manufacturing_costs(role: str) -> bool:
+    """True only for cost-authorized roles with manufacturing read."""
+    return (role in MANUFACTURING_COST_ROLES
+            and role_has_access(role, "manufacturing", "read"))
+
+
 def role_has_access(role: str, module: str, action: str) -> bool:
     """Pure matrix check; unknown role/module/action fails closed."""
     if action not in ACTIONS:

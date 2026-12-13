@@ -50,7 +50,8 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.enterprise_foundation import log_audit, notify_roles, notify_user
 from app.models import User
-from app.permissions import require_module_access
+from app.permissions import (
+    can_view_manufacturing_costs, require_module_access)
 from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
@@ -108,7 +109,7 @@ EXECUTE_ROLES = ("company_admin", "production_manager",
                  "production_supervisor", "production_operator")
 MANAGER_ROLES = ("company_admin", "production_manager")
 ACCOUNTING_ROLES = ("company_admin", "finance_manager",
-                    "accounts_manager", "production_manager")
+                    "production_manager")
 CONFIG_ROLES = ("company_admin", "finance_manager", "accounts_manager")
 EXECUTABLE_STATUSES = ("released", "in_progress", "partially_completed")
 
@@ -175,6 +176,32 @@ CONFIG_FIELDS = (
 )
 
 
+#: Money fields stripped server-side for manufacturing readers who
+#: are not cost-authorized (see app.permissions
+#: MANUFACTURING_COST_ROLES). Serializers default to no role, i.e.
+#: stripped, so a forgotten call site fails closed.
+ORDER_COST_FIELDS = (
+    "overhead_percent", "estimated_material_cost",
+    "estimated_labor_cost", "estimated_machine_cost",
+    "estimated_overhead_cost", "estimated_total_cost")
+REQUIREMENT_COST_FIELDS = ("estimated_unit_cost", "estimated_total_cost")
+OPERATION_COST_FIELDS = ("labor_rate_per_hour", "machine_rate_per_hour")
+MATERIAL_TXN_COST_FIELDS = ("unit_cost", "total_cost")
+FG_RECEIPT_COST_FIELDS = ("unit_cost", "total_value")
+TIME_ENTRY_COST_FIELDS = ("rate_per_hour", "cost", "overhead_cost")
+ACCOUNTING_COST_FIELDS = ("amount",)
+
+
+def _visible(fields, cost_fields, role):
+    if can_view_manufacturing_costs(role or ""):
+        return fields
+    return tuple(f for f in fields if f not in cost_fields)
+
+
+def _row_out(row, fields, cost_fields, role):
+    return _out(row, _visible(fields, cost_fields, role))
+
+
 def _access(db, company_id, user, action="read"):
     return require_module_access(
         db, company_id, user, "manufacturing", action)
@@ -236,8 +263,8 @@ def _operations(db, company_id, order_id):
     ).order_by(ManufacturingProductionOperation.sequence)).all())
 
 
-def _requirement_out(req):
-    out = _out(req, REQUIREMENT_FIELDS)
+def _requirement_out(req, role=None):
+    out = _row_out(req, REQUIREMENT_FIELDS, REQUIREMENT_COST_FIELDS, role)
     net_issued = _d(req.issued_quantity) - _d(req.returned_quantity)
     out["net_issued_quantity"] = _q(net_issued)
     out["wip_quantity"] = _q(
@@ -247,8 +274,8 @@ def _requirement_out(req):
     return out
 
 
-def _order_out(db, company_id, order, detail=False):
-    out = _out(order, ORDER_FIELDS)
+def _order_out(db, company_id, order, detail=False, role=None):
+    out = _row_out(order, ORDER_FIELDS, ORDER_COST_FIELDS, role)
     out["remaining_quantity"] = _q(
         _d(order.planned_quantity) - _d(order.produced_quantity))
     out["is_overdue"] = bool(
@@ -256,12 +283,13 @@ def _order_out(db, company_id, order, detail=False):
         and order.status not in ("completed", "closed", "cancelled"))
     if detail:
         out["requirements"] = [
-            _requirement_out(r)
+            _requirement_out(r, role)
             for r in _requirements(db, company_id, order.id)]
         out["operations"] = [
-            _out(op, OPERATION_FIELDS)
+            _row_out(op, OPERATION_FIELDS, OPERATION_COST_FIELDS, role)
             for op in _operations(db, company_id, order.id)]
-        out["costing"] = _costing_summary(db, company_id, order)
+        if can_view_manufacturing_costs(role or ""):
+            out["costing"] = _costing_summary(db, company_id, order)
     return out
 
 
@@ -719,7 +747,8 @@ def create_order(company_id: str, payload: OrderCreate,
            after={"order_number": order.order_number, "status": "draft"})
     _commit(db, "Order number already exists in this company")
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 @router.get("/production-orders")
@@ -730,7 +759,7 @@ def list_orders(company_id: str, status: str | None = None,
                 overdue: bool | None = None,
                 user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
-    _access(db, company_id, user, "read")
+    membership = _access(db, company_id, user, "read")
     stmt = select(ManufacturingProductionOrder).where(
         ManufacturingProductionOrder.company_id == company_id)
     for column, value in (
@@ -748,16 +777,17 @@ def list_orders(company_id: str, status: str | None = None,
     rows = db.scalars(stmt.order_by(
         ManufacturingProductionOrder.created_at,
         ManufacturingProductionOrder.id)).all()
-    return [_order_out(db, company_id, row) for row in rows]
+    return [_order_out(db, company_id, row, role=membership.role)
+            for row in rows]
 
 
 @router.get("/production-orders/{order_id}")
 def get_order(company_id: str, order_id: str,
               user: User = Depends(get_current_user),
               db: Session = Depends(get_db)):
-    _access(db, company_id, user, "read")
+    membership = _access(db, company_id, user, "read")
     return _order_out(db, company_id, _order(db, company_id, order_id),
-                      detail=True)
+                      detail=True, role=membership.role)
 
 
 @router.patch("/production-orders/{order_id}")
@@ -798,7 +828,8 @@ def update_order(company_id: str, order_id: str, payload: OrderUpdate,
         notify_production_delay(db, company_id, membership, user, order)
     _commit(db)
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 # ---------------------------------------------------------------- planning
@@ -960,7 +991,8 @@ def plan_order(company_id: str, order_id: str,
                 ("draft", "planned"), "planned")
     _commit(db)
     db.refresh(order)
-    out = _order_out(db, company_id, order, detail=True)
+    out = _order_out(db, company_id, order, detail=True,
+                     role=membership.role)
     out["missing_cost_items"] = result["missing_cost_items"]
     return out
 
@@ -989,7 +1021,8 @@ def approve_order(company_id: str, order_id: str,
         dedupe_key=f"mfg-approved:{order.id}", exclude_user_id=user.id)
     _commit(db)
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 @router.post("/production-orders/{order_id}/return-to-draft")
@@ -1009,7 +1042,8 @@ def return_to_draft(company_id: str, order_id: str,
                 reason=payload.reason if payload else None)
     _commit(db)
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 @router.post("/production-orders/{order_id}/start")
@@ -1025,7 +1059,8 @@ def start_order(company_id: str, order_id: str,
     _notify_if_overdue(db, company_id, order, user)
     _commit(db)
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 def _notify_if_overdue(db, company_id, order, user):
@@ -1499,14 +1534,16 @@ class MaterialTransactionInput(BaseModel):
 def list_material_transactions(company_id: str, order_id: str,
                                user: User = Depends(get_current_user),
                                db: Session = Depends(get_db)):
-    _access(db, company_id, user, "read")
+    membership = _access(db, company_id, user, "read")
     _order(db, company_id, order_id)
     rows = db.scalars(select(ManufacturingMaterialTransaction).where(
         ManufacturingMaterialTransaction.company_id == company_id,
         ManufacturingMaterialTransaction.production_order_id == order_id,
     ).order_by(ManufacturingMaterialTransaction.created_at,
                ManufacturingMaterialTransaction.id)).all()
-    return [_out(row, MATERIAL_TXN_FIELDS) for row in rows]
+    return [_row_out(row, MATERIAL_TXN_FIELDS,
+                     MATERIAL_TXN_COST_FIELDS, membership.role)
+            for row in rows]
 
 
 @router.post("/production-orders/{order_id}/material-transactions",
@@ -1618,8 +1655,10 @@ def create_material_transaction(company_id: str, order_id: str,
                   "transaction_ids": [t.id for t in txns]})
     _commit(db)
     return {
-        "transactions": [_out(t, MATERIAL_TXN_FIELDS) for t in txns],
-        "requirement": _requirement_out(req),
+        "transactions": [
+            _row_out(t, MATERIAL_TXN_FIELDS, MATERIAL_TXN_COST_FIELDS,
+                     membership.role) for t in txns],
+        "requirement": _requirement_out(req, membership.role),
         "order_status": order.status,
     }
 
@@ -1689,7 +1728,8 @@ def release_order(company_id: str, order_id: str,
         db, company_id, membership, user, order)
     _commit(db)
     db.refresh(order)
-    out = _order_out(db, company_id, order, detail=True)
+    out = _order_out(db, company_id, order, detail=True,
+                     role=membership.role)
     out["shortages"] = shortages
     return out
 
@@ -1716,7 +1756,8 @@ def complete_order(company_id: str, order_id: str,
     order.completed_at = datetime.now(timezone.utc)
     _commit(db)
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 @router.post("/production-orders/{order_id}/close")
@@ -1754,9 +1795,11 @@ def close_order(company_id: str, order_id: str,
     order.closed_at = datetime.now(timezone.utc)
     _commit(db)
     db.refresh(order)
-    out = _order_out(db, company_id, order, detail=True)
-    out["variance_accounting"] = _out(
-        variance_entry, ACCOUNTING_ENTRY_FIELDS)
+    out = _order_out(db, company_id, order, detail=True,
+                     role=membership.role)
+    out["variance_accounting"] = _row_out(
+        variance_entry, ACCOUNTING_ENTRY_FIELDS,
+        ACCOUNTING_COST_FIELDS, membership.role)
     return out
 
 
@@ -1812,7 +1855,8 @@ def cancel_order(company_id: str, order_id: str,
                  "be cancelled; complete and close it instead")
     _commit(db)
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 @router.post("/production-orders/{order_id}/reopen")
@@ -1862,7 +1906,8 @@ def reopen_order(company_id: str, order_id: str,
                 reason=payload.reason)
     _commit(db)
     db.refresh(order)
-    return _order_out(db, company_id, order, detail=True)
+    return _order_out(db, company_id, order, detail=True,
+                       role=membership.role)
 
 
 # --------------------------------------------------------------- operations
@@ -1926,7 +1971,8 @@ def start_operation(company_id: str, order_id: str, operation_id: str,
            after={"operation_id": operation.id,
                   "sequence": operation.sequence})
     _commit(db)
-    return _out(operation, OPERATION_FIELDS)
+    return _row_out(operation, OPERATION_FIELDS,
+                    OPERATION_COST_FIELDS, membership.role)
 
 
 @router.post("/production-orders/{order_id}/operations/{operation_id}/pause")
@@ -1945,7 +1991,8 @@ def pause_operation(company_id: str, order_id: str, operation_id: str,
            "manufacturing_production_order", order.id,
            after={"operation_id": operation.id})
     _commit(db)
-    return _out(operation, OPERATION_FIELDS)
+    return _row_out(operation, OPERATION_FIELDS,
+                    OPERATION_COST_FIELDS, membership.role)
 
 
 @router.post(
@@ -2010,7 +2057,8 @@ def complete_operation(company_id: str, order_id: str, operation_id: str,
                   "quantity_scrapped": _q(scrapped),
                   "inspection_id": inspection_id})
     _commit(db)
-    out = _out(operation, OPERATION_FIELDS)
+    out = _row_out(operation, OPERATION_FIELDS,
+                   OPERATION_COST_FIELDS, membership.role)
     out["inspection_id"] = inspection_id
     return out
 
@@ -2030,14 +2078,15 @@ class TimeEntryInput(BaseModel):
 def list_time_entries(company_id: str, order_id: str,
                       user: User = Depends(get_current_user),
                       db: Session = Depends(get_db)):
-    _access(db, company_id, user, "read")
+    membership = _access(db, company_id, user, "read")
     _order(db, company_id, order_id)
     rows = db.scalars(select(ManufacturingOperationTimeEntry).where(
         ManufacturingOperationTimeEntry.company_id == company_id,
         ManufacturingOperationTimeEntry.production_order_id == order_id,
     ).order_by(ManufacturingOperationTimeEntry.created_at,
                ManufacturingOperationTimeEntry.id)).all()
-    return [_out(row, TIME_ENTRY_FIELDS) for row in rows]
+    return [_row_out(row, TIME_ENTRY_FIELDS, TIME_ENTRY_COST_FIELDS,
+                     membership.role) for row in rows]
 
 
 @router.post("/production-orders/{order_id}/operations/{operation_id}"
@@ -2124,8 +2173,11 @@ def create_time_entry(company_id: str, order_id: str, operation_id: str,
                   "entry_type": payload.entry_type,
                   "minutes": _q(minutes), "cost": _q(cost)})
     _commit(db)
-    out = _out(entry, TIME_ENTRY_FIELDS)
-    out["accounting"] = _out(accounting, ACCOUNTING_ENTRY_FIELDS)
+    out = _row_out(entry, TIME_ENTRY_FIELDS, TIME_ENTRY_COST_FIELDS,
+                   membership.role)
+    out["accounting"] = _row_out(
+        accounting, ACCOUNTING_ENTRY_FIELDS, ACCOUNTING_COST_FIELDS,
+        membership.role)
     return out
 
 
@@ -2150,14 +2202,15 @@ class FinishedGoodsReceiptInput(BaseModel):
 def list_fg_receipts(company_id: str, order_id: str,
                      user: User = Depends(get_current_user),
                      db: Session = Depends(get_db)):
-    _access(db, company_id, user, "read")
+    membership = _access(db, company_id, user, "read")
     _order(db, company_id, order_id)
     rows = db.scalars(select(ManufacturingFinishedGoodsReceipt).where(
         ManufacturingFinishedGoodsReceipt.company_id == company_id,
         ManufacturingFinishedGoodsReceipt.production_order_id == order_id,
     ).order_by(ManufacturingFinishedGoodsReceipt.created_at,
                ManufacturingFinishedGoodsReceipt.id)).all()
-    return [_out(row, FG_RECEIPT_FIELDS) for row in rows]
+    return [_row_out(row, FG_RECEIPT_FIELDS, FG_RECEIPT_COST_FIELDS,
+                     membership.role) for row in rows]
 
 
 @router.post("/production-orders/{order_id}/finished-goods-receipts",
@@ -2348,9 +2401,12 @@ def create_fg_receipt(company_id: str, order_id: str,
                   "quality_hold_id": receipt.quality_hold_id,
                   "order_status": order.status})
     _commit(db)
-    out = _out(receipt, FG_RECEIPT_FIELDS)
+    out = _row_out(receipt, FG_RECEIPT_FIELDS, FG_RECEIPT_COST_FIELDS,
+                   membership.role)
     out["order_status"] = order.status
-    out["accounting"] = _out(accounting, ACCOUNTING_ENTRY_FIELDS)
+    out["accounting"] = _row_out(
+        accounting, ACCOUNTING_ENTRY_FIELDS, ACCOUNTING_COST_FIELDS,
+        membership.role)
     available, on_hand, reserved, held = _available(
         db, company_id, order.destination_warehouse_id, item.id,
         bin_record.id)
@@ -2364,8 +2420,12 @@ def create_fg_receipt(company_id: str, order_id: str,
 def get_costing(company_id: str, order_id: str,
                 user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
-    _access(db, company_id, user, "read")
+    membership = _access(db, company_id, user, "read")
     order = _order(db, company_id, order_id)
+    if not can_view_manufacturing_costs(membership.role):
+        raise HTTPException(
+            403, f"Role '{membership.role}' may not view "
+                 "manufacturing costs")
     return _costing_summary(db, company_id, order)
 
 

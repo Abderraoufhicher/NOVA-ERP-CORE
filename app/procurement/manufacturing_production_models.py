@@ -30,6 +30,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     JSON,
     Numeric,
     String,
@@ -130,6 +131,10 @@ class ManufacturingAccountingConfig(_Base, Base):
             ["company_id", "grni_account_id"],
             ["ledger_accounts.company_id", "ledger_accounts.id"],
             name="fk_mfg_acct_config_company_grni", ondelete="RESTRICT"),
+        # Explicit short name: the auto-generated index name for this
+        # column exceeds PostgreSQL's 63-character identifier limit.
+        Index("ix_mfg_acct_cfg_overhead_clearing_acct",
+              "overhead_clearing_account_id"),
     )
 
     wip_account_id: Mapped[str | None] = mapped_column(String(36), index=True)
@@ -138,7 +143,7 @@ class ManufacturingAccountingConfig(_Base, Base):
     machine_clearing_account_id: Mapped[str | None] = mapped_column(
         String(36), index=True)
     overhead_clearing_account_id: Mapped[str | None] = mapped_column(
-        String(36), index=True)
+        String(36))
     variance_account_id: Mapped[str | None] = mapped_column(
         String(36), index=True)
     cogs_account_id: Mapped[str | None] = mapped_column(String(36), index=True)

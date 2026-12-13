@@ -32,7 +32,8 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.enterprise_foundation import log_audit
 from app.models import User
-from app.permissions import require_module_access
+from app.permissions import (
+    can_view_manufacturing_costs, require_module_access)
 from app.procurement.finance_models import FixedAsset
 from app.procurement.inventory_models import (
     InventoryItem,
@@ -1336,8 +1337,12 @@ def estimated_cost(company_id: str, bom_id: str,
                    as_of: date | None = None,
                    user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
-    _access(db, company_id, user, "read")
+    membership = _access(db, company_id, user, "read")
     bom = _get(db, company_id, ManufacturingBom, bom_id, "BOM")
+    if not can_view_manufacturing_costs(membership.role):
+        raise HTTPException(
+            403, f"Role '{membership.role}' may not view "
+                 "manufacturing costs")
     company = db.scalar(select(Company).where(Company.id == company_id))
     currency = company.currency if company else "AED"
     missing: set[str] = set()

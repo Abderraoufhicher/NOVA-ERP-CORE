@@ -20,7 +20,8 @@ from uuid import uuid4
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Date, DateTime, ForeignKey,
-    ForeignKeyConstraint, JSON, Numeric, String, Text, UniqueConstraint,
+    ForeignKeyConstraint, Index, JSON, Numeric, String, Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -108,6 +109,10 @@ class ManufacturingAutomationConfig(_Base, Base):
              "manufacturing_production_lines.id"],
             name="fk_mfg_auto_config_company_factory_line",
             ondelete="RESTRICT"),
+        # Explicit short name: auto-generated name exceeds
+        # PostgreSQL's 63-character identifier limit.
+        Index("ix_mfg_auto_cfg_default_dest_wh",
+              "default_destination_warehouse_id"),
     )
 
     enabled: Mapped[bool] = mapped_column(
@@ -140,7 +145,7 @@ class ManufacturingAutomationConfig(_Base, Base):
     default_source_warehouse_id: Mapped[str | None] = mapped_column(
         String(36), index=True)
     default_destination_warehouse_id: Mapped[str | None] = mapped_column(
-        String(36), index=True)
+        String(36))
     default_factory_id: Mapped[str | None] = mapped_column(
         String(36), index=True)
     default_production_line_id: Mapped[str | None] = mapped_column(

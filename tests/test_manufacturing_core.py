@@ -378,7 +378,7 @@ def test_multi_level_estimated_cost_rollup(ctx):
     # SUB ops (2 batches x60 + 20x30)=720min=12h x60=720; SUB total
     # 1260 (63/unit). FG: SUB 1260 + RAW2 10x5=50 + ops 600min x30/h
     # =300. Total 1610, unit 161.
-    _auth(ctx, "planner_a")
+    _auth(ctx, "prod_mgr_a")
     estimate = client.get(
         f"{base}/boms/{fg_bom['id']}/estimated-cost",
         params={"quantity": "10", "as_of": "2026-06-01"})
@@ -400,7 +400,7 @@ def test_multi_level_estimated_cost_rollup(ctx):
 def test_estimated_cost_missing_wac_is_honest(ctx):
     bom = _bom(ctx, "FG", [_line(ctx, "NOCOST", 3), _line(ctx, "RAW1", 1)])
     assert bom.status_code == 201, bom.text
-    _auth(ctx, "planner_a")
+    _auth(ctx, "prod_mgr_a")
     estimate = ctx["client"].get(
         f"{_base(ctx)}/boms/{bom.json()['id']}/estimated-cost",
         params={"quantity": "2", "as_of": "2026-06-01"})
@@ -449,7 +449,7 @@ def test_version_effective_overlap_and_immutability(ctx):
     # (v1 obsolete), so FG as a component falls back to WAC/missing.
     parent = _bom(ctx, "SUB", [_line(ctx, "FG", 1)], version=1)
     assert parent.status_code == 201, parent.text
-    _auth(ctx, "planner_a")
+    _auth(ctx, "prod_mgr_a")
     estimate = client.get(
         f"{base}/boms/{parent.json()['id']}/estimated-cost",
         params={"quantity": "1", "as_of": "2026-03-01"}).json()

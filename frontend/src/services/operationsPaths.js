@@ -42,9 +42,11 @@ export const MFG_EXECUTE_ROLES = [
   "production_operator"];
 export const MFG_MANAGER_ROLES = ["company_admin", "production_manager"];
 export const MFG_PROCESS_ROLES = MFG_MASTER_WRITE_ROLES;
-// Cost visibility in the UI is narrower than the API read gate:
-// estimated/actual costs, rates and accounting entries render only
-// for these roles. Sales fulfillment never carries costs at all.
+// Cost visibility mirrors the server gate (M6,
+// MANUFACTURING_COST_ROLES in app/permissions.py): estimated/actual
+// costs, rates and accounting entries render only for these roles,
+// and the API strips/403s them for everyone else. Sales fulfillment
+// never carries costs at all.
 export const MFG_COST_VIEW_ROLES = [
   "company_admin", "production_manager", "finance_manager",
   "general_manager"];

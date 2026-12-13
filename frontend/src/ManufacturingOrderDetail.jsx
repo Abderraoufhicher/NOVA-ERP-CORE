@@ -19,9 +19,9 @@ import {
 // Production-order detail (batch M5 over M2): lifecycle actions,
 // material requirements/transactions, operations + time entries,
 // finished-goods receipts with quality inspection/hold references,
-// and costing restricted to production/finance roles. The detail
-// payload embeds costing for every manufacturing reader, so cost
-// rendering is gated here and never shown to other roles.
+// and costing restricted to cost-authorized roles. The server
+// strips cost fields for other manufacturing readers (M6); the
+// rendering gate here is defense in depth.
 const labels = {
   ar: {
     title: "أمر إنتاج", planned: "المخطط", produced: "المنتج",

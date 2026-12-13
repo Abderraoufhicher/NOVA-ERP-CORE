@@ -87,7 +87,7 @@ def _create_new_tables(bind):
             sa.UniqueConstraint("company_id", "id", name="uq_mfg_auto_config_company_id"),
         )
     _ensure_index(bind, "manufacturing_automation_configs", "ix_manufacturing_automation_configs_company_id", ["company_id"])
-    _ensure_index(bind, "manufacturing_automation_configs", "ix_manufacturing_automation_configs_default_destination_warehouse_id", ["default_destination_warehouse_id"])
+    _ensure_index(bind, "manufacturing_automation_configs", "ix_mfg_auto_cfg_default_dest_wh", ["default_destination_warehouse_id"])
     _ensure_index(bind, "manufacturing_automation_configs", "ix_manufacturing_automation_configs_default_factory_id", ["default_factory_id"])
     _ensure_index(bind, "manufacturing_automation_configs", "ix_manufacturing_automation_configs_default_production_line_id", ["default_production_line_id"])
     _ensure_index(bind, "manufacturing_automation_configs", "ix_manufacturing_automation_configs_default_source_warehouse_id", ["default_source_warehouse_id"])

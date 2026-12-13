@@ -42,6 +42,10 @@ def ctx():
         "supervisor_a": ("a", "production_supervisor"),
         "operator_a": ("a", "production_operator"),
         "finance_a": ("a", "finance_manager"),
+        "gm_a": ("a", "general_manager"),
+        "sales_a": ("a", "sales_user"),
+        "quality_a": ("a", "quality_user"),
+        "accounts_a": ("a", "accounts_manager"),
         "auditor_a": ("a", "internal_auditor"),
         "hr_a": ("a", "hr_manager"),
         "admin_b": ("b", "company_admin"),
@@ -301,7 +305,14 @@ def test_lifecycle_partial_quality_costing_and_accounting(ctx):
     assert Decimal(raw1["required_quantity"]) == Decimal("22")
     assert Decimal(raw1["reserved_quantity"]) == Decimal("22")
     assert Decimal(raw2["required_quantity"]) == Decimal("10")
-    # Estimate: material 270, labor 90, machine 45, overhead 13.5.
+    # Planner release response carries no cost fields (M6 gate);
+    # estimate read back as production manager: material 270,
+    # labor 90, machine 45, overhead 13.5.
+    assert "estimated_total_cost" not in order
+    assert "costing" not in order
+    _auth(ctx, "mgr_a")
+    order = client.get(
+        f"{base}/production-orders/{order['id']}").json()
     assert Decimal(order["estimated_material_cost"]) == Decimal("270")
     assert Decimal(order["estimated_labor_cost"]) == Decimal("90")
     assert Decimal(order["estimated_machine_cost"]) == Decimal("45")
@@ -390,8 +401,15 @@ def test_lifecycle_partial_quality_costing_and_accounting(ctx):
     assert receipt.status_code == 201, receipt.text
     receipt = receipt.json()
     assert receipt["order_status"] == "partially_completed"
-    assert Decimal(receipt["unit_cost"]) == Decimal("41.5")
-    assert Decimal(receipt["total_value"]) == Decimal("207.5")
+    # Supervisor receipt response is cost-free; values via manager.
+    assert "unit_cost" not in receipt and "total_value" not in receipt
+    _auth(ctx, "mgr_a")
+    fg = client.get(
+        f"{base}/production-orders/{order['id']}"
+        "/finished-goods-receipts").json()
+    assert Decimal(fg[0]["unit_cost"]) == Decimal("41.5")
+    assert Decimal(fg[0]["total_value"]) == Decimal("207.5")
+    _auth(ctx, "supervisor_a")
     assert receipt["inspection_id"] and receipt["quality_hold_id"]
     # Rejected unit is on hand but NOT available.
     assert Decimal(receipt["stock"]["on_hand"]) == Decimal("5")
@@ -658,3 +676,99 @@ def test_cross_company_adversarial(ctx):
     fetched = client.get(
         f"{_base(ctx)}/production-orders/{order['id']}").json()
     assert fetched["status"] == "released"
+
+
+def test_cost_fields_gated_to_cost_authorized_roles(ctx):
+    """M6: costing/detail/BOM estimated-cost server-side gate."""
+    order, _ = _released_order(ctx)
+    client, base = ctx["client"], _base(ctx)
+    oid, bom_id = order["id"], order["bom_id"]
+    req = order["requirements"][0]
+    operation = order["operations"][0]
+    # Populate material/time/FG cost-bearing subresources.
+    issued = _material(ctx, oid, req["id"], "issue", "1")
+    assert issued.status_code == 201, issued.text
+    assert "unit_cost" not in issued.json()["transactions"][0]
+    assert "estimated_unit_cost" not in issued.json()["requirement"]
+    _auth(ctx, "operator_a")
+    entry = client.post(
+        f"{base}/production-orders/{oid}/operations/"
+        f"{operation['id']}/time-entries",
+        json={"entry_type": "labor", "minutes": "60"})
+    assert entry.status_code == 201, entry.text
+    assert "cost" not in entry.json()
+    assert "amount" not in entry.json()["accounting"]
+    _auth(ctx, "supervisor_a")
+    receipt = client.post(
+        f"{base}/production-orders/{oid}/finished-goods-receipts",
+        json={"accepted_quantity": "1"})
+    assert receipt.status_code == 201, receipt.text
+    assert "unit_cost" not in receipt.json()
+
+    order_cost_keys = {
+        "overhead_percent", "estimated_material_cost",
+        "estimated_labor_cost", "estimated_machine_cost",
+        "estimated_overhead_cost", "estimated_total_cost", "costing"}
+    # Manufacturing readers without cost authorization: detail/list
+    # succeed cost-free, costing + estimated-cost are 403.
+    for who in ("planner_a", "supervisor_a", "operator_a", "sales_a",
+                "quality_a", "auditor_a"):
+        _auth(ctx, who)
+        detail = client.get(f"{base}/production-orders/{oid}")
+        assert detail.status_code == 200, (who, detail.text)
+        detail = detail.json()
+        assert not (order_cost_keys & detail.keys()), who
+        assert detail["status"] and detail["requirements"], who
+        for requirement in detail["requirements"]:
+            assert "estimated_unit_cost" not in requirement, who
+            assert "estimated_total_cost" not in requirement, who
+        for op in detail["operations"]:
+            assert "labor_rate_per_hour" not in op, who
+            assert "machine_rate_per_hour" not in op, who
+        listed = client.get(f"{base}/production-orders").json()
+        assert listed and not (order_cost_keys & listed[0].keys()), who
+        assert client.get(
+            f"{base}/production-orders/{oid}/costing"
+        ).status_code == 403, who
+        assert client.get(
+            f"{base}/boms/{bom_id}/estimated-cost"
+        ).status_code == 403, who
+        txns = client.get(
+            f"{base}/production-orders/{oid}/material-transactions"
+        ).json()
+        assert txns and "unit_cost" not in txns[0], who
+        assert "total_cost" not in txns[0], who
+        entries = client.get(
+            f"{base}/production-orders/{oid}/time-entries").json()
+        assert entries and "cost" not in entries[0], who
+        assert "rate_per_hour" not in entries[0], who
+        receipts = client.get(
+            f"{base}/production-orders/{oid}/finished-goods-receipts"
+        ).json()
+        assert receipts and "unit_cost" not in receipts[0], who
+        assert "total_value" not in receipts[0], who
+    # Cost-authorized roles see everything.
+    for who in ("admin_a", "mgr_a", "finance_a", "gm_a"):
+        _auth(ctx, who)
+        detail = client.get(f"{base}/production-orders/{oid}").json()
+        assert order_cost_keys <= detail.keys(), who
+        assert Decimal(detail["estimated_total_cost"]) > 0, who
+        assert detail["costing"]["estimated"]["total"], who
+        costing = client.get(f"{base}/production-orders/{oid}/costing")
+        assert costing.status_code == 200, (who, costing.text)
+        estimate = client.get(f"{base}/boms/{bom_id}/estimated-cost")
+        assert estimate.status_code == 200, (who, estimate.text)
+        assert Decimal(estimate.json()["total_cost"]) > 0, who
+    # accounts_manager has no manufacturing matrix access at all:
+    # no detail, no costing, no estimated cost, no accounting post
+    # (which returns the costing summary).
+    _auth(ctx, "accounts_a")
+    assert client.get(
+        f"{base}/production-orders/{oid}").status_code == 403
+    assert client.get(
+        f"{base}/production-orders/{oid}/costing").status_code == 403
+    assert client.get(
+        f"{base}/boms/{bom_id}/estimated-cost").status_code == 403
+    assert client.post(
+        f"{base}/production-orders/{oid}/accounting/post"
+    ).status_code == 403

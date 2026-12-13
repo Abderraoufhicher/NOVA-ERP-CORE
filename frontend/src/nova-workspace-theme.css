@@ -740,11 +740,39 @@ html body #root .app-shell.dark .nova-company-content .nova-inventory .operation
   border-color: var(--border) !important;
   background: var(--accent-soft) !important;
 }
-html body #root .app-shell.light .nova-company-content .nova-inventory .inv-alert:not(.inv-success):not(.inv-error),
-html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-alert:not(.inv-success):not(.inv-error) {
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-alert.inv-info,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-alert.inv-info {
+  color: var(--text) !important;
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border)) !important;
   background: var(--accent-soft) !important;
 }
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-alert.inv-warning,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-alert.inv-warning {
+  color: var(--warning, #a66b16) !important;
+  border-color: color-mix(in srgb, var(--warning, #a66b16) 28%, var(--border)) !important;
+  background: color-mix(in srgb, var(--warning, #a66b16) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-alert:not(.inv-success):not(.inv-info):not(.inv-warning),
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-alert:not(.inv-success):not(.inv-info):not(.inv-warning) {
+  color: var(--danger) !important;
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--border)) !important;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-success,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-success,
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-ok,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-ok {
+  color: var(--success) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-success,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-success {
+  background: color-mix(in srgb, var(--success) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-low,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-low {
+  color: var(--warning, #a66b16) !important;
+}
+
 
 /* Assistant and developer surfaces inherit the selected accent and semantic feedback colors. */
 html body #root .app-shell.light .nova-company-content .nova-copilot-logo,

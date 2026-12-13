@@ -10,6 +10,7 @@ on:
       - fix/accounts-asi-one-audit
       - security/critical-audit-remediation-20261212-pr43
       - infra/cloudflare-migration-20261213
+      - security/biometric-attendance-idempotency-20261213
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"
@@ -21,6 +22,7 @@ on:
       - fix/central-platform-hardening-20261211
       - fix/accounts-asi-one-audit
       - security/critical-audit-remediation-20261212-pr43
+      - security/tenant-isolation-hardening-20261213
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"

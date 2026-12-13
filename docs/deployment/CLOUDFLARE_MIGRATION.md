@@ -61,3 +61,15 @@ Starting point: `security/critical-audit-remediation-20261212-pr43`
 - The application has explicit company membership checks in procurement routes, but those checks do not replace database-level RLS context. Before Cloudflare preview, trace all protected tables and policies, then implement and test transaction-scoped tenant context or the approved fail-closed alternative on a separate security-reviewed change. Do not weaken FORCE RLS or introduce a pool/proxy that breaks transaction-local settings.
 
 These findings are source-level observations. They do not establish that any deployed environment is currently secure or insecure; the actual database policies and runtime behavior still require controlled verification.
+
+
+## Frontend routing details confirmed
+
+- The current Cloudflare Pages Function is `frontend/functions/api/[[path]].js`. It forwards `/api/*` to the hard-coded Render origin `https://nova-api-xpv0.onrender.com`, preserves the query string and request method/body, and returns a controlled 502 on upstream failure.
+- The current API base resolver uses same-origin `/api` for `.pages.dev` and `app.nova-erp.io`; other hosts default to the Render API unless Vite environment overrides are supplied.
+- The existing `NOVA Automated Tests` workflow has a push trigger for this migration branch. Its pull-request trigger is based on target branches and already includes `fix/accounts-asi-one-audit`, the intended base branch.
+- No Wrangler config or Worker Static Assets entrypoint has been added. The Pages Function is not yet an API proxy to a Cloudflare Container. Do not change the hard-coded upstream until a preview API hostname and its secrets/configuration are ready.
+
+## RLS verification boundary
+
+The current `get_db()` implementation in `app/db.py` only creates and closes a SQLAlchemy session; it does not itself establish tenant context. No RLS migration file appears in this branch's `migrations/versions` directory. This is not proof that no route-level context exists, nor proof of the deployed database policy state. It means the complete context lifecycle and the separate fail-closed RLS work must be reviewed together before any database proxy or container cutover. Keep that security work on its own branch until explicitly reconciled; do not cherry-pick or merge it into this migration branch automatically.

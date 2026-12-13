@@ -563,6 +563,21 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     hr_inbox = client.get(f"/procurement/companies/{ids['a']}/hr/leave-requests")
     assert hr_inbox.status_code == 200
     assert any(row["id"] == leave_id for row in hr_inbox.json())
+    # An unrelated module deliberately repeats the employee email and balance
+    # field; leave approval must not synchronize into this module.
+    unrelated_hr = client.post(
+        f"/procurement/companies/{ids['a']}/developer/modules",
+        json={"name": "Unrelated Payroll Notes", "fields": [
+            {"key": "email", "label": "Email", "type": "text"},
+            {"key": "annual_leave_balance", "label": "Balance", "type": "number"},
+        ]},
+    )
+    assert unrelated_hr.status_code == 201
+    unrelated_hr_record = client.post(
+        f"/procurement/companies/{ids['a']}/developer/modules/{unrelated_hr.json()['id']}/records",
+        json={"data": {"email": "owner-a@example.com", "annual_leave_balance": 99}},
+    )
+    assert unrelated_hr_record.status_code == 201
     final_approved = client.post(
         f"/procurement/companies/{ids['a']}/hr/leave-requests/{leave_id}/hr-decision",
         json={"decision": "approve", "note": "Final HR approval"},
@@ -580,6 +595,12 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     owner_notifications = client.get(f"/procurement/companies/{ids['a']}/hr/notifications")
     assert owner_notifications.status_code == 200
     assert any(row["request_id"] == leave_id for row in owner_notifications.json())
+
+    unrelated_after = client.get(
+        f"/procurement/companies/{ids['a']}/developer/modules/{unrelated_hr.json()['id']}/records"
+    )
+    assert unrelated_after.status_code == 200
+    assert unrelated_after.json()[0]["data"]["annual_leave_balance"] == 99
 
     employee_rows = client.get(
         f"/procurement/companies/{ids['a']}/developer/modules/{module_id}/records"
@@ -614,6 +635,20 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     })
     assert check_out.status_code == 201, check_out.text
     assert check_out.json()["record"]["data"]["check_out"] == "17:05:00"
+    duplicate_employee = client.post(
+        f"/procurement/companies/{ids['a']}/developer/modules/{module_id}/records",
+        json={"data": {
+            "employee_name": "Duplicate Employee", "employee_code": "E-001",
+            "email": "duplicate@example.com", "annual_leave_balance": 5,
+            "employment_status": "Active",
+        }},
+    )
+    assert duplicate_employee.status_code == 201
+    ambiguous_employee = client.post(punch_url, headers={"X-Company-Device-Token": device_token}, json={
+        **check_in_payload, "employee_code": "E-001", "event_id": "evt-ambiguous-employee",
+        "timestamp": "2026-12-10T09:00:00+04:00",
+    })
+    assert ambiguous_employee.status_code == 409
     auth(client, tokens["owner"])
 
     repeated = client.post(

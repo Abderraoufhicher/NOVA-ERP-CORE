@@ -12,7 +12,7 @@ import hmac
 
 from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, select
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, UniqueConstraint, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db import Base, get_db, set_actor_context, set_tenant_context
@@ -69,6 +69,23 @@ class CompanyBiometricDeviceToken(Base):
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+class CompanyBiometricEvent(Base):
+    __tablename__ = "company_biometric_events"
+    __table_args__ = (
+        UniqueConstraint("company_id", "device_token_id", "event_id",
+                         name="uq_biometric_event_company_device_event"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    attendance_module_id: Mapped[str] = mapped_column(ForeignKey("company_custom_modules.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_token_id: Mapped[str] = mapped_column(ForeignKey("company_biometric_device_tokens.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    employee_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attendance_record_id: Mapped[str | None] = mapped_column(ForeignKey("company_custom_records.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
 
 
 class FieldDefinition(BaseModel):
@@ -169,6 +186,49 @@ def module_or_404(db: Session, company_id: str, module_id: str, include_drafts: 
     if item is None:
         raise HTTPException(404, "Custom module not found")
     return item
+
+
+def resolve_hr_employee_module(db: Session, company_id: str, attendance_module_id: str | None = None):
+    """Resolve the employee directory only through its approved generated HR request."""
+    requests = db.scalars(select(CompanyDevelopmentRequest).where(
+        CompanyDevelopmentRequest.company_id == company_id,
+        CompanyDevelopmentRequest.status == "approved_for_sandbox",
+    )).all()
+    matches = []
+    for request in requests:
+        plan = request.proposed_plan or {}
+        employee_module_id = plan.get("sandbox_module_id")
+        related_ids = plan.get("related_module_ids") or []
+        if not employee_module_id:
+            continue
+        if attendance_module_id is not None and attendance_module_id not in related_ids:
+            continue
+        employee_module = db.scalar(select(CompanyCustomModule).where(
+            CompanyCustomModule.id == employee_module_id,
+            CompanyCustomModule.company_id == company_id,
+            CompanyCustomModule.is_active.is_(True),
+            CompanyCustomModule.is_published.is_(True),
+        ))
+        if employee_module is None:
+            continue
+        keys = {field.get("key") for field in (employee_module.fields or []) if isinstance(field, dict)}
+        if not {"employee_code", "employment_status"}.issubset(keys):
+            continue
+        if attendance_module_id is not None:
+            attendance_module = db.scalar(select(CompanyCustomModule).where(
+                CompanyCustomModule.id == attendance_module_id,
+                CompanyCustomModule.company_id == company_id,
+                CompanyCustomModule.is_active.is_(True),
+                CompanyCustomModule.is_published.is_(True),
+            ))
+            attendance_keys = {field.get("key") for field in (attendance_module.fields or []) if isinstance(field, dict)} if attendance_module else set()
+            if not {"employee_code", "date", "check_in", "check_out", "biometric_event_ids"}.issubset(attendance_keys):
+                continue
+        matches.append(employee_module)
+    unique = {item.id: item for item in matches}
+    if len(unique) > 1:
+        raise HTTPException(409, "More than one approved HR employee directory is linked to this attendance workflow")
+    return next(iter(unique.values()), None)
 
 
 def validate_data(module: CompanyCustomModule, data: dict):
@@ -542,31 +602,64 @@ def ingest_biometric_punch(
         raise HTTPException(422, "Timestamp must be ISO 8601")
     if event_time.tzinfo is None:
         raise HTTPException(422, "Timestamp must include a timezone")
+
+    employee_module = resolve_hr_employee_module(db, company_id, attendance_module_id=module_id)
+    if employee_module is None:
+        raise HTTPException(409, "This attendance module is not linked to an approved HR employee directory")
+    employee_rows = db.scalars(select(CompanyCustomRecord).where(
+        CompanyCustomRecord.company_id == company_id,
+        CompanyCustomRecord.module_id == employee_module.id,
+    )).all()
+    employee_matches = [
+        row for row in employee_rows
+        if row.data.get("employee_code") == payload.employee_code
+        and row.data.get("employment_status") == "Active"
+    ]
+    if not employee_matches:
+        raise HTTPException(422, "Active employee code was not found in the linked employee directory")
+    if len(employee_matches) != 1:
+        raise HTTPException(409, "Employee code is duplicated in the linked employee directory")
+
+    # Serialize all events for the same employee/day, including the first insert
+    # when no attendance row exists yet. PostgreSQL transaction locks are required
+    # for the production concurrency guarantee; the unique event key is the
+    # cross-worker idempotency boundary.
+    attendance_date = event_time.date().isoformat()
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        lock_key = f"biometric:{company_id}:{module_id}:{payload.employee_code}:{attendance_date}"
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"), {"lock_key": lock_key})
+
+    existing_event = db.scalar(select(CompanyBiometricEvent).where(
+        CompanyBiometricEvent.company_id == company_id,
+        CompanyBiometricEvent.device_token_id == device.id,
+        CompanyBiometricEvent.event_id == payload.event_id,
+    ))
+    if existing_event is not None:
+        existing_record = db.get(CompanyCustomRecord, existing_event.attendance_record_id) if existing_event.attendance_record_id else None
+        if existing_record is None:
+            raise HTTPException(409, "The biometric event was already accepted but its attendance record is unavailable")
+        return {"record": record_out(existing_record), "duplicate": True}
+
+    # Backward compatibility for events accepted before the event ledger existed.
     rows = db.scalars(select(CompanyCustomRecord).where(
         CompanyCustomRecord.company_id == company_id,
         CompanyCustomRecord.module_id == module_id,
     )).all()
-    duplicate = next((row for row in rows if f"|{payload.event_id}|" in (row.data.get("biometric_event_ids") or "")), None)
-    if duplicate is not None:
-        return {"record": record_out(duplicate), "duplicate": True}
-    attendance_date = event_time.date().isoformat()
-    employee_row = next((
-        row for row in db.scalars(select(CompanyCustomRecord).where(
-            CompanyCustomRecord.company_id == company_id,
-        )).all()
-        if row.data.get("employee_code") == payload.employee_code
-        and row.data.get("employment_status") == "Active"
-    ), None)
-    if employee_row is None:
-        raise HTTPException(422, "Active employee code was not found in this company")
-    day_row = next((
+    legacy_duplicate = next((row for row in rows if f"|{payload.event_id}|" in (row.data.get("biometric_event_ids") or "")), None)
+    if legacy_duplicate is not None:
+        return {"record": record_out(legacy_duplicate), "duplicate": True}
+
+    day_rows = [
         row for row in rows
         if row.data.get("employee_code") == payload.employee_code
         and row.data.get("date") == attendance_date
-    ), None)
+    ]
+    if len(day_rows) > 1:
+        raise HTTPException(409, "Multiple attendance rows exist for this employee and date; reconcile them before ingesting punches")
+    day_row = day_rows[0] if day_rows else None
     updated = dict(day_row.data) if day_row else {
         "employee_code": payload.employee_code,
-        "employee_name": employee_row.data.get("employee_name", ""),
+        "employee_name": employee_matches[0].data.get("employee_name", ""),
         "date": attendance_date,
         "check_in": "",
         "check_out": "",
@@ -599,8 +692,35 @@ def ingest_biometric_punch(
     else:
         item = CompanyCustomRecord(company_id=company_id, module_id=module_id, created_by=device.created_by, data=clean)
         db.add(item)
+        db.flush()
+    ledger = CompanyBiometricEvent(
+        company_id=company_id, attendance_module_id=module_id, device_token_id=device.id,
+        event_id=payload.event_id, employee_code=payload.employee_code,
+        event_type=payload.event_type, occurred_at=event_time, attendance_record_id=item.id,
+    )
+    db.add(ledger)
     device.last_used_at = now()
-    db.commit()
+    try:
+        db.commit()
+    except Exception as exc:
+        # A concurrent request may have won the unique event key. Roll back the
+        # whole attendance mutation before returning the already committed event.
+        from sqlalchemy.exc import IntegrityError
+        if not isinstance(exc, IntegrityError):
+            db.rollback()
+            raise
+        db.rollback()
+        winner = db.scalar(select(CompanyBiometricEvent).where(
+            CompanyBiometricEvent.company_id == company_id,
+            CompanyBiometricEvent.device_token_id == device.id,
+            CompanyBiometricEvent.event_id == payload.event_id,
+        ))
+        if winner is None:
+            raise
+        winner_record = db.get(CompanyCustomRecord, winner.attendance_record_id) if winner.attendance_record_id else None
+        if winner_record is None:
+            raise HTTPException(409, "The duplicate biometric event has no available attendance record")
+        return {"record": record_out(winner_record), "duplicate": True}
     db.refresh(item)
     return {"record": record_out(item), "duplicate": False}
 

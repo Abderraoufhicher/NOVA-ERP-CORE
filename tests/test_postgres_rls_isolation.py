@@ -39,6 +39,38 @@ def rls_harness():
                 payload text NOT NULL
             )
         '''))
+        conn.execute(text(f'''
+            CREATE TABLE "{schema}".membership_records (
+                id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                company_id text NOT NULL,
+                user_id integer NOT NULL,
+                role text NOT NULL,
+                is_active boolean NOT NULL DEFAULT true
+            )
+        '''))
+        conn.execute(text(f'ALTER TABLE "{schema}".membership_records OWNER TO "{owner_role}"'))
+        conn.execute(text(f'ALTER TABLE "{schema}".membership_records ENABLE ROW LEVEL SECURITY'))
+        conn.execute(text(f'ALTER TABLE "{schema}".membership_records FORCE ROW LEVEL SECURITY'))
+        conn.execute(text(f'''
+            CREATE POLICY actor_or_tenant_membership_visibility
+            ON "{schema}".membership_records
+            USING (
+                user_id = NULLIF(current_setting('app.user_id', true), '')::integer
+                OR company_id = NULLIF(current_setting('app.company_id', true), '')
+            )
+            WITH CHECK (
+                company_id = NULLIF(current_setting('app.company_id', true), '')
+            )
+        '''))
+        conn.execute(text(f'''
+            INSERT INTO "{schema}".membership_records (company_id, user_id, role)
+            VALUES
+                ('company-a', 101, 'company_admin'),
+                ('company-a', 202, 'procurement_user'),
+                ('company-b', 101, 'company_admin'),
+                ('company-b', 303, 'procurement_user')
+        '''))
+
         conn.execute(text(f'ALTER TABLE "{schema}".tenant_records OWNER TO "{owner_role}"'))
         conn.execute(text(f'ALTER TABLE "{schema}".tenant_records ENABLE ROW LEVEL SECURITY'))
         conn.execute(text(f'ALTER TABLE "{schema}".tenant_records FORCE ROW LEVEL SECURITY'))
@@ -53,6 +85,7 @@ def rls_harness():
         '''))
         conn.execute(text(f'GRANT USAGE ON SCHEMA "{schema}" TO "{runtime_role}"'))
         conn.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON "{schema}".tenant_records TO "{runtime_role}"'))
+        conn.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON "{schema}".membership_records TO "{runtime_role}"'))
         conn.execute(text(f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{schema}" TO "{runtime_role}"'))
         conn.execute(text(f'''
             INSERT INTO "{schema}".tenant_records (company_id, payload)
@@ -66,6 +99,7 @@ def rls_harness():
             "owner_role": owner_role,
             "runtime_role": runtime_role,
             "table": f'"{schema}".tenant_records',
+            "membership_table": f'"{schema}".membership_records',
         }
     finally:
         with engine.begin() as conn:
@@ -302,6 +336,50 @@ def test_actor_context_rejects_invalid_user_ids(rls_harness):
             for invalid in (0, -1, True, "101", None):
                 with pytest.raises(ValueError, match="authenticated user_id"):
                     set_actor_context(session, invalid)
+        finally:
+            session.close()
+            conn.execute(text("RESET ROLE"))
+            conn.commit()
+
+
+
+def test_actor_context_limits_membership_resolution_to_own_rows(rls_harness):
+    table = rls_harness["membership_table"]
+    with rls_harness["engine"].connect() as conn:
+        conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
+        conn.commit()
+        session = Session(bind=conn)
+        try:
+            assert set_actor_context(session, 101) is True
+            rows = session.execute(
+                text(f"SELECT company_id, user_id FROM {table} ORDER BY company_id, user_id")
+            ).all()
+            assert rows == [("company-a", 101), ("company-b", 101)]
+            session.commit()
+        finally:
+            session.close()
+            conn.execute(text("RESET ROLE"))
+            conn.commit()
+
+
+def test_actor_plus_tenant_context_allows_company_members_and_own_other_memberships(rls_harness):
+    table = rls_harness["membership_table"]
+    with rls_harness["engine"].connect() as conn:
+        conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
+        conn.commit()
+        session = Session(bind=conn)
+        try:
+            set_actor_context(session, 101)
+            set_tenant_context(session, "company-a")
+            rows = session.execute(
+                text(f"SELECT company_id, user_id FROM {table} ORDER BY company_id, user_id")
+            ).all()
+            assert rows == [
+                ("company-a", 101),
+                ("company-a", 202),
+                ("company-b", 101),
+            ]
+            session.commit()
         finally:
             session.close()
             conn.execute(text("RESET ROLE"))

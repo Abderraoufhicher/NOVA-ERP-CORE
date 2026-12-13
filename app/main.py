@@ -12,9 +12,11 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 
 from app.auth_router import router as auth_router
 from app.auth_2fa import router as auth_2fa_router
@@ -66,7 +68,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal
+from app.db import Base, engine, get_db, SessionLocal, assert_runtime_role_is_not_privileged
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership
 from app.order_service import (
@@ -90,8 +92,49 @@ from app.security import get_current_user, require_roles, _get_redis_client
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize shared platform resources during the FastAPI lifespan."""
-    Base.metadata.create_all(bind=engine)
+    """Initialize resources without allowing unsafe PostgreSQL runtime credentials."""
+    # RLS never constrains superusers or roles with BYPASSRLS. Refuse to serve
+    # requests until the API uses a least-privilege PostgreSQL login.
+    assert_runtime_role_is_not_privileged(engine)
+    if engine.dialect.name == "postgresql":
+        # PostgreSQL schema changes are owned by Alembic, never create_all().
+        alembic_config = AlembicConfig("alembic.ini")
+        migration_script = ScriptDirectory.from_config(alembic_config)
+        expected_heads = set(migration_script.get_heads())
+        with engine.connect() as connection:
+            if not inspect(connection).has_table("alembic_version"):
+                raise RuntimeError(
+                    "NOVA PostgreSQL database has no Alembic version table; "
+                    "run 'alembic upgrade head' before starting the API."
+                )
+            applied_heads = set(
+                connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                ).scalars().all()
+            )
+            inspector = inspect(connection)
+            missing_tables = sorted(
+                table.fullname
+                for table in Base.metadata.sorted_tables
+                if not inspector.has_table(table.name, schema=table.schema)
+            )
+        if applied_heads != expected_heads:
+            raise RuntimeError(
+                "NOVA PostgreSQL migrations are not at the repository heads; "
+                f"applied={sorted(applied_heads)}, expected={sorted(expected_heads)}. "
+                "Run 'alembic upgrade head' before starting the API."
+            )
+        if missing_tables:
+            preview = ", ".join(missing_tables[:20])
+            suffix = " …" if len(missing_tables) > 20 else ""
+            raise RuntimeError(
+                "NOVA PostgreSQL schema is missing application tables registered "
+                f"in SQLAlchemy metadata: {preview}{suffix}. "
+                "Adopt/create these tables through reviewed Alembic migrations."
+            )
+    else:
+        # SQLite/local development keeps disposable ORM schema creation.
+        Base.metadata.create_all(bind=engine)
     if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
         from scripts.seed_agent_service import main as seed_agent_service
         seed_agent_service()

@@ -883,3 +883,167 @@
 @media (prefers-reduced-motion: reduce) {
   .app-shell .nova-company .nova-company-sidebar { transition: none; }
 }
+
+
+/* NOVA authenticated workspace — completed reference-shell composition.
+   Existing module components remain the content outlet; this layer only
+   establishes the shared enterprise frame and responsive navigation. */
+@media (min-width: 701px) {
+  .app-shell .nova-company {
+    grid-template-columns: 270px minmax(0, 1fr);
+    grid-template-rows: 88px auto minmax(0, 1fr);
+    align-items: stretch;
+    isolation: isolate;
+  }
+  .app-shell .nova-company:has(.nova-company-layout.sidebar-collapsed) {
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+  .app-shell .nova-company > .nova-company-header {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+  .app-shell .nova-company > .nova-company-alert,
+  .app-shell .nova-company > .nova-company-panel,
+  .app-shell .nova-company > .nova-company-loading {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    margin: 18px 24px 0;
+  }
+  .app-shell .nova-company > .nova-company-layout { display: contents; }
+  .app-shell .nova-company .nova-company-sidebar {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    min-width: 0;
+    padding: 20px 15px 18px;
+    background: var(--nova-cream, #f7f4ee);
+  }
+  .app-shell .nova-company .nova-company-content {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: stretch;
+    min-width: 0;
+    padding: clamp(20px, 2.4vw, 34px);
+    background: var(--surface, #fff);
+  }
+  .app-shell .nova-company .nova-sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 65px;
+    margin: 0 3px 17px;
+    padding: 5px 7px 18px;
+    border-bottom: 1px solid var(--nova-line, #e9e4dc);
+  }
+  .app-shell .nova-company .nova-sidebar-brand-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 43px;
+    width: 43px;
+    height: 43px;
+    border-radius: 14px;
+    color: #fff;
+    background: linear-gradient(145deg, #a5b4fc, #6366f1);
+    box-shadow: 0 7px 18px rgba(99, 102, 241, .24);
+    font: 800 25px Georgia, serif;
+  }
+  .app-shell .nova-company .nova-sidebar-brand-copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--nova-ui-text, #31334b);
+    line-height: 1.1;
+  }
+  .app-shell .nova-company .nova-sidebar-brand-copy strong {
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: .4px;
+  }
+  .app-shell .nova-company .nova-sidebar-brand-copy small {
+    color: var(--nova-ui-muted, #96918a);
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+  .app-shell .nova-company .nova-sidebar-caption {
+    margin-top: 9px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+  .app-shell .nova-company .nova-sidebar-item {
+    min-height: 42px;
+    border: 1px solid transparent;
+    color: var(--nova-ui-muted, #6b7280);
+    transition: background .18s ease, color .18s ease, transform .18s ease;
+  }
+  .app-shell .nova-company .nova-sidebar-item:hover {
+    background: color-mix(in srgb, var(--nova-ui-brand, #8b7fe8) 9%, transparent);
+    transform: translateX(-2px);
+  }
+  .app-shell .nova-company .nova-sidebar-item.active {
+    color: #fff;
+    border-color: transparent;
+    background: var(--nova-active, var(--nova-ui-brand, #8b7fe8));
+  }
+  .app-shell .nova-company .nova-company-heading h2 {
+    font-size: clamp(17px, 1.4vw, 22px);
+    font-weight: 900;
+    letter-spacing: -.02em;
+  }
+  .app-shell .nova-company .nova-company-heading p {
+    margin-top: 4px;
+    font-size: 11px;
+  }
+  .app-shell .nova-company .nova-company-header-actions {
+    margin-inline-start: auto;
+  }
+  .app-shell .nova-company .nova-company-content > * {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .app-shell .nova-company .nova-sidebar-backdrop { display: none; }
+  .app-shell .nova-company .nova-company-layout.sidebar-collapsed .nova-sidebar-brand {
+    justify-content: center;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .app-shell .nova-company .nova-company-layout.sidebar-collapsed .nova-sidebar-brand-copy {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .app-shell .nova-company .nova-sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 60px;
+    margin: 0 2px 14px;
+    padding: 4px 7px 15px;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-shell .nova-company .nova-sidebar-brand-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    color: #fff;
+    background: linear-gradient(145deg, #a5b4fc, #6366f1);
+    font: 800 23px Georgia, serif;
+  }
+  .app-shell .nova-company .nova-sidebar-brand-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--nova-ui-text, #31334b);
+  }
+  .app-shell .nova-company .nova-sidebar-brand-copy strong { font-size: 20px; font-weight: 900; }
+  .app-shell .nova-company .nova-sidebar-brand-copy small { font-size: 8px; letter-spacing: .8px; color: var(--nova-ui-muted); }
+}

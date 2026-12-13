@@ -77,15 +77,17 @@ class CompanyBiometricEvent(Base):
                          name="uq_biometric_event_company_module_device_event"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    # Match the Alembic migration: only company_id has a database FK. The
+    # Developer extension parent tables are not migration-managed yet.
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
-    attendance_module_id: Mapped[str] = mapped_column(ForeignKey("company_custom_modules.id", ondelete="CASCADE"), nullable=False, index=True)
-    device_token_id: Mapped[str] = mapped_column(ForeignKey("company_biometric_device_tokens.id", ondelete="CASCADE"), nullable=False, index=True)
+    attendance_module_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    device_token_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     device_id: Mapped[str] = mapped_column(String(120), nullable=False)
     event_id: Mapped[str] = mapped_column(String(160), nullable=False)
     employee_code: Mapped[str] = mapped_column(String(40), nullable=False)
     event_type: Mapped[str] = mapped_column(String(16), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    attendance_record_id: Mapped[str | None] = mapped_column(ForeignKey("company_custom_records.id", ondelete="SET NULL"))
+    attendance_record_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
 
 

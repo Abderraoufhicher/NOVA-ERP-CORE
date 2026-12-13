@@ -133,3 +133,54 @@ def set_tenant_context(db: Session, company_id: str) -> bool:
         {"company_id": normalized_company_id},
     )
     return True
+
+
+def assert_runtime_role_is_not_privileged(database_engine=engine) -> None:
+    """Fail closed when the login or its role memberships can bypass tenant RLS.
+
+    Check both session_user and current_user: checking only current_user would
+    miss a privileged login that can RESET ROLE. Also reject membership in any
+    superuser/BYPASSRLS role, rather than assuming that the active role is safe.
+    """
+    if database_engine.dialect.name != "postgresql":
+        return
+
+    query = text(
+        """
+        WITH RECURSIVE reachable_roles(oid) AS (
+            SELECT oid FROM pg_roles
+            WHERE rolname IN (session_user, current_user)
+            UNION
+            SELECT membership.roleid
+            FROM pg_auth_members AS membership
+            JOIN reachable_roles AS reachable
+              ON membership.member = reachable.oid
+        )
+        SELECT
+            session_user,
+            current_user,
+            EXISTS (
+                SELECT 1
+                FROM pg_roles AS role
+                JOIN reachable_roles AS reachable ON reachable.oid = role.oid
+                WHERE role.rolsuper OR role.rolbypassrls
+            )
+        """
+    )
+    with database_engine.connect() as connection:
+        role = connection.execute(query).one_or_none()
+
+    if role is None:
+        raise RuntimeError(
+            "NOVA database runtime role could not be verified; refusing to start."
+        )
+
+    login_role, active_role, has_privileged_membership = role
+    if bool(has_privileged_membership):
+        raise RuntimeError(
+            "NOVA database credentials are over-privileged "
+            f"(login={login_role}, active={active_role}); application credentials "
+            "must not be superuser, have BYPASSRLS, or belong to a role with "
+            "either attribute. Use separate least-privilege credentials for "
+            "schema migrations."
+        )

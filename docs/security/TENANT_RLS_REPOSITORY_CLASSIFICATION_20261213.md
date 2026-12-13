@@ -144,6 +144,9 @@ Despite the word “shared” in one historical migration filename, the inspecte
 - `company_custom_modules`
 - `company_custom_records`
 - `company_biometric_device_tokens`
+- `company_biometric_events` (added by the biometric idempotency ledger migration; direct `company_id` tenant key)
+
+Biometric device-token ingestion has a special bootstrap sequence: the endpoint must locate and verify an active token before it can trust the company scope and call `set_tenant_context`. Do not solve this by granting the tenant runtime role broad access to all device-token rows or by allowing an unscoped table scan. Before enabling RLS on `company_biometric_device_tokens`, implement and test a narrowly scoped token-verification capability (for example, a fixed-purpose SECURITY DEFINER function with a pinned `search_path`, strict company/module/token-hash inputs, minimal return fields, and EXECUTE granted only to the intended runtime role, or a separately credentialed least-privilege verifier). The verified device row must be bound to the exact requested company and module. After verification, all company-owned module, employee, attendance, and event-ledger operations must run with the verified `app.company_id` context. The event ledger itself must use the ordinary exact-company tenant policy; it is not part of the token-bootstrap exception.
 
 ### Company copilot, developer and infrastructure
 

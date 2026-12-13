@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.models import AgentEvent, User
 from app.procurement.models import (
     Company,
@@ -88,6 +88,9 @@ def require_active_company(db: Session, company_id: str) -> Company:
     )
     if company is None:
         raise HTTPException(status_code=404, detail="Active company not found.")
+    # The service principal is authenticated and restricted to this API path;
+    # bind every tenant-specific service operation to the validated company.
+    set_tenant_context(db, company_id)
     return company
 
 

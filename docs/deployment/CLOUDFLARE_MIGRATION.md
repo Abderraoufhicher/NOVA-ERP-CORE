@@ -49,3 +49,15 @@ Starting point: `security/critical-audit-remediation-20261212-pr43`
 - This branch is isolated from `main`, `enterprise-expansion` and the existing security branch.
 - No database migration, data copy, production DNS change, production deployment, Render shutdown or paid-plan activation is authorized by this preparation work.
 - Request separate explicit approval before any paid Cloudflare subscription/usage commitment or production cutover.
+
+
+## Additional deployment blockers confirmed by source inspection
+
+- `app/db.py:get_db` creates a plain SQLAlchemy session and does not establish a company/tenant context on the connection or transaction.
+- `app/security.py` has an in-process login-attempt fallback protected by `threading.Lock`. When Redis is absent, this state is per process and cannot provide a consistent cluster-wide login limit.
+- `app/main.py` has an in-process API rate-limit fallback. When Redis is unavailable it continues with per-process memory buckets; multiple replicas therefore do not share the same limit state.
+- `app/main.py` starts event-triggered accounting audits with a daemon thread. This work can be lost on process restart or deployment; the scheduled sweep is only a retry mechanism, not a durable queue.
+- `app/main.py` lifespan calls `Base.metadata.create_all(bind=engine)`, while the Dockerfile also runs `alembic upgrade head` on container startup. The schema lifecycle needs one controlled migration owner; do not allow concurrent replicas to race schema initialization.
+- The application has explicit company membership checks in procurement routes, but those checks do not replace database-level RLS context. Before Cloudflare preview, trace all protected tables and policies, then implement and test transaction-scoped tenant context or the approved fail-closed alternative on a separate security-reviewed change. Do not weaken FORCE RLS or introduce a pool/proxy that breaks transaction-local settings.
+
+These findings are source-level observations. They do not establish that any deployed environment is currently secure or insecure; the actual database policies and runtime behavior still require controlled verification.

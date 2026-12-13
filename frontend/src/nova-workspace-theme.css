@@ -882,3 +882,68 @@ html body #root .app-shell.dark .nova-company-content .nova-cheques-note {
   background: var(--accent-soft) !important;
 }
 
+/* Item management: remove fixed light table striping and preserve semantic badges/errors. */
+html body #root .app-shell.light .nova-company-content .nova-items tbody tr:nth-child(even),
+html body #root .app-shell.dark .nova-company-content .nova-items tbody tr:nth-child(even) {
+  color: var(--text) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-items-btn.primary,
+html body #root .app-shell.dark .nova-company-content .nova-items-btn.primary {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-items-btn.danger,
+html body #root .app-shell.dark .nova-company-content .nova-items-btn.danger,
+html body #root .app-shell.light .nova-company-content .nova-items-error,
+html body #root .app-shell.dark .nova-company-content .nova-items-error {
+  color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-items-error,
+html body #root .app-shell.dark .nova-company-content .nova-items-error {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+}
+
+/* Manual purchase orders use the chosen accent for primary actions and semantic feedback. */
+html body #root .app-shell.light .nova-company-content .nova-manual-po-btn.primary,
+html body #root .app-shell.dark .nova-company-content .nova-manual-po-btn.primary {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-manual-po-btn.danger,
+html body #root .app-shell.dark .nova-company-content .nova-manual-po-btn.danger,
+html body #root .app-shell.light .nova-company-content .nova-manual-po-alert.error,
+html body #root .app-shell.dark .nova-company-content .nova-manual-po-alert.error,
+html body #root .app-shell.light .nova-company-content .nova-po-action-btn.danger,
+html body #root .app-shell.dark .nova-company-content .nova-po-action-btn.danger,
+html body #root .app-shell.light .nova-company-content .nova-po-action-error,
+html body #root .app-shell.dark .nova-company-content .nova-po-action-error,
+html body #root .app-shell.light .nova-company-content .nova-proc-report-error,
+html body #root .app-shell.dark .nova-company-content .nova-proc-report-error {
+  color: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-manual-po-alert.error,
+html body #root .app-shell.dark .nova-company-content .nova-manual-po-alert.error,
+html body #root .app-shell.light .nova-company-content .nova-proc-report-error,
+html body #root .app-shell.dark .nova-company-content .nova-proc-report-error {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-manual-po-alert.success,
+html body #root .app-shell.dark .nova-company-content .nova-manual-po-alert.success,
+html body #root .app-shell.light .nova-company-content .nova-po-action-notice,
+html body #root .app-shell.dark .nova-company-content .nova-po-action-notice {
+  color: var(--success) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-manual-po-alert.success,
+html body #root .app-shell.dark .nova-company-content .nova-manual-po-alert.success {
+  background: color-mix(in srgb, var(--success) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-po-action-btn.primary,
+html body #root .app-shell.dark .nova-company-content .nova-po-action-btn.primary {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+

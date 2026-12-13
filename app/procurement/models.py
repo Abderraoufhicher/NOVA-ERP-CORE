@@ -299,6 +299,12 @@ class PurchaseRequest(Base):
             name="uq_purchase_request_company_number",
         ),
         UniqueConstraint("company_id", "id", name="uq_purchase_request_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_purchase_request_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -313,6 +319,8 @@ class PurchaseRequest(Base):
     requested_by: Mapped[int] = mapped_column(
         ForeignKey("users.id"), nullable=False
     )
+    # Enterprise batch 4: structured project link (no backfill).
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     department: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
     priority: Mapped[str] = mapped_column(

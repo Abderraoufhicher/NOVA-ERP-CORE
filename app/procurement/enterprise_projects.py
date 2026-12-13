@@ -1,0 +1,1179 @@
+"""Enterprise batch 4: projects + cost control.
+
+Project master (unique code per company, manager, optional AR
+customer, contract/tender value, approved budget, currency, physical
+completion) linked to a simple cost-center master. Documents link to
+a project through the nullable composite-FK ``project_id`` added to
+purchase requests, both purchase-order tables, AP invoices, sales
+orders and GL journal lines (ent20261213d). The free-text
+``project_name``/``project_reference``/``cost_center`` fields are
+kept; nothing is backfilled from them.
+
+Cost stages (snapshots of the same money at different points -- they
+are NEVER added together):
+
+* ``requested``  approved purchase requests, estimated line value.
+* ``committed``  open purchase orders (issued/received, not closed
+  or cancelled), header total less cancelled-remaining line value.
+* ``received``   posted goods receipts valued at PO line prices.
+* ``invoiced``   approved AP invoices linked to the project directly
+  or (legacy rows with no direct link) through their PO.
+* ``paid``       AP installment payments (cheque settlements are
+  payment rows too, so they are counted once) excluding reversed.
+* ``actual``     posted GL expense lines tagged with the project when
+  any exist (``actual_source="gl_project_tagged"``); otherwise the
+  invoiced stage (``actual_source="ap_invoiced"``). The label always
+  says which basis was used.
+* ``committed_remaining`` = max(committed - invoiced-on-those-POs, 0):
+  the still-uninvoiced part of open POs. Budget remaining is
+  ``approved_budget - actual - committed_remaining`` so an invoiced
+  PO is not counted twice.
+* ``revenue``    posted AR invoices linked through project sales
+  orders, less posted credit notes on those invoices.
+
+Only documents in the project currency are summed; mismatched
+documents are counted in ``currency_mismatch_documents`` and listed
+in the detail view, never silently converted.
+
+Permissions (central matrix, module ``projects``): read roles see
+projects; ``project_manager`` is scoped to own projects (manager =
+caller) for list/dashboard/detail and may create/update only own.
+Profitability (revenue vs actual, profit, margin) is restricted to
+general_manager / finance_manager / company_admin / board_member /
+internal_auditor (auditor/board read-only, consistent with the
+matrix; the sensitivity is noted -- they see profit but cannot act).
+Other readers (project_manager, sales_manager, procurement_manager,
+...) get budget/cost figures with profit fields null, and the
+dedicated profitability endpoint returns 403. HR has no projects
+access at all. Supplier purchase history is restricted to
+company_admin / general_manager / finance_manager / accounts_manager
+/ procurement_manager and never includes bank details.
+"""
+
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.enterprise_foundation import log_audit
+from app.models import User
+from app.permissions import require_module_access
+from app.procurement.accounts_models import (
+    AccountsInstallmentPayment, AccountsInvoice,
+)
+from app.procurement.ar_models import ARCreditNote, ARCustomer, ARInvoice
+from app.procurement.enterprise_sales import SalesInvoiceLink, SalesOrder
+from app.procurement.general_ledger_models import (
+    JournalEntry, JournalLine, LedgerAccount,
+)
+from app.procurement.inventory_models import (
+    InventoryReceipt, InventoryReceiptLine, ManualInventoryReceipt,
+    ManualInventoryReceiptLine,
+)
+from app.procurement.manual_purchase_orders import (
+    ManualPurchaseOrder, ManualPurchaseOrderItem,
+)
+from app.procurement.models import (
+    Company, CompanyMembership, ProcurementSupplier, PurchaseRequest,
+    PurchaseRequestItem,
+)
+from app.procurement.project_models import (
+    PROJECT_STATUSES, CostCenter, Project, ProjectCostCenter,
+)
+from app.procurement.purchase_orders import PurchaseOrder, PurchaseOrderItem
+from app.security import get_current_user
+
+router = APIRouter(
+    prefix="/procurement/companies/{company_id}/projects",
+    tags=["Projects"],
+)
+supplier_router = APIRouter(
+    prefix="/procurement/companies/{company_id}/suppliers",
+    tags=["Projects"],
+)
+
+Q4 = Decimal("0.0001")
+PROFIT_ROLES = (
+    "company_admin", "general_manager", "finance_manager",
+    "board_member", "internal_auditor",
+)
+SUPPLIER_HISTORY_ROLES = (
+    "company_admin", "general_manager", "finance_manager",
+    "accounts_manager", "procurement_manager",
+)
+COST_CENTER_WRITE_ROLES = (
+    "company_admin", "general_manager", "finance_manager",
+    "operations_manager",
+)
+OPEN_PO_STATUSES = ("issued", "received")
+
+STAGE_DEFINITIONS = {
+    "requested": "Approved purchase requests at estimated line value",
+    "committed": "Open (issued/received, not closed/cancelled) PO totals "
+                 "less cancelled-remaining line value",
+    "received": "Posted goods receipts valued at PO line unit prices",
+    "invoiced": "Approved AP invoices linked directly or via their PO",
+    "paid": "AP installment payments excluding reversed (cheque "
+            "settlements are payment rows, counted once)",
+    "actual": "Posted project-tagged GL expense lines when any exist, "
+              "otherwise the invoiced stage (see actual_source)",
+    "committed_remaining": "Open PO value not yet invoiced; budget "
+                           "remaining subtracts actual + this, so "
+                           "invoiced POs are never double-counted",
+    "revenue": "Posted AR invoices via project sales orders less "
+               "posted credit notes",
+}
+
+
+def _d(value) -> Decimal:
+    return Decimal(str(value or 0))
+
+
+def _q4(value: Decimal) -> Decimal:
+    return value.quantize(Q4, rounding=ROUND_HALF_UP)
+
+
+def _s(value) -> str:
+    return str(_q4(_d(value)))
+
+
+def _access(db, company_id, user, action):
+    return require_module_access(db, company_id, user, "projects", action)
+
+
+def _audit(db, company_id, membership, user, action, record_id,
+           before=None, after=None):
+    log_audit(
+        db, company_id=company_id, module="projects", action=action,
+        actor_user_id=user.id, actor_role=membership.role,
+        record_type="project", record_id=record_id,
+        before_state=before, after_state=after,
+    )
+
+
+def _commit(db, conflict):
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, conflict)
+
+
+# ------------------------------------------------------------- validation
+def _validate_manager(db, company_id, manager_user_id):
+    if manager_user_id is None:
+        return
+    member = db.scalar(select(CompanyMembership.id).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id == manager_user_id,
+        CompanyMembership.is_active.is_(True)))
+    if member is None:
+        raise HTTPException(
+            422, "Project manager is not an active member of this company")
+
+
+def _validate_customer(db, company_id, customer_id):
+    if not customer_id:
+        return
+    customer = db.scalar(select(ARCustomer.id).where(
+        ARCustomer.company_id == company_id, ARCustomer.id == customer_id))
+    if customer is None:
+        raise HTTPException(422, "Customer not found in this company")
+
+
+def _validate_cost_centers(db, company_id, cost_center_ids):
+    ids = list(dict.fromkeys(cost_center_ids or []))
+    if not ids:
+        return []
+    rows = db.scalars(select(CostCenter).where(
+        CostCenter.company_id == company_id,
+        CostCenter.id.in_(ids),
+        CostCenter.is_active.is_(True))).all()
+    if len(rows) != len(ids):
+        raise HTTPException(
+            422, "One or more cost centers are not active in this company")
+    return rows
+
+
+def _currency(db, company_id, value):
+    if value:
+        code = value.strip().upper()
+        if len(code) != 3 or not code.isalpha():
+            raise HTTPException(422, "Currency must be a three-letter ISO code")
+        return code
+    company = db.get(Company, company_id)
+    return (company.currency or "AED").upper() if company else "AED"
+
+
+def _get_project(db, company_id, project_id, membership, user, lock=False):
+    stmt = select(Project).where(
+        Project.company_id == company_id, Project.id == project_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    project = db.scalar(stmt)
+    # A project manager only ever sees own projects; another manager's
+    # project is a 404, not a 403, so existence is not leaked.
+    if project is None or (
+        membership.role == "project_manager"
+        and project.manager_user_id != user.id
+    ):
+        raise HTTPException(404, "Project not found")
+    return project
+
+
+def _cost_center_links(db, company_id, project_id):
+    rows = db.execute(
+        select(CostCenter)
+        .join(ProjectCostCenter,
+              ProjectCostCenter.cost_center_id == CostCenter.id)
+        .where(
+            ProjectCostCenter.company_id == company_id,
+            ProjectCostCenter.project_id == project_id,
+            CostCenter.company_id == company_id)
+        .order_by(CostCenter.code)).scalars().all()
+    return [{"id": r.id, "code": r.code, "name": r.name} for r in rows]
+
+
+def _project_out(db, project):
+    return {
+        "id": project.id, "company_id": project.company_id,
+        "project_code": project.project_code, "name": project.name,
+        "description": project.description,
+        "manager_user_id": project.manager_user_id,
+        "customer_id": project.customer_id, "status": project.status,
+        "start_date": project.start_date, "end_date": project.end_date,
+        "contract_value": _s(project.contract_value),
+        "approved_budget": _s(project.approved_budget),
+        "currency": project.currency,
+        "completion_percent": _s(project.completion_percent),
+        "tender_reference": project.tender_reference,
+        "cost_centers": _cost_center_links(
+            db, project.company_id, project.id),
+        "created_by": project.created_by,
+        "created_at": project.created_at, "updated_at": project.updated_at,
+    }
+
+
+# ------------------------------------------------------- cost aggregation
+def _project_pos(db, company_id, project_id):
+    """Both PO tables linked to the project: [(kind, order, items)]."""
+    result = []
+    for kind, model, item_model in (
+        ("rfq", PurchaseOrder, PurchaseOrderItem),
+        ("manual", ManualPurchaseOrder, ManualPurchaseOrderItem),
+    ):
+        orders = db.scalars(select(model).where(
+            model.company_id == company_id,
+            model.project_id == project_id)
+            .order_by(model.created_at)).all()
+        for order in orders:
+            items = db.scalars(select(item_model).where(
+                item_model.company_id == company_id,
+                item_model.purchase_order_id == order.id)).all()
+            result.append((kind, order, items))
+    return result
+
+
+def _po_net_total(order, items) -> Decimal:
+    cancelled_value = sum(
+        (_d(i.cancelled_quantity) * _d(i.unit_price) for i in items),
+        Decimal(0))
+    return max(Decimal(0), _d(order.total_amount) - cancelled_value)
+
+
+def _received_value(db, company_id, pos):
+    """Posted receipts for the given POs at PO line unit prices."""
+    total = Decimal(0)
+    documents = []
+    for kind, order, items in pos:
+        price = {i.id: _d(i.unit_price) for i in items}
+        receipt_model = (ManualInventoryReceipt if kind == "manual"
+                         else InventoryReceipt)
+        line_model = (ManualInventoryReceiptLine if kind == "manual"
+                      else InventoryReceiptLine)
+        rows = db.execute(
+            select(receipt_model, line_model)
+            .join(line_model, line_model.receipt_id == receipt_model.id)
+            .where(
+                receipt_model.company_id == company_id,
+                receipt_model.purchase_order_id == order.id,
+                receipt_model.status == "posted",
+                line_model.company_id == company_id)).all()
+        for receipt, line in rows:
+            value = _d(line.quantity) * price.get(
+                line.purchase_order_item_id, Decimal(0))
+            total += value
+            documents.append({
+                "id": receipt.id, "receipt_number": receipt.receipt_number,
+                "purchase_order_id": order.id, "po_number": order.po_number,
+                "kind": kind, "status": receipt.status,
+                "received_at": receipt.received_at,
+                "value": _s(value), "currency": order.currency,
+            })
+    return total, documents
+
+
+def _project_ap_invoices(db, company_id, project_id, pos):
+    """Approved AP invoices for the project, deduped by invoice id.
+
+    Direct ``project_id`` wins; legacy invoices without one are picked
+    up through their PO's project link. An invoice linked to a
+    *different* project directly is never pulled in via its PO.
+    """
+    po_ids = {order.id for _kind, order, _items in pos}
+    rows = db.scalars(select(AccountsInvoice).where(
+        AccountsInvoice.company_id == company_id,
+        AccountsInvoice.status == "approved",
+        or_(
+            AccountsInvoice.project_id == project_id,
+            AccountsInvoice.project_id.is_(None),
+        )).order_by(AccountsInvoice.created_at)).all()
+    result = []
+    for invoice in rows:
+        if invoice.project_id == project_id:
+            result.append(invoice)
+        elif (invoice.purchase_order_id in po_ids
+              or invoice.manual_purchase_order_id in po_ids):
+            result.append(invoice)
+    return result
+
+
+def _paid_for_invoices(db, company_id, invoices, currency):
+    if not invoices:
+        return Decimal(0), []
+    payments = db.scalars(select(AccountsInstallmentPayment).where(
+        AccountsInstallmentPayment.company_id == company_id,
+        AccountsInstallmentPayment.invoice_id.in_([i.id for i in invoices]),
+        AccountsInstallmentPayment.status != "reversed")
+        .order_by(AccountsInstallmentPayment.payment_date)).all()
+    total = sum((_d(p.amount) for p in payments
+                 if p.currency == currency), Decimal(0))
+    documents = [{
+        "id": p.id, "invoice_id": p.invoice_id, "amount": _s(p.amount),
+        "currency": p.currency, "payment_date": p.payment_date,
+        "status": p.status,
+        "external_payment_reference": p.external_payment_reference,
+    } for p in payments]
+    return total, documents
+
+
+def project_costs(db, company_id, project):
+    """Stage aggregation for one project. See module docstring."""
+    currency = project.currency
+    mismatch = 0
+
+    # Requested: approved PRs at estimated value.
+    prs = db.scalars(select(PurchaseRequest).where(
+        PurchaseRequest.company_id == company_id,
+        PurchaseRequest.project_id == project.id,
+        PurchaseRequest.status == "approved")
+        .order_by(PurchaseRequest.created_at)).all()
+    requested = Decimal(0)
+    missing_estimates = 0
+    pr_documents = []
+    for pr in prs:
+        items = db.scalars(select(PurchaseRequestItem).where(
+            PurchaseRequestItem.purchase_request_id == pr.id)).all()
+        value = Decimal(0)
+        for item in items:
+            if item.currency != currency:
+                mismatch += 1
+                continue
+            if item.estimated_unit_price is None:
+                missing_estimates += 1
+                continue
+            value += _d(item.quantity) * _d(item.estimated_unit_price)
+        requested += value
+        pr_documents.append({
+            "id": pr.id, "request_number": pr.request_number,
+            "status": pr.status, "estimated_value": _s(value),
+            "currency": currency, "created_at": pr.created_at,
+        })
+
+    # Committed / received from both PO tables.
+    pos = _project_pos(db, company_id, project.id)
+    committed = Decimal(0)
+    po_documents = []
+    open_po_ids = set()
+    for kind, order, items in pos:
+        net = _po_net_total(order, items)
+        is_open = order.status in OPEN_PO_STATUSES and not order.is_closed
+        if order.currency != currency:
+            mismatch += 1
+        elif is_open:
+            committed += net
+            open_po_ids.add(order.id)
+        po_documents.append({
+            "id": order.id, "kind": kind, "po_number": order.po_number,
+            "supplier_id": order.supplier_id, "status": order.status,
+            "is_closed": bool(order.is_closed), "open": is_open,
+            "total_amount": _s(order.total_amount), "net_total": _s(net),
+            "currency": order.currency,
+            "project_reference": order.project_reference,
+            "created_at": order.created_at,
+        })
+    same_currency_pos = [p for p in pos if p[1].currency == currency]
+    received, receipt_documents = _received_value(
+        db, company_id, same_currency_pos)
+
+    # Invoiced / paid from AP.
+    invoices = _project_ap_invoices(db, company_id, project.id, pos)
+    invoiced = Decimal(0)
+    invoiced_on_open_pos = Decimal(0)
+    invoice_documents = []
+    for invoice in invoices:
+        if invoice.currency != currency:
+            mismatch += 1
+        else:
+            invoiced += _d(invoice.total_amount)
+            if (invoice.purchase_order_id in open_po_ids
+                    or invoice.manual_purchase_order_id in open_po_ids):
+                invoiced_on_open_pos += _d(invoice.total_amount)
+        invoice_documents.append({
+            "id": invoice.id, "invoice_number": invoice.invoice_number,
+            "supplier_id": invoice.supplier_id, "status": invoice.status,
+            "total_amount": _s(invoice.total_amount),
+            "currency": invoice.currency,
+            "purchase_order_id": invoice.purchase_order_id,
+            "manual_purchase_order_id": invoice.manual_purchase_order_id,
+            "project_id": invoice.project_id,
+            "invoice_date": invoice.invoice_date,
+        })
+    same_currency_invoices = [i for i in invoices if i.currency == currency]
+    paid, payment_documents = _paid_for_invoices(
+        db, company_id, same_currency_invoices, currency)
+
+    # Actual: project-tagged posted GL expense lines if any exist.
+    gl_rows = db.execute(
+        select(JournalLine, JournalEntry)
+        .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        .join(LedgerAccount, LedgerAccount.id == JournalLine.account_id)
+        .where(
+            JournalLine.company_id == company_id,
+            JournalLine.project_id == project.id,
+            JournalEntry.company_id == company_id,
+            JournalEntry.status == "posted",
+            LedgerAccount.company_id == company_id,
+            LedgerAccount.account_type == "expense")).all()
+    gl_actual = Decimal(0)
+    gl_counted = 0
+    for line, entry in gl_rows:
+        if entry.base_currency == currency:
+            gl_actual += _d(line.base_debit) - _d(line.base_credit)
+            gl_counted += 1
+        elif entry.currency == currency:
+            gl_actual += _d(line.debit) - _d(line.credit)
+            gl_counted += 1
+        else:
+            mismatch += 1
+    if gl_counted:
+        actual, actual_source = gl_actual, "gl_project_tagged"
+    else:
+        actual, actual_source = invoiced, "ap_invoiced"
+
+    committed_remaining = max(Decimal(0), committed - invoiced_on_open_pos)
+
+    # Revenue: posted AR invoices via project sales orders, net of
+    # posted credit notes.
+    orders = db.scalars(select(SalesOrder).where(
+        SalesOrder.company_id == company_id,
+        SalesOrder.project_id == project.id)
+        .order_by(SalesOrder.order_date)).all()
+    revenue = Decimal(0)
+    credited = Decimal(0)
+    sales_documents = []
+    ar_documents = []
+    for order in orders:
+        sales_documents.append({
+            "id": order.id, "order_number": order.order_number,
+            "customer_id": order.customer_id, "status": order.status,
+            "total_amount": _s(order.total_amount),
+            "currency": order.currency, "order_date": order.order_date,
+        })
+        links = db.scalars(select(SalesInvoiceLink).where(
+            SalesInvoiceLink.company_id == company_id,
+            SalesInvoiceLink.order_id == order.id)).all()
+        for link in links:
+            invoice = db.scalar(select(ARInvoice).where(
+                ARInvoice.company_id == company_id,
+                ARInvoice.id == link.ar_invoice_id))
+            if invoice is None:
+                continue
+            if invoice.currency != currency:
+                mismatch += 1
+            elif invoice.status == "posted":
+                revenue += _d(invoice.total_amount)
+                credit = _d(db.scalar(select(func.coalesce(
+                    func.sum(ARCreditNote.total_amount), 0)).where(
+                    ARCreditNote.company_id == company_id,
+                    ARCreditNote.invoice_id == invoice.id,
+                    ARCreditNote.status == "posted",
+                    ARCreditNote.currency == currency)))
+                credited += credit
+            ar_documents.append({
+                "id": invoice.id, "invoice_number": invoice.invoice_number,
+                "sales_order_id": order.id, "status": invoice.status,
+                "total_amount": _s(invoice.total_amount),
+                "currency": invoice.currency,
+                "invoice_date": invoice.invoice_date,
+            })
+    revenue_net = revenue - credited
+
+    return {
+        "currency": currency,
+        "requested": _q4(requested),
+        "committed": _q4(committed),
+        "received": _q4(received),
+        "invoiced": _q4(invoiced),
+        "paid": _q4(paid),
+        "actual": _q4(actual),
+        "actual_source": actual_source,
+        "gl_tagged_expense_lines": gl_counted,
+        "committed_remaining": _q4(committed_remaining),
+        "revenue": _q4(revenue_net),
+        "revenue_gross": _q4(revenue),
+        "credit_notes": _q4(credited),
+        "currency_mismatch_documents": mismatch,
+        "missing_estimate_lines": missing_estimates,
+        "documents": {
+            "purchase_requests": pr_documents,
+            "purchase_orders": po_documents,
+            "receipts": receipt_documents,
+            "ap_invoices": invoice_documents,
+            "ap_payments": payment_documents,
+            "sales_orders": sales_documents,
+            "sales_invoices": ar_documents,
+        },
+    }
+
+
+def _dashboard_row(db, project, membership):
+    costs = project_costs(db, project.company_id, project)
+    budget = _d(project.approved_budget)
+    contract = _d(project.contract_value)
+    actual = costs["actual"]
+    committed_remaining = costs["committed_remaining"]
+    remaining_budget = budget - actual - committed_remaining
+    consumption = (
+        _q4((actual + committed_remaining) / budget * 100)
+        if budget > 0 else None)
+    can_profit = membership.role in PROFIT_ROLES
+    revenue = costs["revenue"]
+    profit = revenue - actual if can_profit else None
+    margin = (
+        _q4(profit / revenue * 100)
+        if can_profit and revenue > 0 else None)
+    return {
+        "id": project.id, "project_code": project.project_code,
+        "name": project.name, "status": project.status,
+        "manager_user_id": project.manager_user_id,
+        "customer_id": project.customer_id,
+        "currency": project.currency,
+        "start_date": project.start_date, "end_date": project.end_date,
+        "contract_value": _s(contract),
+        "approved_budget": _s(budget),
+        "completion_percent": _s(project.completion_percent),
+        "budget_consumption_percent": (
+            str(consumption) if consumption is not None else None),
+        "requested": _s(costs["requested"]),
+        "committed": _s(costs["committed"]),
+        "committed_remaining": _s(committed_remaining),
+        "received": _s(costs["received"]),
+        "invoiced": _s(costs["invoiced"]),
+        "paid": _s(costs["paid"]),
+        "actual": _s(actual),
+        "actual_source": costs["actual_source"],
+        "remaining_budget": _s(remaining_budget),
+        "over_budget": bool(remaining_budget < 0),
+        # Profitability is senior-only; other readers get nulls.
+        "revenue": _s(revenue) if can_profit else None,
+        "remaining_contract": (
+            _s(contract - revenue) if can_profit else None),
+        "profit": _s(profit) if profit is not None else None,
+        "margin_percent": str(margin) if margin is not None else None,
+        "profit_restricted": not can_profit,
+        "currency_mismatch_documents": costs["currency_mismatch_documents"],
+        "cost_centers": _cost_center_links(
+            db, project.company_id, project.id),
+    }
+
+
+# ------------------------------------------------------------------ schemas
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    project_code: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=2, max_length=250)
+    description: str | None = Field(default=None, max_length=4000)
+    manager_user_id: int | None = Field(default=None, gt=0)
+    customer_id: str | None = Field(default=None, max_length=36)
+    status: str = Field(
+        default="planned",
+        pattern="^(tender|planned|active|on_hold|completed|cancelled)$")
+    start_date: date | None = None
+    end_date: date | None = None
+    contract_value: Decimal = Field(
+        default=Decimal("0"), ge=0, max_digits=18, decimal_places=4)
+    approved_budget: Decimal = Field(
+        default=Decimal("0"), ge=0, max_digits=18, decimal_places=4)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    completion_percent: Decimal = Field(
+        default=Decimal("0"), ge=0, le=100, max_digits=9, decimal_places=4)
+    tender_reference: str | None = Field(default=None, max_length=120)
+    cost_center_ids: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("project_code", "name")
+    @classmethod
+    def _required_text(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("This field cannot be empty")
+        return value
+
+
+class ProjectUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    project_code: str | None = Field(default=None, min_length=1, max_length=60)
+    name: str | None = Field(default=None, min_length=2, max_length=250)
+    description: str | None = Field(default=None, max_length=4000)
+    manager_user_id: int | None = Field(default=None, gt=0)
+    customer_id: str | None = Field(default=None, max_length=36)
+    status: str | None = Field(
+        default=None,
+        pattern="^(tender|planned|active|on_hold|completed|cancelled)$")
+    start_date: date | None = None
+    end_date: date | None = None
+    contract_value: Decimal | None = Field(
+        default=None, ge=0, max_digits=18, decimal_places=4)
+    approved_budget: Decimal | None = Field(
+        default=None, ge=0, max_digits=18, decimal_places=4)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    completion_percent: Decimal | None = Field(
+        default=None, ge=0, le=100, max_digits=9, decimal_places=4)
+    tender_reference: str | None = Field(default=None, max_length=120)
+    cost_center_ids: list[str] | None = Field(default=None, max_length=50)
+
+
+class CostCenterCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    code: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class CostCenterUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    code: str | None = Field(default=None, min_length=1, max_length=60)
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    is_active: bool | None = None
+
+
+def _check_dates(start, end):
+    if start and end and end < start:
+        raise HTTPException(422, "Project end date is before its start date")
+
+
+def _replace_cost_centers(db, company_id, project, cost_centers):
+    db.query(ProjectCostCenter).filter(
+        ProjectCostCenter.company_id == company_id,
+        ProjectCostCenter.project_id == project.id).delete(
+        synchronize_session=False)
+    db.flush()
+    for center in cost_centers:
+        db.add(ProjectCostCenter(
+            company_id=company_id, project_id=project.id,
+            cost_center_id=center.id))
+
+
+# ------------------------------------------------------------- cost centers
+def _cost_center_out(row):
+    return {
+        "id": row.id, "company_id": row.company_id, "code": row.code,
+        "name": row.name, "description": row.description,
+        "is_active": bool(row.is_active),
+        "created_at": row.created_at, "updated_at": row.updated_at,
+    }
+
+
+@router.get("/cost-centers")
+def list_cost_centers(company_id: str,
+                      user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    _access(db, company_id, user, "read")
+    rows = db.scalars(select(CostCenter).where(
+        CostCenter.company_id == company_id)
+        .order_by(CostCenter.code)).all()
+    return [_cost_center_out(r) for r in rows]
+
+
+@router.post("/cost-centers", status_code=201)
+def create_cost_center(company_id: str, payload: CostCenterCreate,
+                       user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "read")
+    if membership.role not in COST_CENTER_WRITE_ROLES:
+        raise HTTPException(
+            403, "Only admin, general/finance manager or operations "
+                 "manager may create cost centers")
+    row = CostCenter(
+        company_id=company_id, code=payload.code.strip(),
+        name=payload.name.strip(), description=payload.description,
+        created_by=user.id)
+    db.add(row)
+    _commit(db, "Cost center code already exists in this company")
+    db.refresh(row)
+    return _cost_center_out(row)
+
+
+@router.patch("/cost-centers/{cost_center_id}")
+def update_cost_center(company_id: str, cost_center_id: str,
+                       payload: CostCenterUpdate,
+                       user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "read")
+    if membership.role not in COST_CENTER_WRITE_ROLES:
+        raise HTTPException(
+            403, "Only admin, general/finance manager or operations "
+                 "manager may update cost centers")
+    row = db.scalar(select(CostCenter).where(
+        CostCenter.company_id == company_id,
+        CostCenter.id == cost_center_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Cost center not found")
+    for field in ("code", "name", "description", "is_active"):
+        if field in payload.model_fields_set:
+            value = getattr(payload, field)
+            if isinstance(value, str):
+                value = value.strip() or None
+                if field in ("code", "name") and not value:
+                    raise HTTPException(422, f"{field} cannot be empty")
+            setattr(row, field, value)
+    _commit(db, "Cost center code already exists in this company")
+    db.refresh(row)
+    return _cost_center_out(row)
+
+
+# ------------------------------------------------------------------- CRUD
+@router.post("", status_code=201)
+def create_project(company_id: str, payload: ProjectCreate,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "create")
+    manager_user_id = payload.manager_user_id
+    if membership.role == "project_manager":
+        if manager_user_id is not None and manager_user_id != user.id:
+            raise HTTPException(
+                403, "A project manager may only create own projects")
+        manager_user_id = user.id
+    _validate_manager(db, company_id, manager_user_id)
+    _validate_customer(db, company_id, payload.customer_id)
+    centers = _validate_cost_centers(db, company_id, payload.cost_center_ids)
+    _check_dates(payload.start_date, payload.end_date)
+    project = Project(
+        company_id=company_id, project_code=payload.project_code.strip(),
+        name=payload.name.strip(), description=payload.description,
+        manager_user_id=manager_user_id, customer_id=payload.customer_id,
+        status=payload.status, start_date=payload.start_date,
+        end_date=payload.end_date, contract_value=payload.contract_value,
+        approved_budget=payload.approved_budget,
+        currency=_currency(db, company_id, payload.currency),
+        completion_percent=payload.completion_percent,
+        tender_reference=payload.tender_reference, created_by=user.id)
+    db.add(project)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            409, "Project code already exists in this company")
+    _replace_cost_centers(db, company_id, project, centers)
+    _audit(db, company_id, membership, user, "project_created", project.id,
+           after={"project_code": project.project_code,
+                  "status": project.status})
+    _commit(db, "Project code already exists in this company")
+    db.refresh(project)
+    return _project_out(db, project)
+
+
+@router.get("")
+def list_projects(company_id: str, status: str | None = None,
+                  manager_user_id: int | None = None,
+                  customer_id: str | None = None,
+                  q: str | None = Query(default=None, max_length=120),
+                  user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "read")
+    stmt = select(Project).where(Project.company_id == company_id)
+    if membership.role == "project_manager":
+        stmt = stmt.where(Project.manager_user_id == user.id)
+    if status in PROJECT_STATUSES:
+        stmt = stmt.where(Project.status == status)
+    if manager_user_id is not None:
+        stmt = stmt.where(Project.manager_user_id == manager_user_id)
+    if customer_id:
+        stmt = stmt.where(Project.customer_id == customer_id)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Project.project_code.ilike(like),
+                              Project.name.ilike(like)))
+    rows = db.scalars(stmt.order_by(Project.project_code).limit(500)).all()
+    return [_project_out(db, r) for r in rows]
+
+
+@router.get("/dashboard")
+def projects_dashboard(company_id: str, status: str | None = None,
+                       user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "read")
+    stmt = select(Project).where(Project.company_id == company_id)
+    if membership.role == "project_manager":
+        stmt = stmt.where(Project.manager_user_id == user.id)
+    if status in PROJECT_STATUSES:
+        stmt = stmt.where(Project.status == status)
+    rows = db.scalars(stmt.order_by(Project.project_code).limit(500)).all()
+    return {
+        "projects": [_dashboard_row(db, r, membership) for r in rows],
+        "stage_definitions": STAGE_DEFINITIONS,
+        "profit_restricted": membership.role not in PROFIT_ROLES,
+    }
+
+
+@router.get("/{project_id}")
+def get_project(company_id: str, project_id: str,
+                user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "read")
+    project = _get_project(db, company_id, project_id, membership, user)
+    costs = project_costs(db, company_id, project)
+    return {
+        **_project_out(db, project),
+        "dashboard": _dashboard_row(db, project, membership),
+        "costs": {
+            key: (_s(value) if isinstance(value, Decimal) else value)
+            for key, value in costs.items() if key != "documents"
+        },
+        "documents": costs["documents"],
+        "stage_definitions": STAGE_DEFINITIONS,
+    }
+
+
+@router.get("/{project_id}/profitability")
+def project_profitability(company_id: str, project_id: str,
+                          user: User = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "read")
+    if membership.role not in PROFIT_ROLES:
+        raise HTTPException(
+            403, "Project profitability is restricted to general "
+                 "manager, finance manager, company admin, board "
+                 "member and internal auditor")
+    project = _get_project(db, company_id, project_id, membership, user)
+    costs = project_costs(db, company_id, project)
+    revenue, actual = costs["revenue"], costs["actual"]
+    profit = revenue - actual
+    return {
+        "project_id": project.id, "project_code": project.project_code,
+        "currency": project.currency,
+        "contract_value": _s(project.contract_value),
+        "approved_budget": _s(project.approved_budget),
+        "revenue": _s(revenue), "revenue_gross": _s(costs["revenue_gross"]),
+        "credit_notes": _s(costs["credit_notes"]),
+        "actual_cost": _s(actual), "actual_source": costs["actual_source"],
+        "invoiced": _s(costs["invoiced"]), "paid": _s(costs["paid"]),
+        "committed": _s(costs["committed"]),
+        "committed_remaining": _s(costs["committed_remaining"]),
+        "profit": _s(profit),
+        "margin_percent": (
+            str(_q4(profit / revenue * 100)) if revenue > 0 else None),
+        "completion_percent": _s(project.completion_percent),
+    }
+
+
+@router.patch("/{project_id}")
+def update_project(company_id: str, project_id: str, payload: ProjectUpdate,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "update")
+    project = _get_project(
+        db, company_id, project_id, membership, user, lock=True)
+    fields = payload.model_fields_set
+    if membership.role == "project_manager" and (
+        "manager_user_id" in fields
+        and payload.manager_user_id != user.id
+    ):
+        raise HTTPException(
+            403, "A project manager may not reassign own projects")
+    before = {"project_code": project.project_code,
+              "status": project.status,
+              "approved_budget": _s(project.approved_budget),
+              "contract_value": _s(project.contract_value)}
+    if "manager_user_id" in fields:
+        _validate_manager(db, company_id, payload.manager_user_id)
+    if "customer_id" in fields:
+        _validate_customer(db, company_id, payload.customer_id)
+    centers = None
+    if "cost_center_ids" in fields:
+        centers = _validate_cost_centers(
+            db, company_id, payload.cost_center_ids or [])
+    for field in (
+        "project_code", "name", "description", "manager_user_id",
+        "customer_id", "status", "start_date", "end_date",
+        "contract_value", "approved_budget", "completion_percent",
+        "tender_reference",
+    ):
+        if field in fields:
+            value = getattr(payload, field)
+            if field in ("project_code", "name"):
+                value = (value or "").strip()
+                if not value:
+                    raise HTTPException(422, f"{field} cannot be empty")
+            setattr(project, field, value)
+    if "currency" in fields and payload.currency:
+        project.currency = _currency(db, company_id, payload.currency)
+    _check_dates(project.start_date, project.end_date)
+    if centers is not None:
+        _replace_cost_centers(db, company_id, project, centers)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            409, "Project code already exists in this company")
+    _audit(db, company_id, membership, user, "project_updated", project.id,
+           before=before,
+           after={"project_code": project.project_code,
+                  "status": project.status,
+                  "approved_budget": _s(project.approved_budget),
+                  "contract_value": _s(project.contract_value)})
+    _commit(db, "Project code already exists in this company")
+    db.refresh(project)
+    return _project_out(db, project)
+
+
+@router.delete("/{project_id}")
+def delete_project(company_id: str, project_id: str,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    membership = _access(db, company_id, user, "delete")
+    project = _get_project(
+        db, company_id, project_id, membership, user, lock=True)
+    linked = (
+        db.scalar(select(PurchaseRequest.id).where(
+            PurchaseRequest.company_id == company_id,
+            PurchaseRequest.project_id == project.id).limit(1))
+        or db.scalar(select(PurchaseOrder.id).where(
+            PurchaseOrder.company_id == company_id,
+            PurchaseOrder.project_id == project.id).limit(1))
+        or db.scalar(select(ManualPurchaseOrder.id).where(
+            ManualPurchaseOrder.company_id == company_id,
+            ManualPurchaseOrder.project_id == project.id).limit(1))
+        or db.scalar(select(AccountsInvoice.id).where(
+            AccountsInvoice.company_id == company_id,
+            AccountsInvoice.project_id == project.id).limit(1))
+        or db.scalar(select(SalesOrder.id).where(
+            SalesOrder.company_id == company_id,
+            SalesOrder.project_id == project.id).limit(1))
+        or db.scalar(select(JournalLine.id).where(
+            JournalLine.company_id == company_id,
+            JournalLine.project_id == project.id).limit(1))
+    )
+    if linked:
+        raise HTTPException(
+            409, "Project has linked documents and cannot be deleted; "
+                 "set its status to cancelled instead")
+    code = project.project_code
+    _audit(db, company_id, membership, user, "project_deleted", project.id,
+           before={"project_code": code, "status": project.status})
+    db.delete(project)
+    db.commit()
+    return {"deleted": True, "project_code": code}
+
+
+# -------------------------------------------------------- supplier history
+@supplier_router.get("/{supplier_id}/purchase-history")
+def supplier_purchase_history(
+    company_id: str, supplier_id: str, project_id: str | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Purchase totals for one supplier. Bank details are never
+    included; finance/procurement-manager restricted."""
+    membership = require_module_access(
+        db, company_id, user, "procurement", "read")
+    if membership.role not in SUPPLIER_HISTORY_ROLES:
+        raise HTTPException(
+            403, "Supplier purchase history is restricted to finance "
+                 "and procurement-manager roles")
+    supplier = db.scalar(select(ProcurementSupplier).where(
+        ProcurementSupplier.company_id == company_id,
+        ProcurementSupplier.id == supplier_id))
+    if supplier is None:
+        raise HTTPException(404, "Supplier not found")
+    project = None
+    if project_id:
+        project = db.scalar(select(Project).where(
+            Project.company_id == company_id, Project.id == project_id))
+        if project is None:
+            raise HTTPException(422, "Project not found in this company")
+
+    pos = []
+    for kind, model, item_model in (
+        ("rfq", PurchaseOrder, PurchaseOrderItem),
+        ("manual", ManualPurchaseOrder, ManualPurchaseOrderItem),
+    ):
+        stmt = select(model).where(
+            model.company_id == company_id,
+            model.supplier_id == supplier_id)
+        if project is not None:
+            stmt = stmt.where(model.project_id == project.id)
+        for order in db.scalars(stmt.order_by(model.created_at)).all():
+            items = db.scalars(select(item_model).where(
+                item_model.company_id == company_id,
+                item_model.purchase_order_id == order.id)).all()
+            pos.append((kind, order, items))
+
+    invoices_stmt = select(AccountsInvoice).where(
+        AccountsInvoice.company_id == company_id,
+        AccountsInvoice.supplier_id == supplier_id,
+        AccountsInvoice.status == "approved")
+    if project is not None:
+        po_ids = [order.id for _k, order, _i in pos]
+        invoices_stmt = invoices_stmt.where(or_(
+            AccountsInvoice.project_id == project.id,
+            AccountsInvoice.purchase_order_id.in_(po_ids or ["__none__"]),
+            AccountsInvoice.manual_purchase_order_id.in_(
+                po_ids or ["__none__"]),
+        ))
+    invoices = db.scalars(
+        invoices_stmt.order_by(AccountsInvoice.created_at)).all()
+    if project is not None:
+        # An invoice directly linked to another project is not pulled
+        # in through its PO.
+        invoices = [i for i in invoices
+                    if i.project_id in (None, project.id)]
+
+    project_codes = {
+        p.id: p.project_code for p in db.scalars(select(Project).where(
+            Project.company_id == company_id)).all()}
+
+    by_currency = {}
+
+    def bucket(currency):
+        return by_currency.setdefault(currency, {
+            "currency": currency, "po_count": 0, "open_po_count": 0,
+            "po_total": Decimal(0), "open_po_total": Decimal(0),
+            "invoiced": Decimal(0), "paid": Decimal(0),
+            "outstanding": Decimal(0),
+        })
+
+    by_project = {}
+    for kind, order, items in pos:
+        if order.status == "cancelled":
+            continue
+        net = _po_net_total(order, items)
+        entry = bucket(order.currency)
+        entry["po_count"] += 1
+        if order.status in OPEN_PO_STATUSES:
+            entry["po_total"] += net
+            if not order.is_closed:
+                entry["open_po_count"] += 1
+                entry["open_po_total"] += net
+        key = order.project_id or ""
+        proj = by_project.setdefault(key, {
+            "project_id": order.project_id,
+            "project_code": project_codes.get(order.project_id),
+            "currency": order.currency, "po_count": 0,
+            "po_total": Decimal(0), "invoiced": Decimal(0),
+            "paid": Decimal(0), "outstanding": Decimal(0),
+        })
+        proj["po_count"] += 1
+        if order.status in OPEN_PO_STATUSES:
+            proj["po_total"] += net
+
+    paid_by_invoice = {}
+    if invoices:
+        payments = db.scalars(select(AccountsInstallmentPayment).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.invoice_id.in_(
+                [i.id for i in invoices]),
+            AccountsInstallmentPayment.status != "reversed")).all()
+        for payment in payments:
+            paid_by_invoice[payment.invoice_id] = (
+                paid_by_invoice.get(payment.invoice_id, Decimal(0))
+                + _d(payment.amount))
+    po_project = {order.id: order.project_id for _k, order, _i in pos}
+    for invoice in invoices:
+        paid = paid_by_invoice.get(invoice.id, Decimal(0))
+        entry = bucket(invoice.currency)
+        entry["invoiced"] += _d(invoice.total_amount)
+        entry["paid"] += paid
+        entry["outstanding"] += max(
+            Decimal(0), _d(invoice.total_amount) - paid)
+        inv_project = invoice.project_id or po_project.get(
+            invoice.purchase_order_id or invoice.manual_purchase_order_id)
+        proj = by_project.setdefault(inv_project or "", {
+            "project_id": inv_project,
+            "project_code": project_codes.get(inv_project),
+            "currency": invoice.currency, "po_count": 0,
+            "po_total": Decimal(0), "invoiced": Decimal(0),
+            "paid": Decimal(0), "outstanding": Decimal(0),
+        })
+        proj["invoiced"] += _d(invoice.total_amount)
+        proj["paid"] += paid
+        proj["outstanding"] += max(
+            Decimal(0), _d(invoice.total_amount) - paid)
+
+    def render(entry):
+        return {
+            key: (_s(value) if isinstance(value, Decimal) else value)
+            for key, value in entry.items()
+        }
+
+    totals = [render(by_currency[c]) for c in sorted(by_currency)]
+    primary = totals[0] if len(totals) == 1 else None
+    return {
+        "supplier": {
+            "id": supplier.id, "supplier_code": supplier.supplier_code,
+            "name": supplier.name, "status": supplier.status,
+            "classification": supplier.classification,
+        },
+        "project_id": project.id if project else None,
+        "project_code": project.project_code if project else None,
+        # Top-level totals only when a single currency is involved;
+        # otherwise use by_currency (never mix currencies silently).
+        "po_count": sum(e["po_count"] for e in by_currency.values()),
+        "open_po_count": sum(
+            e["open_po_count"] for e in by_currency.values()),
+        "po_total": primary["po_total"] if primary else None,
+        "open_po_total": primary["open_po_total"] if primary else None,
+        "invoiced": primary["invoiced"] if primary else None,
+        "paid": primary["paid"] if primary else None,
+        "outstanding": primary["outstanding"] if primary else None,
+        "currency": primary["currency"] if primary else None,
+        "by_currency": totals,
+        "by_project": [render(by_project[k]) for k in sorted(by_project)],
+        "purchase_orders": [{
+            "id": order.id, "kind": kind, "po_number": order.po_number,
+            "status": order.status, "is_closed": bool(order.is_closed),
+            "total_amount": _s(order.total_amount),
+            "net_total": _s(_po_net_total(order, items)),
+            "currency": order.currency, "project_id": order.project_id,
+            "project_code": project_codes.get(order.project_id),
+            "created_at": order.created_at,
+        } for kind, order, items in pos],
+        "invoices": [{
+            "id": i.id, "invoice_number": i.invoice_number,
+            "status": i.status, "total_amount": _s(i.total_amount),
+            "paid": _s(paid_by_invoice.get(i.id, Decimal(0))),
+            "outstanding": _s(max(
+                Decimal(0),
+                _d(i.total_amount) - paid_by_invoice.get(i.id, Decimal(0)))),
+            "currency": i.currency, "project_id": i.project_id,
+            "invoice_date": i.invoice_date,
+        } for i in invoices],
+    }

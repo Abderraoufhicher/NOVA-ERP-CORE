@@ -20,6 +20,7 @@ from app.procurement.models import CompanyMembership, ProcurementSupplier
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.quotations import READ_ROLES, require_company_access
 from app.procurement.po_numbering import generate_purchase_order_number
+from app.procurement.project_models import validate_project_id
 from app.security import get_current_user
 from app.procurement.inventory_models import ManualInventoryReceipt
 
@@ -58,6 +59,12 @@ class ManualPurchaseOrder(Base):
             name="fk_manual_po_company_supplier",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_manual_po_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -80,6 +87,9 @@ class ManualPurchaseOrder(Base):
     supplier_contact_name_snapshot: Mapped[str | None] = mapped_column(String(150))
     supplier_whatsapp_snapshot: Mapped[str | None] = mapped_column(String(40))
     project_reference: Mapped[str | None] = mapped_column(String(120))
+    # Enterprise batch 4: structured project link (free-text
+    # project_reference kept).
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     warehouse_id: Mapped[str | None] = mapped_column(String(36))
     notes: Mapped[str | None] = mapped_column(Text)
     stamp_ref: Mapped[str | None] = mapped_column(String(500))
@@ -270,6 +280,7 @@ class ManualPurchaseOrderCreate(BaseModel):
         default=None, ge=0, le=100, max_digits=9, decimal_places=4
     )
     project_reference: str | None = Field(default=None, max_length=120)
+    project_id: str | None = Field(default=None, max_length=36)
     warehouse_id: str | None = Field(default=None, max_length=36)
     notes: str | None = Field(default=None, max_length=4000)
     stamp_ref: str | None = Field(default=None, max_length=500)
@@ -300,6 +311,7 @@ class ManualPurchaseOrderCreate(BaseModel):
     @field_validator(
         "project_name", "cost_center", "payment_terms",
         "delivery_terms", "delivery_location", "project_reference",
+        "project_id",
         "warehouse_id", "notes", "stamp_ref", "signature_ref",
         "supplier_contact_name",
     )
@@ -385,6 +397,7 @@ def order_state(order: ManualPurchaseOrder) -> dict:
         "supplier_contact_name_snapshot": order.supplier_contact_name_snapshot,
         "supplier_whatsapp_snapshot": order.supplier_whatsapp_snapshot,
         "project_reference": order.project_reference,
+        "project_id": order.project_id,
         "warehouse_id": order.warehouse_id,
         "notes": order.notes,
         "stamp_ref": order.stamp_ref,
@@ -438,6 +451,7 @@ def order_response(db: Session, order: ManualPurchaseOrder) -> dict:
         "supplier_contact_name_snapshot": order.supplier_contact_name_snapshot,
         "supplier_whatsapp_snapshot": order.supplier_whatsapp_snapshot,
         "project_reference": order.project_reference,
+        "project_id": order.project_id,
         "warehouse_id": order.warehouse_id,
         "notes": order.notes,
         "stamp_ref": order.stamp_ref,
@@ -532,6 +546,8 @@ def create_manual_purchase_order(
             status_code=404,
             detail="Active supplier not found in this company",
         )
+
+    validate_project_id(db, company_id, payload.project_id)
 
     if payload.warehouse_id:
         from app.procurement.inventory_models import InventoryWarehouse
@@ -642,6 +658,7 @@ def create_manual_purchase_order(
         ),
         supplier_whatsapp_snapshot=supplier.whatsapp,
         project_reference=payload.project_reference,
+        project_id=payload.project_id,
         warehouse_id=payload.warehouse_id,
         notes=payload.notes,
         stamp_ref=payload.stamp_ref,

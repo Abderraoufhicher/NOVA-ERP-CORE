@@ -55,6 +55,7 @@ from app.procurement.inventory_tracking import (
     TrackingLotAllocationInput, apply_reservation_release_tracking,
     apply_reservation_tracking, apply_return_tracking,
 )
+from app.procurement.project_models import validate_project_id
 from app.procurement.models import (
     Company, CompanyMembership, PurchaseRequest, PurchaseRequestItem,
 )
@@ -193,6 +194,10 @@ class SalesOrder(Base):
             ["company_id", "warehouse_id"],
             ["inventory_warehouses.company_id", "inventory_warehouses.id"],
             name="fk_sales_order_company_warehouse", ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_sales_order_company_project", ondelete="RESTRICT"),
         CheckConstraint(
             "status IN ('draft','pending_approval','approved','rejected',"
             "'confirmed','partially_delivered','delivered','cancelled')",
@@ -208,6 +213,8 @@ class SalesOrder(Base):
     customer_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quotation_id: Mapped[str | None] = mapped_column(String(36), index=True)
     warehouse_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    # Enterprise batch 4: project link for revenue/profitability.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     order_number: Mapped[str] = mapped_column(String(60), nullable=False)
     order_date: Mapped[date] = mapped_column(Date, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
@@ -673,6 +680,7 @@ def _order_out(db, row):
     return {
         "id": row.id, "order_number": row.order_number,
         "customer_id": row.customer_id, "quotation_id": row.quotation_id,
+        "project_id": row.project_id,
         "warehouse_id": row.warehouse_id, "order_date": row.order_date,
         "currency": row.currency, "exchange_rate": str(row.exchange_rate),
         "status": row.status, "invoice_status": invoice_status,
@@ -861,6 +869,7 @@ def reject_quotation(company_id: str, quotation_id: str,
 class ConvertQuotation(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     order_number: str = Field(min_length=1, max_length=60)
+    project_id: str | None = Field(default=None, max_length=36)
     warehouse_id: str | None = None
     order_date: date | None = None
     exchange_rate: Decimal = Field(
@@ -882,7 +891,9 @@ def convert_quotation(company_id: str, quotation_id: str,
         raise HTTPException(409, "Quotation was already converted to an order")
     if payload.warehouse_id:
         get_warehouse(db, company_id, payload.warehouse_id)
+    validate_project_id(db, company_id, payload.project_id)
     order = SalesOrder(
+        project_id=payload.project_id,
         company_id=company_id, customer_id=quote.customer_id,
         quotation_id=quote.id, warehouse_id=payload.warehouse_id,
         order_number=payload.order_number.strip(),
@@ -918,6 +929,7 @@ class OrderCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     customer_id: str
     order_number: str = Field(min_length=1, max_length=60)
+    project_id: str | None = Field(default=None, max_length=36)
     order_date: date | None = None
     warehouse_id: str | None = None
     currency: str | None = None
@@ -950,12 +962,14 @@ def create_order(company_id: str, payload: OrderCreate,
                  db: Session = Depends(get_db)):
     membership = _access(db, company_id, user, "create")
     _customer(db, company_id, payload.customer_id)
+    validate_project_id(db, company_id, payload.project_id)
     if payload.warehouse_id:
         get_warehouse(db, company_id, payload.warehouse_id)
     prepared, subtotal, discount, tax, total = _price_lines(
         db, company_id, payload.lines)
     row = SalesOrder(
         company_id=company_id, customer_id=payload.customer_id,
+        project_id=payload.project_id,
         warehouse_id=payload.warehouse_id,
         order_number=payload.order_number.strip(),
         order_date=payload.order_date or date.today(),
@@ -1249,6 +1263,7 @@ def confirm_order(company_id: str, order_id: str, payload: ConfirmOrder,
             f"{uuid4().hex[:6].upper()}")
         pr = PurchaseRequest(
             company_id=company_id, request_number=request_number[:60],
+            project_id=row.project_id,
             requested_by=user.id, department="Sales",
             description=(
                 f"Replenishment for sales order {row.order_number}: "

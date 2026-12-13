@@ -1264,3 +1264,21 @@ export async function salesOrderAction(companyId, orderId, action, payload = {})
   return postJson(salesPath(companyId, `/orders/${encodeURIComponent(orderId)}/${action}`), payload);
 }
 export async function getSalesReport(companyId) { return request(salesPath(companyId, "/reports/summary")); }
+
+// PROJECTS (enterprise batch 4): dashboard, detail, cost centers
+const projectsPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/projects${suffix}`;
+export async function getProjectsDashboard(companyId) { return request(projectsPath(companyId, "/dashboard")); }
+export async function getProjects(companyId) { return request(projectsPath(companyId)); }
+export async function getProjectDetail(companyId, projectId) {
+  return request(projectsPath(companyId, `/${encodeURIComponent(projectId)}`));
+}
+export async function createProject(companyId, payload) { return postJson(projectsPath(companyId), payload); }
+export async function updateProject(companyId, projectId, payload) {
+  return patchJson(projectsPath(companyId, `/${encodeURIComponent(projectId)}`), payload);
+}
+export async function getCostCenters(companyId) { return request(projectsPath(companyId, "/cost-centers")); }
+export async function createCostCenter(companyId, payload) { return postJson(projectsPath(companyId, "/cost-centers"), payload); }
+export async function getSupplierPurchaseHistory(companyId, supplierId, projectId = null) {
+  const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/purchase-history${query}`);
+}

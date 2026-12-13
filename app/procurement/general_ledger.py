@@ -17,6 +17,7 @@ from app.models import User
 from app.procurement.accounts_models import AccountsInvoice, AccountsInstallment, AccountsInstallmentPayment
 from app.procurement.bank_models import BankAccount, BankStatement, BankStatementLine
 from app.procurement.models import Company, CompanyMembership
+from app.procurement.project_models import validate_project_id
 from app.procurement.quotations import require_company_access
 from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
@@ -128,6 +129,7 @@ def _line_out(line: JournalLine, account: LedgerAccount | None = None):
     return {"id": line.id, "account_id": line.account_id,
             "account_code": account.code if account else None,
             "account_name": account.name if account else None,
+            "project_id": line.project_id,
             "description": line.description, "debit": line.debit, "credit": line.credit,
             "base_debit": line.base_debit, "base_credit": line.base_credit,
             "is_base_only_valuation": bool(line.is_base_only_valuation)}
@@ -176,6 +178,7 @@ class PendingInventoryJournalsPrepare(BaseModel):
 
 class JournalLineInput(BaseModel):
     account_id: str
+    project_id: str | None = Field(default=None, max_length=36)
     description: str = Field(min_length=1, max_length=300)
     debit: Decimal = Field(default=Decimal("0"), ge=0, max_digits=18, decimal_places=4)
     credit: Decimal = Field(default=Decimal("0"), ge=0, max_digits=18, decimal_places=4)
@@ -659,6 +662,8 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
     account_map = {a.id: a for a in accounts}
     if len(account_map) != len(account_ids):
         raise HTTPException(422, "One or more accounts are inactive or outside this company")
+    for project_id in {line.project_id for line in payload.lines}:
+        validate_project_id(db, company_id, project_id)
     protected_control_accounts = {
         account_id for account_id, account in account_map.items()
         if account.system_key in ("accounts_payable", "accounts_receivable")
@@ -731,6 +736,7 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
     for line, debit, credit, base_debit, base_credit in base_lines:
         db.add(JournalLine(
             company_id=company_id, entry_id=entry_id, account_id=line.account_id,
+            project_id=line.project_id,
             description=line.description, debit=debit, credit=credit,
             base_debit=base_debit, base_credit=base_credit,
         ))
@@ -2463,6 +2469,7 @@ def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, us
     for line in original_lines:
         db.add(JournalLine(
             company_id=company_id, entry_id=reversal_id, account_id=line.account_id,
+            project_id=line.project_id,
             description=f"Reversal: {line.description}",
             debit=line.credit, credit=line.debit,
             base_debit=line.base_credit, base_credit=line.base_debit,

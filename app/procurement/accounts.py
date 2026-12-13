@@ -39,6 +39,7 @@ from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, Compan
 from app.procurement.tax_calculator import calculate_tax
 from app.procurement.inventory_costing import _company_currency, _assert_cost_transaction_journal_integrity, capitalize_nonrecoverable_tax, preview_nonrecoverable_inventory_tax_replay
 from app.procurement.purchase_orders import PurchaseOrder
+from app.procurement.project_models import validate_project_id
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
 
@@ -386,6 +387,7 @@ def _out(row: AccountsInvoice, db: Session | None = None):
         "id": row.id, "company_id": row.company_id,
         "purchase_order_id": row.purchase_order_id,
         "manual_purchase_order_id": row.manual_purchase_order_id,
+        "project_id": row.project_id,
         "supplier_id": row.supplier_id, "invoice_number": row.invoice_number,
         "invoice_date": row.invoice_date, "currency": row.currency,
         "subtotal": row.subtotal, "tax_amount": row.tax_amount,
@@ -1093,6 +1095,7 @@ async def upload_invoice(
     total_amount: Decimal = Form(gt=0),
     purchase_order_id: str = Form(min_length=1, max_length=36),
     purchase_order_type: str = Form(pattern="^(manual|award)$"),
+    project_id: str | None = Form(default=None, max_length=36),
     invoice_date: datetime | None = Form(default=None),
     lines_json: str | None = Form(default=None),
     file: UploadFile = File(...),
@@ -1123,6 +1126,9 @@ async def upload_invoice(
     if supplier is None:
         raise HTTPException(404, "Supplier not found in this company")
     po = _po(db, company_id, purchase_order_id, purchase_order_type)
+    # Project link: explicit value wins, otherwise inherit the PO's.
+    invoice_project_id = (project_id or "").strip() or po.project_id
+    validate_project_id(db, company_id, invoice_project_id)
     if po.supplier_id != supplier_id:
         raise HTTPException(422, "Invoice supplier does not match the purchase order supplier")
     currency = currency.strip().upper()
@@ -1147,7 +1153,8 @@ async def upload_invoice(
         id=str(uuid4()), company_id=company_id,
         purchase_order_id=purchase_order_id if purchase_order_type == "award" else None,
         manual_purchase_order_id=purchase_order_id if purchase_order_type == "manual" else None,
-        supplier_id=supplier_id, invoice_number=invoice_number.strip(),
+        supplier_id=supplier_id, project_id=invoice_project_id,
+        invoice_number=invoice_number.strip(),
         invoice_date=invoice_date, currency=currency,
         subtotal=subtotal, tax_amount=tax_amount, total_amount=total_amount,
         status="pending_review", match_status=match_status, match_notes=match_notes,

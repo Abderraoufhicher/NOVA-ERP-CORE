@@ -68,6 +68,7 @@ from app.procurement.purchase_orders import (
     PurchaseOrderItem,
     _response as award_order_response,
 )
+from app.procurement.project_models import validate_project_id
 from app.procurement.quotations import READ_ROLES, require_company_access
 from app.security import get_current_user
 
@@ -1064,6 +1065,7 @@ def _po_state(order):
         "total_amount": str(order.total_amount),
         "project_name": order.project_name,
         "project_reference": order.project_reference,
+        "project_id": order.project_id,
         "cost_center": order.cost_center,
         "warehouse_id": order.warehouse_id,
         "requires_reapproval": order.requires_reapproval,
@@ -1121,6 +1123,8 @@ class POAmendment(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     project_name: str | None = Field(default=None, max_length=250)
     project_reference: str | None = Field(default=None, max_length=120)
+    project_id: str | None = Field(default=None, max_length=36)
+    clear_project: bool = False
     cost_center: str | None = Field(default=None, max_length=120)
     warehouse_id: str | None = Field(default=None, max_length=36)
     notes: str | None = Field(default=None, max_length=4000)
@@ -1174,6 +1178,14 @@ def _amend_po(db, company_id, order_id, kind, payload, user):
         order.supplier_whatsapp_snapshot = supplier.whatsapp
         supplier_changed = True
 
+    if payload.clear_project and payload.project_id:
+        raise HTTPException(
+            422, "Use either project_id or clear_project, not both")
+    if payload.project_id:
+        validate_project_id(db, company_id, payload.project_id.strip())
+        order.project_id = payload.project_id.strip()
+    elif payload.clear_project:
+        order.project_id = None
     if payload.warehouse_id:
         warehouse = db.scalar(
             select(InventoryWarehouse).where(

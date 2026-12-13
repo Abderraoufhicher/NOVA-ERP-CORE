@@ -37,6 +37,12 @@ class AccountsInvoice(Base):
             name="fk_ap_invoice_company_manual_purchase_order",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_ap_invoice_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -44,6 +50,9 @@ class AccountsInvoice(Base):
     purchase_order_id: Mapped[str | None] = mapped_column(ForeignKey("procurement_purchase_orders.id"), index=True)
     manual_purchase_order_id: Mapped[str | None] = mapped_column(ForeignKey("procurement_manual_purchase_orders.id"), index=True)
     supplier_id: Mapped[str] = mapped_column(ForeignKey("procurement_suppliers.id"), nullable=False, index=True)
+    # Enterprise batch 4: project link (defaults to the PO's project
+    # at upload when not supplied explicitly).
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     invoice_number: Mapped[str] = mapped_column(String(100), nullable=False)
     invoice_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     currency: Mapped[str] = mapped_column(String(3), nullable=False)

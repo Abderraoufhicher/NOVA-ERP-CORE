@@ -25,8 +25,10 @@ from app.procurement.models import (
     ProcurementRFQItem,
     ProcurementRFQSupplier,
     ProcurementSupplier,
+    PurchaseRequest,
 )
 from app.procurement.po_numbering import generate_purchase_order_number
+from app.procurement.project_models import validate_project_id
 from app.procurement.inventory_models import InventoryReceipt
 from app.procurement.quotations import READ_ROLES, require_company_access
 from app.security import get_current_user
@@ -83,6 +85,12 @@ class PurchaseOrder(Base):
             name="fk_po_company_supplier",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_po_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -105,6 +113,9 @@ class PurchaseOrder(Base):
     supplier_contact_name_snapshot: Mapped[str | None] = mapped_column(String(150))
     supplier_whatsapp_snapshot: Mapped[str | None] = mapped_column(String(40))
     project_reference: Mapped[str | None] = mapped_column(String(120))
+    # Enterprise batch 4: structured project link; the free-text
+    # project_reference above is kept for history.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     warehouse_id: Mapped[str | None] = mapped_column(String(36))
     notes: Mapped[str | None] = mapped_column(Text)
     stamp_ref: Mapped[str | None] = mapped_column(String(500))
@@ -243,6 +254,13 @@ class PurchaseOrderAudit(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class CreatePurchaseOrderRequest(BaseModel):
+    # Optional: link the award PO to a project. Without it, the
+    # project of the RFQ's purchase request is inherited if set.
+    project_id: str | None = Field(default=None, max_length=36)
+    project_reference: str | None = Field(default=None, max_length=120)
+
+
 class IssuePurchaseOrderRequest(BaseModel):
     comment: str = Field(min_length=3, max_length=2000)
 
@@ -294,6 +312,7 @@ class PurchaseOrderOut(BaseModel):
     supplier_contact_name_snapshot: str | None = None
     supplier_whatsapp_snapshot: str | None = None
     project_reference: str | None = None
+    project_id: str | None = None
     warehouse_id: str | None = None
     notes: str | None = None
     stamp_ref: str | None = None
@@ -408,6 +427,8 @@ def _state(order: PurchaseOrder) -> dict:
         "currency": order.currency,
         "project_name": order.project_name,
         "cost_center": order.cost_center,
+        "project_reference": order.project_reference,
+        "project_id": order.project_id,
         "cancellation_reason": order.cancellation_reason,
     }
 
@@ -421,6 +442,7 @@ def create_purchase_order(
     company_id: str,
     rfq_id: str,
     decision_id: str,
+    payload: CreatePurchaseOrderRequest | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -527,8 +549,19 @@ def create_purchase_order(
             "the purchase order",
         )
 
+    project_id = payload.project_id if payload else None
+    if project_id:
+        validate_project_id(db, company_id, project_id)
+    elif rfq.purchase_request_id:
+        source_request = db.scalar(select(PurchaseRequest).where(
+            PurchaseRequest.company_id == company_id,
+            PurchaseRequest.id == rfq.purchase_request_id))
+        project_id = source_request.project_id if source_request else None
+
     order = PurchaseOrder(
         id=po_id,
+        project_id=project_id,
+        project_reference=payload.project_reference if payload else None,
         company_id=company_id,
         award_decision_id=decision.id,
         rfq_id=rfq_id,

@@ -24,6 +24,7 @@ import {
   Bot,
   LayoutDashboard,
   BarChart3,
+  FolderKanban,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -42,6 +43,7 @@ const AccountsWorkspace = lazy(() => import("./AccountsWorkspace"));
 const GeneralLedgerWorkspace = lazy(() => import("./GeneralLedgerWorkspace"));
 const AccountsReceivableWorkspace = lazy(() => import("./AccountsReceivableWorkspace"));
 const SalesWorkspace = lazy(() => import("./SalesWorkspace"));
+const ProjectsWorkspace = lazy(() => import("./ProjectsWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
 const OpeningBalancesWorkspace = lazy(() => import("./OpeningBalancesWorkspace"));
@@ -90,6 +92,7 @@ const translations = {
     generalLedger: "دفتر الأستاذ العام",
     receivables: "العملاء والذمم المدينة",
     sales: "المبيعات",
+    projects: "المشاريع وضبط التكاليف",
     banking: "الحسابات البنكية والتسوية",
     payrollExpenses: "الرواتب ومصروفات الموظفين",
     openingBalances: "الأرصدة الافتتاحية",
@@ -156,6 +159,7 @@ const translations = {
     generalLedger: "Grand livre général",
     receivables: "Clients et comptes clients",
     sales: "Ventes",
+    projects: "Projets et coûts",
     banking: "Banques et rapprochement",
     payrollExpenses: "Paie et frais des employés",
     openingBalances: "Soldes d’ouverture",
@@ -222,6 +226,7 @@ const translations = {
     generalLedger: "General Ledger",
     receivables: "Customers & Receivables",
     sales: "Sales",
+    projects: "Projects & Cost Control",
     banking: "Banking & Reconciliation",
     payrollExpenses: "Payroll & Employee Expenses",
     openingBalances: "Opening Balances",
@@ -373,6 +378,12 @@ const sections = [
     mobile: false,
   },
   {
+    id: "projects",
+    icon: FolderKanban,
+    label: "projects",
+    mobile: false,
+  },
+  {
     id: "banking",
     icon: Banknote,
     label: "banking",
@@ -443,7 +454,7 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
@@ -552,11 +563,14 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "project_manager"].includes(currentMembershipRole);
+  // Projects read roles from the permission matrix (HR/sales_user/etc. excluded).
+  const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "sales_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
     (section.id !== "companyAdministration" || canAdministerCompany) &&
     (!["accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance) &&
-    (section.id !== "sales" || canViewSales)
+    (section.id !== "sales" || canViewSales) &&
+    (section.id !== "projects" || canViewProjects)
   );
 
   async function loadCompanies() {
@@ -667,6 +681,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "generalLedger": return <GeneralLedgerWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "receivables": return <AccountsReceivableWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "sales": return <SalesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

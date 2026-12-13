@@ -134,6 +134,20 @@ def test_migration_table_list_matches_models():
     assert "ENABLE ROW LEVEL SECURITY" in ent_c_source
     assert "FORCE ROW LEVEL SECURITY" in ent_c_source
     assert "tenant_isolation" in ent_c_source
+    # Batch 4 (ent20261213d) covers the project tables the same way.
+    ent_d_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions"
+        / "ent20261213d_projects_cost_control.py"
+    )
+    spec_d = importlib.util.spec_from_file_location("ent_d_migration", ent_d_path)
+    ent_d = importlib.util.module_from_spec(spec_d)
+    spec_d.loader.exec_module(ent_d)
+    assert ent_d.down_revision == "ent20261213c"
+    ent_d_source = ent_d_path.read_text()
+    assert "ENABLE ROW LEVEL SECURITY" in ent_d_source
+    assert "FORCE ROW LEVEL SECURITY" in ent_d_source
+    assert "tenant_isolation" in ent_d_source
     model_tables = {
         name for name, table in Base.metadata.tables.items()
         if "company_id" in table.c
@@ -143,6 +157,7 @@ def test_migration_table_list_matches_models():
         | set(ent.NEW_TABLES)
         | set(ent_b.NEW_TABLES)
         | set(ent_c.NEW_TABLES)
+        | set(ent_d.NEW_TABLES)
     )
     assert covered == model_tables
     # No table is double-covered or listed twice.
@@ -152,6 +167,11 @@ def test_migration_table_list_matches_models():
     assert not set(ent_c.NEW_TABLES) & set(migration.COMPANY_TABLES)
     assert not set(ent_c.NEW_TABLES) & set(ent.NEW_TABLES)
     assert not set(ent_c.NEW_TABLES) & set(ent_b.NEW_TABLES)
+    assert not set(ent_d.NEW_TABLES) & set(migration.COMPANY_TABLES)
+    assert not set(ent_d.NEW_TABLES) & set(ent.NEW_TABLES)
+    assert not set(ent_d.NEW_TABLES) & set(ent_b.NEW_TABLES)
+    assert not set(ent_d.NEW_TABLES) & set(ent_c.NEW_TABLES)
+    assert len(ent_d.NEW_TABLES) == len(set(ent_d.NEW_TABLES))
     assert len(ent_c.NEW_TABLES) == len(set(ent_c.NEW_TABLES))
     assert len(migration.COMPANY_TABLES) == len(set(migration.COMPANY_TABLES))
     assert len(ent.NEW_TABLES) == len(set(ent.NEW_TABLES))

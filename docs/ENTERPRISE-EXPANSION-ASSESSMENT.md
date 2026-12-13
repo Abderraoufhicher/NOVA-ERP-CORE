@@ -274,3 +274,53 @@ the matrix). Frontend: minimal Sales section (list quotations/
 orders, create, status actions); delivery/invoice/payment/return
 screens and price lists are deferred. Not merged/deployed;
 production untouched.
+
+## 8. Batch 4 implemented: projects + cost control
+
+Migration `ent20261213d` (on `ent20261213c`), additive, RLS on the
+three new tenant tables (`cost_centers`, `projects`,
+`project_cost_centers`). Project master: unique `project_code` per
+company, manager (active member), optional AR customer, status
+(tender/planned/active/on_hold/completed/cancelled), dates,
+contract/tender value, approved budget, currency, physical
+completion %, tender reference, linked cost centers (simple
+code/name master; the free-text `cost_center`/`project_name`/
+`project_reference` fields on RFQs/POs are kept, never backfilled).
+Nullable composite-FK `project_id` added to purchase requests, both
+purchase-order tables, AP invoices, sales orders and GL journal
+lines; PO create (manual + award, the latter inheriting the RFQ's
+PR project) and PO amend accept/validate it, AP upload defaults to
+the PO's project, sales shortage PRs inherit the order's project.
+
+Cost aggregation keeps stages separate and never adds them:
+requested (approved PR estimates), committed (open PO totals less
+cancelled-remaining), received (posted receipts at PO prices),
+invoiced (approved AP, direct or via PO), paid (installment
+payments excl. reversed; cheque settlements counted once), actual
+(posted project-tagged GL expense lines when any exist, else the
+invoiced stage — always labelled via `actual_source`), and
+committed_remaining (open PO value not yet invoiced) so budget
+remaining = budget − actual − committed_remaining with no double
+count. Revenue is posted AR invoices via project sales orders less
+posted credit notes. Only project-currency documents are summed;
+mismatches are counted, never converted. Dashboard lists all
+projects (contract, budget, actual, committed, remaining, revenue,
+profit/margin, completion + budget-consumption bars in the
+frontend); detail adds the source documents per stage.
+
+Permissions: central matrix module `projects`; a project_manager
+sees/creates/updates only own projects (others are 404) and sees
+budget/costs but not profit. Profitability is restricted to
+general_manager / finance_manager / company_admin / board_member /
+internal_auditor (board/auditor read-only per the matrix — noted
+sensitivity: they can read profit but cannot act); sales_manager
+gets costs with profit nulls and 403 on the profitability endpoint,
+HR has no projects access. Supplier purchase history
+(`GET /suppliers/{id}/purchase-history`, optional `project_id`
+filter) is restricted to company_admin / general_manager /
+finance_manager / accounts_manager / procurement_manager and never
+includes bank details; totals are per currency (top-level totals
+only when a single currency is involved). Frontend: role-gated
+Projects section with dashboard table, CSS completion/consumption
+bars, detail stages/documents, create project/cost center. Not
+merged/deployed; production untouched.

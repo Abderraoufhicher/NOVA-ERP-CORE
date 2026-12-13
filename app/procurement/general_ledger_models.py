@@ -93,6 +93,7 @@ class JournalLine(Base):
         UniqueConstraint("company_id", "id", name="uq_ledger_line_company_id"),
         ForeignKeyConstraint(["company_id", "entry_id"], ["ledger_journal_entries.company_id", "ledger_journal_entries.id"], name="fk_ledger_line_company_entry", ondelete="CASCADE"),
         ForeignKeyConstraint(["company_id", "account_id"], ["ledger_accounts.company_id", "ledger_accounts.id"], name="fk_ledger_line_company_account", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "project_id"], ["projects.company_id", "projects.id"], name="fk_ledger_line_company_project", ondelete="RESTRICT"),
         CheckConstraint("debit >= 0 AND credit >= 0", name="ck_ledger_line_nonnegative"),
         CheckConstraint(
             "(is_base_only_valuation = true AND debit = 0 AND credit = 0) OR "
@@ -107,6 +108,8 @@ class JournalLine(Base):
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     account_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # Enterprise batch 4: optional project tag for project actuals.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     description: Mapped[str] = mapped_column(String(300), nullable=False)
     debit: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     credit: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False, default=0)

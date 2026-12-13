@@ -40,6 +40,7 @@ from app.procurement.schemas import (
     SupplierCategoryAssignment,
     PurchaseRequestDecision,
 )
+from app.procurement.project_models import validate_project_id
 from app.security import get_current_user
 from app.procurement.quotations import READ_ROLES
 
@@ -740,8 +741,10 @@ def create_purchase_request(
         ),
     )
 
+    validate_project_id(db, company_id, payload.project_id)
     request = PurchaseRequest(
         company_id=company_id,
+        project_id=payload.project_id,
         request_number=(
             f"PR-{datetime.now(timezone.utc):%Y%m%d}-"
             f"{uuid4().hex[:8].upper()}"
@@ -791,6 +794,7 @@ def create_purchase_request(
         company_id=request.company_id,
         request_number=request.request_number,
         requested_by=request.requested_by,
+        project_id=request.project_id,
         department=request.department,
         description=request.description,
         priority=request.priority,
@@ -852,6 +856,7 @@ def list_purchase_requests(
                 company_id=request.company_id,
                 request_number=request.request_number,
                 requested_by=request.requested_by,
+                project_id=request.project_id,
                 department=request.department,
                 description=request.description,
                 priority=request.priority,
@@ -988,7 +993,7 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, project_id=request.project_id, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/approve", response_model=PurchaseRequestOut)
@@ -1006,7 +1011,7 @@ def approve_purchase_request(company_id: str, request_id: str, db: Session = Dep
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, project_id=request.project_id, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/reject", response_model=PurchaseRequestOut)
@@ -1027,4 +1032,4 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, project_id=request.project_id, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])

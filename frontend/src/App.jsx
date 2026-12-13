@@ -405,9 +405,15 @@ function App() {
     "--nova-core-accent-soft": paletteColors.primarySoft,
     "--nova-core-canvas": dark ? "#0A1020" : paletteColors.background,
     "--nova-core-surface": dark ? "#111A2D" : paletteColors.surface,
+    "--nova-core-surface-alt": dark ? "#17233A" : paletteColors.surfaceAlt,
+    "--nova-core-surface-raised": dark ? "#1C2A42" : paletteColors.surfaceRaised,
+    "--nova-core-input": dark ? "#0D1628" : paletteColors.surface,
     "--nova-core-text": dark ? "#F2F6FF" : paletteColors.text,
     "--nova-core-muted": dark ? "#98A8C0" : paletteColors.muted,
     "--nova-core-border": dark ? "rgba(174,195,224,.12)" : paletteColors.border,
+    "--nova-core-success": paletteColors.success,
+    "--nova-core-danger": paletteColors.danger,
+    "--nova-core-sidebar-active": paletteColors.sidebarActive,
   };
   function updatePaletteColor(key, value) {
     setPaletteColors((current) => {

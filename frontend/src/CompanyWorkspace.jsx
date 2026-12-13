@@ -683,8 +683,11 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
 
   const styles = `
     .nova-company {
-      width: min(1500px, calc(100% - 48px));
-      margin: 22px auto 48px;
+      width: 100%;
+      max-width: none;
+      box-sizing: border-box;
+      margin: 0 auto 48px;
+      padding: clamp(12px, 2.2vw, 30px);
       color: var(--text-primary, var(--text, inherit));
       min-width: 0;
     }
@@ -1367,6 +1370,103 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
         transition: none;
       }
     }
+    /* Design preview adaptation: visual shell only; module components remain unchanged. */
+    .nova-company {
+      --nova-sky: #7ec8f5;
+      --nova-sky-soft: #eaf6fd;
+      --nova-cream: #fdfbf7;
+      --nova-header: #fdf8f0;
+      --nova-purple: #8b7fe8;
+      --nova-line: rgba(125, 145, 170, .18);
+      border-radius: 22px;
+      background: linear-gradient(135deg, var(--nova-sky-soft), #f7fbff 42%, #fff 100%);
+    }
+
+    .nova-company-header {
+      min-height: 78px;
+      padding: 15px clamp(16px, 2.2vw, 30px);
+      border: 1px solid var(--nova-line);
+      border-radius: 18px;
+      background: linear-gradient(110deg, var(--nova-header), #fffdfa);
+      box-shadow: 0 8px 26px rgba(48, 94, 130, .07);
+    }
+
+    .nova-company-heading h2 { color: var(--text-primary, #262b38); letter-spacing: -.02em; }
+
+    .nova-company-icon,
+    .nova-company-empty-icon {
+      border-radius: 14px;
+      color: #fff;
+      background: linear-gradient(145deg, #a5b4fc, #6366f1);
+      box-shadow: 0 7px 18px rgba(165, 180, 252, .32);
+    }
+
+    .nova-company-sidebar {
+      padding: 10px;
+      border-color: var(--nova-line);
+      border-radius: 17px;
+      background: var(--nova-cream);
+      box-shadow: 0 5px 18px rgba(31, 41, 55, .035);
+    }
+
+    .nova-sidebar-caption { color: #96918a; }
+
+    .nova-sidebar-item {
+      min-height: 43px;
+      margin: 3px 0;
+      border-radius: 11px;
+      transition: background .18s ease, color .18s ease, transform .18s ease;
+    }
+
+    .nova-sidebar-item:hover {
+      background: #f4efe7;
+      transform: translateX(-2px);
+    }
+
+    .nova-sidebar-item.active {
+      color: #fff;
+      background: var(--nova-purple);
+      box-shadow: 0 7px 16px rgba(139, 127, 232, .22);
+    }
+
+    .nova-sidebar-item.active svg { color: #fff; }
+
+    .nova-company-panel {
+      border-color: var(--nova-line);
+      border-radius: 16px;
+      box-shadow: 0 5px 18px rgba(31, 41, 55, .035);
+    }
+
+    .nova-company-primary {
+      border-radius: 10px;
+      background: linear-gradient(145deg, #8b7fe8, #6752d5);
+      box-shadow: 0 7px 16px rgba(103, 82, 213, .18);
+    }
+
+    .nova-company-picker select,
+    .nova-company-refresh,
+    .nova-company-field input,
+    .nova-company-field select {
+      border-color: var(--nova-line);
+      border-radius: 10px;
+    }
+
+    @media (max-width: 700px) {
+      .nova-company {
+        width: 100%;
+        padding: 10px 10px 105px;
+        margin: 0 auto;
+        border-radius: 0;
+      }
+
+      .nova-company-header {
+        padding: 13px;
+        border-radius: 14px;
+      }
+
+      .nova-company-sidebar { border-radius: 14px; }
+    }
+
   `;
 
   return (

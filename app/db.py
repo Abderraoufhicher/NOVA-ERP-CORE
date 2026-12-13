@@ -1,6 +1,6 @@
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
 
@@ -43,3 +43,57 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+
+_TENANT_CONTEXT_INFO_KEY = "nova.tenant_company_id"
+
+
+@event.listens_for(Session, "after_begin")
+def _apply_transaction_local_tenant_context(session, transaction, connection):
+    """Reapply the verified tenant context at every new PostgreSQL transaction."""
+    company_id = session.info.get(_TENANT_CONTEXT_INFO_KEY)
+    if company_id is None or connection.dialect.name != "postgresql":
+        return
+    connection.execute(
+        text("SELECT set_config('app.company_id', :company_id, true)"),
+        {"company_id": company_id},
+    )
+
+
+def set_tenant_context(db: Session, company_id: str) -> bool:
+    """Set a verified company scope on this Session, never on the pooled connection.
+
+    Call only after the caller has validated active membership or an equivalent
+    trusted service authorization. PostgreSQL transaction-local state is
+    re-applied after commits by the Session after_begin hook. Non-PostgreSQL
+    backends return False and do not pretend to enforce tenant isolation.
+    """
+    if not isinstance(company_id, str) or not company_id.strip():
+        raise ValueError("A non-empty verified company_id is required")
+
+    if db.get_bind().dialect.name != "postgresql":
+        return False
+
+    normalized_company_id = company_id.strip()
+    current_company_id = db.info.get(_TENANT_CONTEXT_INFO_KEY)
+
+    if (
+        current_company_id is not None
+        and current_company_id != normalized_company_id
+        and db.in_transaction()
+    ):
+        raise RuntimeError(
+            "Cannot switch tenant context inside an active transaction"
+        )
+
+    db.info[_TENANT_CONTEXT_INFO_KEY] = normalized_company_id
+
+    # If a transaction already exists (for example, membership was just
+    # checked), set its local GUC now. Otherwise this SELECT begins the
+    # transaction and the after_begin hook installs the context.
+    db.execute(
+        text("SELECT set_config('app.company_id', :company_id, true)"),
+        {"company_id": normalized_company_id},
+    )
+    return True

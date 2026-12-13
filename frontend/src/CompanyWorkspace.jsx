@@ -45,6 +45,7 @@ const AccountsReceivableWorkspace = lazy(() => import("./AccountsReceivableWorks
 const SalesWorkspace = lazy(() => import("./SalesWorkspace"));
 const ProjectsWorkspace = lazy(() => import("./ProjectsWorkspace"));
 const FixedAssetsWorkspace = lazy(() => import("./FixedAssetsWorkspace"));
+const QualityWorkspace = lazy(() => import("./QualityWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
 const OpeningBalancesWorkspace = lazy(() => import("./OpeningBalancesWorkspace"));
@@ -95,6 +96,7 @@ const translations = {
     sales: "المبيعات",
     projects: "المشاريع وضبط التكاليف",
     fixedAssets: "الأصول الثابتة والذمم",
+    quality: "إدارة الجودة",
     banking: "الحسابات البنكية والتسوية",
     payrollExpenses: "الرواتب ومصروفات الموظفين",
     openingBalances: "الأرصدة الافتتاحية",
@@ -163,6 +165,7 @@ const translations = {
     sales: "Ventes",
     projects: "Projets et coûts",
     fixedAssets: "Immobilisations et dettes",
+    quality: "Gestion de la qualité",
     banking: "Banques et rapprochement",
     payrollExpenses: "Paie et frais des employés",
     openingBalances: "Soldes d’ouverture",
@@ -231,6 +234,7 @@ const translations = {
     sales: "Sales",
     projects: "Projects & Cost Control",
     fixedAssets: "Fixed Assets & Payables",
+    quality: "Quality Management",
     banking: "Banking & Reconciliation",
     payrollExpenses: "Payroll & Employee Expenses",
     openingBalances: "Opening Balances",
@@ -394,6 +398,12 @@ const sections = [
     mobile: false,
   },
   {
+    id: "quality",
+    icon: ShieldCheck,
+    label: "quality",
+    mobile: false,
+  },
+  {
     id: "banking",
     icon: Banknote,
     label: "banking",
@@ -464,7 +474,7 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "quality", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
@@ -575,6 +585,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "project_manager"].includes(currentMembershipRole);
   // Projects read roles from the permission matrix (HR/sales_user/etc. excluded).
   const canViewFixedAssets = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
+  // Quality read roles from the permission matrix (sales/HR excluded).
+  const canViewQuality = ["company_admin", "company_admin_limited", "general_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "quality_manager", "quality_user", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
   const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "sales_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
@@ -582,7 +594,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     (!["accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance) &&
     (section.id !== "sales" || canViewSales) &&
     (section.id !== "projects" || canViewProjects) &&
-    (section.id !== "fixedAssets" || canViewFixedAssets)
+    (section.id !== "fixedAssets" || canViewFixedAssets) &&
+    (section.id !== "quality" || canViewQuality)
   );
 
   async function loadCompanies() {
@@ -695,6 +708,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "sales": return <SalesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "fixedAssets": return <FixedAssetsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

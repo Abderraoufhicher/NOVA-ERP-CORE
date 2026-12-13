@@ -42,6 +42,7 @@ from app.procurement.inventory_tracking import (
     apply_return_tracking, apply_receipt_tracking, apply_reservation_tracking,
     apply_reservation_release_tracking,
 )
+from app.procurement.quality_models import get_held_quantity
 from app.procurement.inventory_costing import (
     receive_cost, issue_cost, transfer_cost, return_cost, _company_currency,
 )
@@ -586,7 +587,9 @@ def reserve_inventory_stock(
         raise HTTPException(409, "No stock balance exists for this item")
     on_hand = Decimal(str(balance.quantity))
     reserved = get_reserved_quantity(db, company_id, warehouse.id, item.id, bin_record.id)
-    available = on_hand - reserved
+    # Quality quarantine holds are unavailable (batch 6).
+    held = get_held_quantity(db, company_id, warehouse.id, item.id, bin_record.id)
+    available = on_hand - reserved - held
     quantity = Decimal(str(data.quantity))
     reference = data.reference.strip()
     if not reference:
@@ -957,6 +960,9 @@ def fulfill_inventory_reservation(
     on_hand = Decimal(str(balance.quantity)) if balance else Decimal("0")
     if on_hand < quantity:
         raise HTTPException(409, "On-hand stock is lower than the reserved quantity; reconcile stock before fulfillment")
+    held = get_held_quantity(db, company_id, warehouse.id, item.id, reservation.bin_id)
+    if quantity > on_hand - held:
+        raise HTTPException(409, "Fulfillment is blocked by an active quality quarantine hold on this stock")
     original_allocations = list(db.scalars(select(InventoryMovementTracking).where(
         InventoryMovementTracking.company_id == company_id,
         InventoryMovementTracking.movement_id == reservation.id,
@@ -1617,7 +1623,9 @@ def issue_inventory_stock(
         else Decimal("0")
     )
     reserved = get_reserved_quantity(db, company_id, warehouse.id, item.id, bin_record.id)
-    available = on_hand - reserved
+    # Quality quarantine holds are unavailable (batch 6).
+    held = get_held_quantity(db, company_id, warehouse.id, item.id, bin_record.id)
+    available = on_hand - reserved - held
 
     quantity = Decimal(str(data.quantity))
     reference = data.reference.strip() if data.reference and data.reference.strip() else None
@@ -1904,7 +1912,9 @@ def transfer_inventory_stock(
     reserved_quantity = get_reserved_quantity(
         db, company_id, source.id, item.id, source_bin.id
     )
-    available_quantity = source_quantity - reserved_quantity
+    held_quantity = get_held_quantity(
+        db, company_id, source.id, item.id, source_bin.id)
+    available_quantity = source_quantity - reserved_quantity - held_quantity
 
     if quantity > available_quantity:
         raise HTTPException(

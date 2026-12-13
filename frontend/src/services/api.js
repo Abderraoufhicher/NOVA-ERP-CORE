@@ -1303,3 +1303,14 @@ export async function runDepreciation(companyId, payload) { return postJson(fixe
 export async function fixedAssetAction(companyId, assetId, action, payload = {}) {
   return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/${action}`), payload);
 }
+
+// QUALITY (enterprise batch 6)
+const qualityPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/quality${suffix}`;
+export async function getQualityInspections(companyId) { return request(qualityPath(companyId, "/inspections")); }
+export async function createQualityInspection(companyId, payload) { return postJson(qualityPath(companyId, "/inspections"), payload); }
+export async function getQualityHolds(companyId, status = null) {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request(qualityPath(companyId, `/holds${query}`));
+}
+export async function getQualityNcrs(companyId) { return request(qualityPath(companyId, "/ncrs")); }
+export async function getQualityTrends(companyId) { return request(qualityPath(companyId, "/reports/trends")); }

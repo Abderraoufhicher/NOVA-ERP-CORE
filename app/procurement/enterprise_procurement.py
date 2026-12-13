@@ -69,6 +69,7 @@ from app.procurement.purchase_orders import (
     _response as award_order_response,
 )
 from app.procurement.project_models import validate_project_id
+from app.procurement.quality_models import supplier_quality_metrics
 from app.procurement.quotations import READ_ROLES, require_company_access
 from app.security import get_current_user
 
@@ -191,7 +192,7 @@ class SupplierEvaluationCriterion(Base):
         ),
         CheckConstraint("weight > 0", name="ck_supplier_eval_criterion_weight"),
         CheckConstraint(
-            "source IN ('manual', 'delivery')",
+            "source IN ('manual', 'delivery', 'quality')",
             name="ck_supplier_eval_criterion_source",
         ),
     )
@@ -673,7 +674,7 @@ def delete_supplier_document(
 
 DEFAULT_CRITERIA = (
     ("delivery_performance", "Delivery performance", "40", "delivery"),
-    ("quality", "Quality", "30", "manual"),
+    ("quality", "Quality", "30", "quality"),
     ("price_competitiveness", "Price competitiveness", "20", "manual"),
     ("service_responsiveness", "Service & responsiveness", "10", "manual"),
 )
@@ -727,7 +728,7 @@ class CriterionInput(BaseModel):
     key: str = Field(min_length=2, max_length=60, pattern=r"^[a-z0-9_]+$")
     name: str = Field(min_length=2, max_length=150)
     weight: Decimal = Field(gt=0, le=1000, max_digits=9, decimal_places=4)
-    source: str = Field(default="manual", pattern="^(manual|delivery)$")
+    source: str = Field(default="manual", pattern="^(manual|delivery|quality)$")
     is_active: bool = True
 
 
@@ -894,6 +895,12 @@ def create_supplier_evaluation(
     delivery = _delivery_metrics(
         db, company_id, supplier_id, payload.period_start, payload.period_end
     )
+    # Batch 6: computed quality feed (passed/total completed
+    # inspections). A manual score for the criterion still wins,
+    # so existing manual quality scoring keeps working.
+    quality = supplier_quality_metrics(
+        db, company_id, supplier_id, payload.period_start, payload.period_end
+    )
     snapshot, missing = [], []
     weighted_total = Decimal("0")
     weight_total = Decimal("0")
@@ -906,6 +913,9 @@ def create_supplier_evaluation(
         elif criterion.source == "delivery" and delivery is not None:
             score = Decimal(delivery["on_time_percent"])
             origin = "computed_delivery"
+        elif criterion.source == "quality" and quality is not None:
+            score = Decimal(quality["pass_rate_percent"])
+            origin = "computed_quality"
         if score is None:
             missing.append(criterion.key)
         else:
@@ -934,7 +944,10 @@ def create_supplier_evaluation(
         overall_score=overall,
         criteria_snapshot=snapshot,
         manual_scores={k: str(v) for k, v in payload.manual_scores.items()},
-        computed_metrics={"delivery": delivery} if delivery else {},
+        computed_metrics={
+            key: value for key, value in
+            (("delivery", delivery), ("quality", quality)) if value
+        },
         missing_criteria=missing,
         notes=payload.notes,
         evaluated_by=user.id,

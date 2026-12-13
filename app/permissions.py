@@ -118,6 +118,9 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "procurement": OPERATE,
         "inventory": READ,
         "sales": READ,
+        # Read-only quality visibility (batch 6); disposition and
+        # inspection writes stay with quality roles.
+        "quality": READ,
     },
     "requester": {
         "procurement": frozenset({"read", "create"}),
@@ -174,10 +177,14 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     "warehouse_manager": {
         "inventory": OPERATE_APPROVE,
         "procurement": READ,
-        "quality": READ,
+        # Read + create draft goods-receipt inspections only; the
+        # quality router restricts warehouse creation to that type
+        # and completion/disposition need quality roles (batch 6).
+        "quality": frozenset({"read", "create"}),
     },
     "warehouse_user": {
         "inventory": OPERATE,
+        "quality": frozenset({"read", "create"}),
     },
     "employee": {
         "hr": frozenset({"read", "create"}),

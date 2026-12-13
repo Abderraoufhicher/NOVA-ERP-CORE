@@ -162,6 +162,19 @@ def test_migration_table_list_matches_models():
     assert "ENABLE ROW LEVEL SECURITY" in ent_e_source
     assert "FORCE ROW LEVEL SECURITY" in ent_e_source
     assert "tenant_isolation" in ent_e_source
+    # Batch 6 (ent20261213f) covers quality tables the same way.
+    ent_f_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations" / "versions" / "ent20261213f_quality.py"
+    )
+    spec_f = importlib.util.spec_from_file_location("ent_f_migration", ent_f_path)
+    ent_f = importlib.util.module_from_spec(spec_f)
+    spec_f.loader.exec_module(ent_f)
+    assert ent_f.down_revision == "ent20261213e"
+    ent_f_source = ent_f_path.read_text()
+    assert "ENABLE ROW LEVEL SECURITY" in ent_f_source
+    assert "FORCE ROW LEVEL SECURITY" in ent_f_source
+    assert "tenant_isolation" in ent_f_source
     model_tables = {
         name for name, table in Base.metadata.tables.items()
         if "company_id" in table.c
@@ -173,6 +186,7 @@ def test_migration_table_list_matches_models():
         | set(ent_c.NEW_TABLES)
         | set(ent_d.NEW_TABLES)
         | set(ent_e.NEW_TABLES)
+        | set(ent_f.NEW_TABLES)
     )
     assert covered == model_tables
     # No table is double-covered or listed twice.
@@ -191,6 +205,13 @@ def test_migration_table_list_matches_models():
     assert not set(ent_e.NEW_TABLES) & set(ent_b.NEW_TABLES)
     assert not set(ent_e.NEW_TABLES) & set(ent_c.NEW_TABLES)
     assert not set(ent_e.NEW_TABLES) & set(ent_d.NEW_TABLES)
+    assert not set(ent_f.NEW_TABLES) & set(migration.COMPANY_TABLES)
+    assert not set(ent_f.NEW_TABLES) & set(ent.NEW_TABLES)
+    assert not set(ent_f.NEW_TABLES) & set(ent_b.NEW_TABLES)
+    assert not set(ent_f.NEW_TABLES) & set(ent_c.NEW_TABLES)
+    assert not set(ent_f.NEW_TABLES) & set(ent_d.NEW_TABLES)
+    assert not set(ent_f.NEW_TABLES) & set(ent_e.NEW_TABLES)
+    assert len(ent_f.NEW_TABLES) == len(set(ent_f.NEW_TABLES))
     assert len(ent_e.NEW_TABLES) == len(set(ent_e.NEW_TABLES))
     assert len(ent_d.NEW_TABLES) == len(set(ent_d.NEW_TABLES))
     assert len(ent_c.NEW_TABLES) == len(set(ent_c.NEW_TABLES))

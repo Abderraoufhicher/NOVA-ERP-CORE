@@ -30,6 +30,7 @@ from app.procurement.manual_purchase_orders import (
 )
 from app.procurement.inventory_costing import receive_cost, valuation_snapshot, _company_currency
 from app.procurement.inventory_models import InventoryValuationBalance, InventoryCostTransaction
+from app.procurement.quality_models import InventoryQualityHold
 from app.procurement.inventory_models import (
     InventoryWarehouse,
     InventoryBin,
@@ -606,6 +607,33 @@ def list_inventory_balances(
             reservations.c.item_id,
         )
     ).subquery("inventory_warehouse_reserved_totals")
+    # Quality quarantine holds are unavailable stock (batch 6).
+    holds = (
+        select(
+            InventoryQualityHold.company_id.label("company_id"),
+            InventoryQualityHold.warehouse_id.label("warehouse_id"),
+            InventoryQualityHold.item_id.label("item_id"),
+            InventoryQualityHold.bin_id.label("bin_id"),
+            func.sum(InventoryQualityHold.quantity).label("held_quantity"),
+        )
+        .where(
+            InventoryQualityHold.company_id == company_id,
+            InventoryQualityHold.status == "active",
+        )
+        .group_by(
+            InventoryQualityHold.company_id,
+            InventoryQualityHold.warehouse_id,
+            InventoryQualityHold.item_id,
+            InventoryQualityHold.bin_id,
+        )
+    ).subquery("inventory_quality_held_totals")
+    warehouse_holds = (
+        select(
+            holds.c.company_id, holds.c.warehouse_id, holds.c.item_id,
+            func.sum(holds.c.held_quantity).label("held_quantity"),
+        )
+        .group_by(holds.c.company_id, holds.c.warehouse_id, holds.c.item_id)
+    ).subquery("inventory_warehouse_held_totals")
     warehouse_stock = (
         select(
             InventoryBalance.company_id.label("company_id"),
@@ -633,6 +661,8 @@ def list_inventory_balances(
             func.coalesce(reservations.c.reserved_quantity, 0).label("reserved_quantity"),
             func.coalesce(warehouse_stock.c.total_quantity, 0).label("warehouse_quantity"),
             func.coalesce(warehouse_reservations.c.reserved_quantity, 0).label("warehouse_reserved_quantity"),
+            func.coalesce(holds.c.held_quantity, 0).label("held_quantity"),
+            func.coalesce(warehouse_holds.c.held_quantity, 0).label("warehouse_held_quantity"),
             InventoryItem.minimum_stock,
         )
         .select_from(InventoryItem)
@@ -647,6 +677,17 @@ def list_inventory_balances(
             reservations.c.warehouse_id == InventoryWarehouse.id,
             reservations.c.item_id == InventoryItem.id,
             reservations.c.bin_id == InventoryBin.id,
+        ))
+        .outerjoin(holds, and_(
+            holds.c.company_id == company_id,
+            holds.c.warehouse_id == InventoryWarehouse.id,
+            holds.c.item_id == InventoryItem.id,
+            holds.c.bin_id == InventoryBin.id,
+        ))
+        .outerjoin(warehouse_holds, and_(
+            warehouse_holds.c.company_id == company_id,
+            warehouse_holds.c.warehouse_id == InventoryWarehouse.id,
+            warehouse_holds.c.item_id == InventoryItem.id,
         ))
         .outerjoin(warehouse_stock, and_(
             warehouse_stock.c.company_id == company_id,
@@ -683,14 +724,17 @@ def list_inventory_balances(
         reserved = Decimal(str(row.reserved_quantity))
         warehouse_quantity = Decimal(str(row.warehouse_quantity))
         warehouse_reserved = Decimal(str(row.warehouse_reserved_quantity))
-        warehouse_available = warehouse_quantity - warehouse_reserved
+        warehouse_available = (warehouse_quantity - warehouse_reserved
+                               - Decimal(str(row.warehouse_held_quantity)))
         result.append(BalanceOut(
             item_id=row.item_id, sku=row.sku, item_name=row.item_name,
             unit=row.unit, warehouse_id=row.warehouse_id,
             warehouse_name=row.warehouse_name, bin_id=row.bin_id,
             bin_code=row.bin_code, bin_name=row.bin_name,
             quantity=quantity, reserved_quantity=reserved,
-            available_quantity=max(quantity - reserved, Decimal("0")),
+            available_quantity=max(quantity - reserved
+                                   - Decimal(str(row.held_quantity)),
+                                   Decimal("0")),
             minimum_stock=row.minimum_stock,
             below_minimum=warehouse_available < Decimal(str(row.minimum_stock)),
             suggested_replenishment=(

@@ -56,6 +56,7 @@ from app.procurement.inventory_tracking import (
     apply_reservation_tracking, apply_return_tracking,
 )
 from app.procurement.project_models import validate_project_id
+from app.procurement.quality_models import get_held_quantity
 from app.procurement.models import (
     Company, CompanyMembership, PurchaseRequest, PurchaseRequestItem,
 )
@@ -1188,7 +1189,11 @@ def confirm_order(company_id: str, order_id: str, payload: ConfirmOrder,
         on_hand = _d(balance.quantity) if balance else Decimal(0)
         reserved_total = get_reserved_quantity(
             db, company_id, warehouse.id, item.id, bin_record.id)
-        available = max(on_hand - reserved_total, Decimal(0))
+        # Quarantined (quality-held) quantity is never available
+        # for sales reservation (batch 6).
+        held_total = get_held_quantity(
+            db, company_id, warehouse.id, item.id, bin_record.id)
+        available = max(on_hand - reserved_total - held_total, Decimal(0))
         tracking = allocations.get(line.id)
         lot_allocations = (
             tracking.lot_allocations if tracking else
@@ -1433,6 +1438,16 @@ def create_delivery(company_id: str, order_id: str, payload: DeliveryCreate,
                 raise HTTPException(
                     409, "On-hand stock is lower than the reserved quantity; "
                          "reconcile stock before delivery")
+            # A reservation made before a quality hold must not let
+            # quarantined units ship: deliverable stock at this bin
+            # is on-hand minus active quality holds (batch 6).
+            held_qty = get_held_quantity(
+                db, company_id, warehouse.id, item.id, reservation.bin_id)
+            if chunk > _d(balance.quantity) - held_qty:
+                raise HTTPException(
+                    409, "Delivery is blocked by an active quality "
+                         "quarantine hold on this stock; a quality "
+                         "manager disposition is required")
             lots, serials = _tracking_remaining(db, company_id, reservation.id)
             allocations = []
             if item.tracking_mode == "lot":

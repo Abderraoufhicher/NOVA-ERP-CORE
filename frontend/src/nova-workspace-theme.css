@@ -415,8 +415,7 @@ html body #root .app-shell.nova-core-ui:has(.nova-company-layout) .nova-mobile-n
 }
 
 
-/*
- * /* The legacy visual layer sets :root to light; restore native dark controls inside the app shell. */
+/* The legacy visual layer sets :root to light; restore native dark controls inside the app shell. */
 html body #root .app-shell.dark {
   color-scheme: dark !important;
 }
@@ -424,7 +423,7 @@ html body #root .app-shell.light {
   color-scheme: light !important;
 }
 
- * Palette bridge for the operations layout.
+/* Palette bridge for the operations layout.
  * nova-operations-ui.css contains legacy fixed light colors with !important.
  * Keep its geometry, but make workspace surfaces and text follow App.jsx tokens
  * in both themes. Semantic success/danger/warning colors are intentionally untouched.

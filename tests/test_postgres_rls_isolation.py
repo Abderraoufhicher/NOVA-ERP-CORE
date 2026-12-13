@@ -76,6 +76,7 @@ def rls_harness():
 def runtime_connection(rls_harness):
     conn = rls_harness["engine"].connect()
     conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
+    conn.commit()
     try:
         yield conn
     finally:

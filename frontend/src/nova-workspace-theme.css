@@ -1486,3 +1486,46 @@ html body #root .app-shell.light .nova-company-content .nova-po-actions .nova-po
 html body #root .app-shell.dark .nova-company-content .nova-po-actions .nova-po-action-error {
   color: var(--danger) !important;
 }
+
+/* Item catalog: semantic availability badge and accessible accent states. */
+html body #root .app-shell.light .nova-company-content .nova-items .nova-items-badge,
+html body #root .app-shell.dark .nova-company-content .nova-items .nova-items-badge {
+  color: var(--success) !important;
+  border: 1px solid color-mix(in srgb, var(--success) 24%, var(--border)) !important;
+  background: color-mix(in srgb, var(--success) 12%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-items-tabs button.active,
+html body #root .app-shell.dark .nova-company-content .nova-items-tabs button.active {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-items :is(button,input,select):focus-visible,
+html body #root .app-shell.dark .nova-company-content .nova-items :is(button,input,select):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+
+/* Inventory preview dialog: keep the dialog and its sticky header readable in both themes. */
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-modal,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-modal {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-modal-head,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-modal-head {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-modal-close,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-modal-close {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  background: var(--surface-2) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-preview-label,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-preview-label {
+  color: var(--muted) !important;
+}

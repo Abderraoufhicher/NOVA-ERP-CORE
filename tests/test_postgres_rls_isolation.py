@@ -99,9 +99,9 @@ def test_runtime_role_is_not_owner_superuser_or_bypassrls(rls_harness):
     with rls_harness["engine"].connect() as conn:
         role = conn.execute(
             text("""
-                SELECT rol superuser, rolbypassrls
+                SELECT rolsuper, rolbypassrls
                 FROM pg_roles WHERE rolname = :role
-            """.replace("rol superuser", "rolsuper")),
+            """),
             {"role": rls_harness["runtime_role"]},
         ).one()
         owner = conn.execute(

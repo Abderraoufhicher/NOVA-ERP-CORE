@@ -115,8 +115,13 @@ def disable_mfa(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Allow every user to turn off their opt-in MFA after fresh verification."""
+    """Allow a user to turn off opt-in MFA only after rate-limited fresh verification."""
+    rate_key = f"mfa-disable:{user.id}"
+    # Apply the same failure window to password and factor verification. Checking
+    # the password before the limiter previously allowed unthrottled guessing.
+    check_login_attempts([rate_key])
     if not verify_password(data.password, user.hashed_password):
+        record_login_failure([rate_key])
         raise HTTPException(401, "Password confirmation failed")
 
     row = db.scalar(
@@ -127,8 +132,6 @@ def disable_mfa(
     if row is None or not row.totp_enabled:
         raise HTTPException(409, "Two-factor authentication is not enabled")
 
-    rate_key = f"mfa-disable:{user.id}"
-    check_login_attempts([rate_key])
     code = data.code.strip().replace(" ", "")
     backup_hash = hashlib.sha256(code.upper().encode()).hexdigest()
     if backup_hash in (row.backup_code_hashes or []):

@@ -1,5 +1,5 @@
 /* Central platform responsive corrections.
-   Loaded last so these focused overrides take precedence over legacy visual layers. */
+   Loaded after legacy visual layers; the workspace-scoped theme layer follows this file. */
 @media (max-width: 600px) {
   html,
   body,

@@ -185,10 +185,11 @@ These are user/store-scoped, not directly company-scoped in the inspected model.
 
 ## 7. Context and lifecycle blockers confirmed in source
 
-- `app/db.py:get_db()` only yields and closes a pooled SQLAlchemy session; it does not establish tenant context.
-- `app/security.py:get_current_user()` commits in the API-key authentication path to update `last_used_at`. Tenant context must be established only after this authentication commit and after company membership/action authorization.
-- The accounting audit background worker opens its own `SessionLocal()` and currently has no tenant transaction context.
-- Central agent/service flows and platform-admin operations need explicit control-plane versus tenant-plane separation.
+- `app/db.py:get_db()` still creates and closes the request Session without choosing a company. The new explicit `set_tenant_context()` helper stores a verified company ID in Session-local state and uses PostgreSQL `set_config(..., true)`; a SQLAlchemy `after_begin` hook reapplies it after each commit/rollback-created transaction. It is not a connection-level setting.
+- The helper is now called after membership/role checks in the shared quotation access helper (also used by Accounts, AR, Banking, GL, Payroll, Opening Balances, and Inventory), and in the procurement, RFQ, HR, tax, agent-control, copilot, infrastructure, developer-extension, and central agent-service access paths.
+- `app/security.py:get_current_user()` commits in the API-key authentication path to update `last_used_at`. The tenant context is installed later by the authorization helper, so that earlier authentication commit cannot erase it.
+- The accounting audit background worker opens its own `SessionLocal()`; it still needs an explicit per-company worker context and a trusted job envelope.
+- Platform-admin and company-registration flows still require a dedicated least-privilege control-plane design. The owner email check in Python is not a PostgreSQL privilege boundary.
 - `app/main.py` calls `Base.metadata.create_all()` during startup while deployment also runs Alembic. Schema lifecycle must be resolved before relying on migration-only RLS guarantees.
 
 ## 8. Test evidence and limitation
@@ -196,7 +197,8 @@ These are user/store-scoped, not directly company-scoped in the inspected model.
 The PostgreSQL contract harness is in `tests/test_postgres_rls_isolation.py`. It creates an isolated schema, a table owner, and a distinct non-owner/non-BYPASSRLS runtime role. It verifies fail-closed reads/writes, cross-company read/update/delete isolation, write checks, transaction-local context cleanup on a reused connection, FORCE RLS for the table owner, and malformed context.
 
 - Commit `bd06008fe54d422c60c6150ac3f679680f267701`, CI run #886: 581 passed, 2 skipped; dedicated RLS contract tests 5 passed; privileged runner tests 6 passed.
-- Commit `5702f1597485203d2fb24563af329011118a1a8a`, CI run #887: full-suite and extended RLS results are tracked separately; this revision adds the FORCE-owner and malformed-context cases.
+- Commit `5702f1597485203d2fb24563af329011118a1a8a`, CI run #887: full suite passed; the RLS harness passed 7 contract tests including FORCE-owner and malformed-context cases.
+- Commits `f8b13e4` through `e36d839`: added the transaction-local Session context helper and integrated it into the listed membership/service authorization paths. The expanded Session lifecycle tests verify reapplication after commit, safe switching only between transactions, and no tenant-context leakage to a new Session on a reused connection. CI run #901 is the validation run for the latest source state and must be green before treating this integration as verified.
 
 This harness tests PostgreSQL RLS mechanics in a disposable schema. It does **not** prove that NOVA's application tables have RLS enabled, that the application's actual login role is non-owner/non-BYPASSRLS, or that the owner/admin routes and background workers are already integrated.
 

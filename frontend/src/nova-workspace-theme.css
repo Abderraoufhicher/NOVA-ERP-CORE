@@ -1195,3 +1195,35 @@ html body #root .app-shell.dark .nova-company-content .nova-banking-workspace .n
   border-color: var(--accent) !important;
   background: var(--accent) !important;
 }
+
+
+/* Inventory actions and stock-state indicators use palette tokens without losing semantic meaning. */
+html body #root .app-shell.light .nova-company-content .nova-inventory :is(.inv-tab.active,.inv-primary),
+html body #root .app-shell.dark .nova-company-content .nova-inventory :is(.inv-tab.active,.inv-primary) {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory :is(.inv-tab:not(.active),.inv-btn):hover,
+html body #root .app-shell.dark .nova-company-content .nova-inventory :is(.inv-tab:not(.active),.inv-btn):hover {
+  border-color: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-alert,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-alert {
+  color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 11%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-success,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-success {
+  color: var(--success) !important;
+  background: color-mix(in srgb, var(--success) 11%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-low,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-low {
+  color: var(--warning, #a66b16) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-ok,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-ok {
+  color: var(--success) !important;
+  background: transparent !important;
+}

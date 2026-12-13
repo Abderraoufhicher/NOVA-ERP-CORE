@@ -4,6 +4,7 @@ name: NOVA Frontend Build
 on:
   push:
     branches:
+      - main
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211
@@ -13,6 +14,7 @@ on:
 
   pull_request:
     branches:
+      - main
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211

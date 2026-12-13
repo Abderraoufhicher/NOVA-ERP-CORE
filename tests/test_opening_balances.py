@@ -70,7 +70,7 @@ def test_opening_batch_rejects_inventory_subledger_account(opening_context):
         opening_balances.create_opening_batch(c["company"].id,opening_balances.OpeningBatchInput(
             batch_number="OB-BLOCKED",opening_date=date.today(),currency="AED",lines=[
                 opening_balances.OpeningLineInput(account_id=c["inventory"].id,debit=Decimal("100")),
-                opening_balances.OpeningLineInput(account_id=c["loan"].id,credit=Decimal("100"))
+                opening_balances.OpeningLineInput(account_id=c["loan"].id,credit=Decimal("100")),
             ]),c["maker"],c["db"])
     assert exc.value.status_code==422
 
@@ -80,7 +80,7 @@ def test_opening_batch_requires_separate_approval(opening_context):
     batch=opening_balances.create_opening_batch(c["company"].id,opening_balances.OpeningBatchInput(
         batch_number="OB-SELF-001",opening_date=date.today(),currency="AED",lines=[
             opening_balances.OpeningLineInput(account_id=c["cash"].id,debit=Decimal("250")),
-            opening_balances.OpeningLineInput(account_id=c["loan"].id,credit=Decimal("250"))
+            opening_balances.OpeningLineInput(account_id=c["loan"].id,credit=Decimal("250")),
         ]),c["maker"],c["db"])
     with pytest.raises(HTTPException) as exc:
         opening_balances.approve_opening_batch(c["company"].id,batch["id"],c["maker"],c["db"])

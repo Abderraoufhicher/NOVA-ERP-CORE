@@ -9,9 +9,23 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("bank_fx_revaluations", sa.Column("voided_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True))
-    op.add_column("bank_fx_revaluations", sa.Column("voided_at", sa.DateTime(timezone=True), nullable=True))
-    op.add_column("bank_fx_revaluations", sa.Column("void_reason", sa.String(500), nullable=True))
+    # Batch mode uses SQLite's copy-and-move strategy for adding the FK
+    # constraint, while remaining compatible with PostgreSQL deployments.
+    with op.batch_alter_table("bank_fx_revaluations") as batch_op:
+        batch_op.add_column(
+            sa.Column(
+                "voided_by",
+                sa.Integer(),
+                sa.ForeignKey("users.id", name="fk_bank_fx_revaluations_voided_by_users"),
+                nullable=True,
+            )
+        )
+        batch_op.add_column(
+            sa.Column("voided_at", sa.DateTime(timezone=True), nullable=True)
+        )
+        batch_op.add_column(
+            sa.Column("void_reason", sa.String(500), nullable=True)
+        )
 
 
 def downgrade():

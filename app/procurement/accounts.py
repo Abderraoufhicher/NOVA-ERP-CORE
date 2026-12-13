@@ -72,14 +72,14 @@ def _ap_installment_carrying_base_amount(
     if not installments or all(row.id != installment.id for row in installments):
         raise HTTPException(409, "The installment is not part of the supplier invoice payment schedule")
 
-    expected_total = _invoice_net_payable_amount(db, invoice)
+    expected_total = _invoice_net_payable_amount(invoice)
     scheduled_total = sum(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in installments),
         Decimal("0"),
     )
     # Permit only a one-unit fourth-decimal shortfall; the final installment
     # absorbs that rounding remainder so total carrying value remains exact.
-    if scheduled_total > expected_total or expected_total - scheduled_total > Decimal("0.0001"):
+    if scheduled_total <= 0 or scheduled_total > expected_total or expected_total - scheduled_total > Decimal("0.0001"):
         raise HTTPException(409, "The supplier installment schedule no longer equals the invoice net payable")
 
     cumulative_transaction_amount = Decimal("0")
@@ -153,16 +153,27 @@ def _installment_payment_carrying_base_amount(
             else _ap_base_currency_amount(cumulative, invoice_exchange_rate)
         )
         allocated = cumulative_carrying - prior_carrying
-        if row.carrying_base_amount is not None:
-            stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
-            if stored != allocated:
-                raise HTTPException(409, "A supplier payment carrying-value allocation conflicts with its cumulative position")
         if row.id == payment.id:
+            if row.carrying_base_amount is not None:
+                # A saved snapshot is immutable: validate it against its
+                # cumulative position, but never recalculate or overwrite it.
+                stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
+                if stored != allocated:
+                    raise HTTPException(409, "A supplier payment carrying-value allocation conflicts with its cumulative position")
+                return stored
             if allocated <= 0:
                 raise HTTPException(422, "Payment carrying value is too small to represent in company base currency")
             # Persist only when the payment enters the draft-journal lifecycle.
             return allocated
-        prior_carrying = cumulative_carrying
+        if row.carrying_base_amount is None:
+            raise HTTPException(
+                409,
+                "Prepare earlier supplier payments in this installment first so their carrying-value allocations remain immutable",
+            )
+        stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
+        if stored != allocated:
+            raise HTTPException(409, "A supplier payment carrying-value allocation conflicts with its cumulative position")
+        prior_carrying += stored
     raise HTTPException(409, "The supplier payment carrying value could not be allocated")
 
 
@@ -321,7 +332,9 @@ def _out(row: AccountsInvoice, db: Session | None = None):
         "invoice_date": row.invoice_date, "currency": row.currency,
         "subtotal": row.subtotal, "tax_amount": row.tax_amount,
         "total_amount": row.total_amount, "withholding_total": str(withholding_total),
-        "net_payable_amount": str((Decimal(str(row.total_amount)) - withholding_total).quantize(Decimal("0.0001"))),
+        # total_amount is already the net supplier payable (gross lines less
+        # withholding); do not subtract withholding a second time for display.
+        "net_payable_amount": str(Decimal(str(row.total_amount)).quantize(Decimal("0.0001"))),
         "reverse_charge_total": str(reverse_charge_total),
         "status": row.status,
         "match_status": row.match_status, "match_notes": row.match_notes,
@@ -342,10 +355,12 @@ def _refresh_invoice_line_match(
     subtotal = sum((Decimal(str(line.line_subtotal)) for line in invoice_lines), Decimal("0"))
     tax = sum((Decimal(str(line.tax_amount)) for line in invoice_lines), Decimal("0"))
     total = sum((Decimal(str(line.line_total)) for line in invoice_lines), Decimal("0"))
+    withholding = sum((Decimal(str(line.withholding_amount or 0)) for line in invoice_lines), Decimal("0"))
+    reverse_charge = sum((Decimal(str(line.tax_amount or 0)) for line in invoice_lines if line.tax_treatment == "reverse_charge"), Decimal("0"))
     if (
         abs(subtotal - Decimal(str(row.subtotal))) > tolerance
-        or abs(tax - Decimal(str(row.tax_amount))) > tolerance
-        or abs(total - Decimal(str(row.total_amount))) > tolerance
+        or abs((tax - withholding - reverse_charge) - Decimal(str(row.tax_amount))) > tolerance
+        or abs((total - withholding) - Decimal(str(row.total_amount))) > tolerance
     ):
         row.match_status = "exception"
         row.match_notes = "Invoice line subtotal, tax or total does not reconcile with the invoice header"
@@ -489,18 +504,10 @@ def _refresh_invoice_line_match(
                 f"{line.description}: PO net unit price {expected_unit_price.quantize(Decimal('0.0001'))}, "
                 f"invoice unit price {actual_unit_price.quantize(Decimal('0.0001'))}"
             )
-        non_po_tax = sum(
-            (Decimal(str(line.withholding_amount or 0)) for line in invoice_lines),
-            Decimal("0"),
-        ) + sum(
-            (
-                Decimal(str(line.tax_amount or 0))
-                for line in invoice_lines
-                if line.tax_treatment == "reverse_charge"
-            ),
-            Decimal("0"),
-        )
-        comparable_tax = Decimal(str(row.tax_amount)) - non_po_tax
+        # Header tax already excludes withholding and reverse-charge tax;
+        # comparing it after subtracting those amounts again creates false
+        # purchase-order tax variances.
+        comparable_tax = Decimal(str(row.tax_amount))
         expected_tax = (
             Decimal(str(row.subtotal))
             * Decimal(str(getattr(po, "tax_amount", 0) or 0))
@@ -571,10 +578,7 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
         row.match_notes = "Invoice currency differs from purchase order currency"
         return
     withholding_total = _invoice_withholding_total(db, row.id)
-    reverse_charge_total = db.scalar(select(func.coalesce(func.sum(AccountsInvoiceLine.tax_amount), 0)).where(
-        AccountsInvoiceLine.invoice_id == row.id, AccountsInvoiceLine.tax_treatment == "reverse_charge",
-    ))
-    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total - Decimal(str(reverse_charge_total or 0)) != Decimal(str(row.total_amount)):
+    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total != Decimal(str(row.total_amount)):
         row.match_status = "exception"
         row.match_notes = "Invoice subtotal plus tax does not equal invoice total"
         return
@@ -903,13 +907,19 @@ def _invoice_withholding_total(db: Session, invoice_id: str) -> Decimal:
     return Decimal(str(value or 0)).quantize(Decimal("0.0001"))
 
 
-def _invoice_net_payable_amount(db: Session, invoice: AccountsInvoice) -> Decimal:
-    """Return the supplier cash obligation after withholding retained by the buyer."""
-    gross_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
-    withholding = _invoice_withholding_total(db, invoice.id)
-    net_payable = (gross_payable - withholding).quantize(Decimal("0.0001"))
+def _invoice_net_payable_amount(invoice: AccountsInvoice) -> Decimal:
+    """Return the supplier cash obligation recorded on the invoice header.
+
+    ``total_amount`` is already net of withholding: gross invoice lines of
+    100 with 5 withholding are recorded as a 95 total, credited to the
+    supplier payable, while the 5 is credited separately to the withholding
+    liability. Reverse-charge tax is likewise self-assessed outside the
+    supplier payable. Neither amount may be subtracted from ``total_amount``
+    again here, in installment/cheque comparisons, or for display.
+    """
+    net_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
     if net_payable < 0:
-        raise HTTPException(409, "Invoice withholding exceeds the recorded supplier invoice total")
+        raise HTTPException(409, "The recorded supplier invoice net payable is negative")
     return net_payable
 
 
@@ -1133,7 +1143,7 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
             raise HTTPException(409, "Supplier invoice date is outside the active tax profile period")
 
     seen, prepared = set(), []
-    subtotal_sum = tax_sum = total_sum = Decimal("0")
+    subtotal_sum = tax_sum = total_sum = withholding_sum = reverse_charge_sum = Decimal("0")
     for line in payload.lines:
         if po_type == "award":
             if not line.purchase_order_item_id or line.manual_purchase_order_item_id:
@@ -1238,6 +1248,9 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         subtotal_sum += line_subtotal
         tax_sum += line_tax
         total_sum += line_total
+        withholding_sum += Decimal(str(snap["withholding_amount"] or 0))
+        if snap["tax_treatment"] == "reverse_charge":
+            reverse_charge_sum += line_tax
         prepared.append(AccountsInvoiceLine(
             company_id=company_id, invoice_id=invoice.id,
             purchase_order_item_id=line.purchase_order_item_id,
@@ -1257,10 +1270,17 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
     tolerance = Decimal("0.01")
     if abs(subtotal_sum - Decimal(str(invoice.subtotal))) > tolerance:
         raise HTTPException(422, "Invoice line subtotals do not equal the invoice subtotal")
-    if abs(tax_sum - Decimal(str(invoice.tax_amount))) > tolerance:
-        raise HTTPException(422, "Invoice line taxes do not equal the invoice tax amount")
-    if abs(total_sum - Decimal(str(invoice.total_amount))) > tolerance:
-        raise HTTPException(422, "Invoice line totals do not equal the invoice total")
+    # Withholding and reverse-charge amounts are not supplier-charged tax;
+    # keep them in line snapshots but exclude them from the invoice header tax.
+    if abs((tax_sum - withholding_sum - reverse_charge_sum) - Decimal(str(invoice.tax_amount))) > tolerance:
+        raise HTTPException(422, "Invoice line taxes less withholding and reverse charge do not equal invoice tax")
+    # Invoice total is the net supplier payable; withholding is deducted from
+    # gross invoice-line totals and posted separately to its liability account.
+    # Reverse-charge tax is calculated outside the supplier consideration,
+    # so calculate_tax already keeps it out of gross_amount. Only withholding
+    # is deducted from the line gross total to reach the supplier payable.
+    if abs((total_sum - withholding_sum) - Decimal(str(invoice.total_amount))) > tolerance:
+        raise HTTPException(422, "Invoice line totals less withholding do not equal the net invoice payable")
     db.add_all(prepared)
     db.flush()
     return prepared
@@ -1435,8 +1455,9 @@ def supplier_ap_aging(
         ).order_by(AccountsInstallment.due_date, AccountsInstallment.id)).all()
 
         if not installments:
-            # Invoice total is already net of withholding and reverse charge.
-            unscheduled = _invoice_net_payable_amount(db, invoice)
+            # Invoice total is already net of withholding; reverse-charge tax is
+            # self-assessed separately and is not deducted from it either.
+            unscheduled = _invoice_net_payable_amount(invoice)
             if unscheduled:
                 key = (invoice.currency, "unscheduled")
                 totals[key] = totals.get(key, Decimal("0")) + unscheduled
@@ -2025,7 +2046,7 @@ def schedule_installments(company_id: str, invoice_id: str, payload: Installment
         raise HTTPException(409, "A payment schedule already exists; existing installments cannot be overwritten")
     total = sum((item.amount for item in payload.installments), Decimal("0"))
     # Invoice total already represents the net supplier payable.
-    expected_payable = _invoice_net_payable_amount(db, invoice)
+    expected_payable = _invoice_net_payable_amount(invoice)
     if total != expected_payable:
         raise HTTPException(422, "Installment amounts must add up exactly to the supplier net payable after withholding")
     rows = []
@@ -2242,7 +2263,7 @@ def record_installment_partial_payment(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in scheduled),
         Decimal("0"),
     )
-    invoice_total = _invoice_net_payable_amount(db, invoice)
+    invoice_total = _invoice_net_payable_amount(invoice)
     if scheduled_total != invoice_total:
         raise HTTPException(409, "The installment schedule no longer equals the supplier invoice net payable")
 
@@ -2860,9 +2881,9 @@ def prepare_partial_supplier_payment_ledger(
 
     payment.journal_entry_id = entry_id
     payment.exchange_rate = rate
+    payment.carrying_base_amount = payable_base
     payment.cash_account_id = cash.id
     payment.bank_account_id = selected_bank_account.id if selected_bank_account is not None else None
-    payment.carrying_base_amount = payable_base
     payment.status = "draft_journal"
     try:
         db.commit()
@@ -3106,8 +3127,10 @@ def prepare_invoice_ledger_posting(
     reverse_charge_total = sum(
         (Decimal(str(line.tax_amount or 0)) for line in invoice_lines if line.tax_treatment == "reverse_charge"), Decimal("0")
     ).quantize(Decimal("0.0001"))
-    if invoice_subtotal + invoice_tax - withholding_total - reverse_charge_total != invoice_total:
-        raise HTTPException(422, "Invoice total must exclude withholding and self-assessed reverse-charge tax from supplier payable")
+    # Withholding reduces the amount due to the supplier. Reverse-charge tax is
+    # self-assessed separately and does not change the supplier payable.
+    if invoice_subtotal + invoice_tax - withholding_total != invoice_total:
+        raise HTTPException(422, "Invoice total must exclude withholding from supplier payable")
 
     coded_tax_lines = [line for line in invoice_lines if line.tax_code_id]
     if coded_tax_lines and len(coded_tax_lines) != len(invoice_lines):
@@ -3116,11 +3139,19 @@ def prepare_invoice_ledger_posting(
         raise HTTPException(422, "Tax-coded invoices use their snapshotted input-tax accounts; do not select a manual tax account")
     recoverable_tax_total = sum((Decimal(str(line.recoverable_tax_amount)) for line in coded_tax_lines), Decimal("0"))
     nonrecoverable_tax_total = sum((Decimal(str(line.nonrecoverable_tax_amount)) for line in coded_tax_lines), Decimal("0"))
-    snapshot_withholding_total = sum(
-        (Decimal(str(line.withholding_amount or 0)) for line in coded_tax_lines), Decimal("0")
+    reverse_charge_tax_total = sum(
+        (
+            Decimal(str(line.tax_amount or 0))
+            for line in coded_tax_lines
+            if line.tax_treatment == "reverse_charge"
+        ),
+        Decimal("0"),
     )
-    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total + snapshot_withholding_total != invoice_tax:
-        raise HTTPException(409, "Invoice tax snapshots do not reconcile to recoverable, nonrecoverable, and withholding tax")
+    # The invoice header tax excludes self-assessed reverse-charge tax and
+    # withholding. Recoverable + nonrecoverable input tax includes reverse
+    # charge, so remove that amount before reconciling to supplier-charged tax.
+    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total - reverse_charge_tax_total != invoice_tax:
+        raise HTTPException(409, "Invoice tax snapshots do not reconcile to supplier-charged tax")
     if not coded_tax_lines and invoice_tax > 0 and not payload.tax_account_id:
         raise HTTPException(422, "Select the input-tax recoverable account")
     if not coded_tax_lines and invoice_tax == 0 and payload.tax_account_id:
@@ -3404,9 +3435,10 @@ def prepare_invoice_ledger_posting(
                 "base_debit": Decimal("0"), "base_credit": base_amount,
             })
 
-    # Invoice total is already net of withholding and reverse-charge tax.
-    # Withholding and reverse-charge output tax are credited separately below.
-    net_payable = _invoice_net_payable_amount(db, invoice)
+    # Invoice total is already net of withholding, so it is the supplier
+    # payable credit. Withholding and reverse-charge output tax are
+    # credited separately above and must not be deducted from it again.
+    net_payable = _invoice_net_payable_amount(invoice)
     if net_payable <= 0:
         raise HTTPException(422, "Supplier net payable must be positive")
     # Keep invoice cost/tax allocations immutable; absorb only permitted FX
@@ -3689,7 +3721,7 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
         )
     ).all()
     already_requested = sum((Decimal(str(item.amount)) for item in existing), Decimal("0"))
-    net_payable = _invoice_net_payable_amount(db, invoice)
+    net_payable = _invoice_net_payable_amount(invoice)
     if already_requested + payload.amount > net_payable:
         raise HTTPException(422, "Cheque requests cannot exceed the supplier net payable after withholding")
 
@@ -3782,7 +3814,7 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     ).with_for_update())
     if invoice is None or invoice.status != "approved":
         raise HTTPException(409, "The source supplier invoice is no longer approved")
-    if row.currency != invoice.currency or Decimal(str(row.amount)) > _invoice_net_payable_amount(db, invoice):
+    if row.currency != invoice.currency or Decimal(str(row.amount)) > _invoice_net_payable_amount(invoice):
         raise HTTPException(409, "The cheque request no longer agrees with the supplier invoice currency or net payable")
 
     invoice_journals = db.scalars(select(JournalEntry).where(

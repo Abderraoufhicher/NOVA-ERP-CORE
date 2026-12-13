@@ -10,6 +10,7 @@ on:
       - fix/central-platform-hardening-20261211
   pull_request:
     branches:
+      - main
       - nova-repair
       - feat/bank-fx-revaluation-implementation
   workflow_dispatch:

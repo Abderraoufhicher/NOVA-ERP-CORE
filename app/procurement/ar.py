@@ -61,9 +61,18 @@ def _system_account(db, company_id, key):
         "fx_loss": ("6090", "Foreign exchange losses", "expense", "debit"),
     }
     code, name, kind, normal = defaults[key]
-    row = db.scalar(select(LedgerAccount).where(
+    account_query = select(LedgerAccount).where(
         LedgerAccount.company_id == company_id, LedgerAccount.system_key == key
-    ))
+    )
+    # For receipts, prefer the configured bank GL account that is actually
+    # linked to an active bank account; a duplicate/unlinked mapping must not
+    # shadow a usable bank ledger account.
+    if key == "bank":
+        account_query = account_query.join(
+            BankAccount,
+            BankAccount.ledger_account_id == LedgerAccount.id,
+        ).where(BankAccount.company_id == company_id, BankAccount.status == "active")
+    row = db.scalar(account_query.order_by(LedgerAccount.id))
     if row:
         if not row.is_active or row.account_type != kind or row.normal_balance != normal:
             raise HTTPException(409, f"The {key} ledger mapping is inactive or invalid")

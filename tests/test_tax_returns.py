@@ -313,7 +313,7 @@ def test_reversed_supplier_invoice_and_reversal_net_to_zero_in_same_tax_period(t
         db,
     )
     assert draft["source_count"] == 2
-    assert Decimal(str(draft["recoverable_input_tax_base"])) == Decimal("0.0000")
+    assert draft["recoverable_input_tax_base"] == "0.0000"
     assert {row["source_number"] for row in draft["lines"]} == {
         "SUP-REV-SAME-PERIOD",
         "REV-JE-SUP-REV-REVERSAL",

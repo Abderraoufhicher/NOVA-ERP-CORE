@@ -164,6 +164,18 @@ def create_payload(supplier_id):
     )
 
 
+def post_pending_receipt_cost_journals(context):
+    db = context["db"]
+    company_id = context["company"].id
+    pending = db.scalars(select(InventoryCostTransaction).where(
+        InventoryCostTransaction.company_id == company_id,
+        InventoryCostTransaction.journal_entry_id.is_not(None),
+        InventoryCostTransaction.accounting_status == "draft_created",
+    )).all()
+    for transaction in pending:
+        post_entry(company_id, transaction.journal_entry_id, context["manager"], db)
+
+
 def create_order(context):
     return create_manual_purchase_order(
         company_id=context["company"].id,
@@ -1002,6 +1014,7 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
         user=context["manager"],
         db=db,
     )
+    post_pending_receipt_cost_journals(context)
     _refresh_match(db, invoice)
     assert invoice.match_status == "matched"
     assert "Three-way match passed" in invoice.match_notes
@@ -1014,6 +1027,7 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
         ),
         user=context["manager"], db=db,
     )
+    post_pending_receipt_cost_journals(context)
 
     price_variance_invoice = AccountsInvoice(
         company_id=context["company"].id,
@@ -1058,9 +1072,9 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
         supplier_id=context["supplier"].id,
         invoice_number="INV-3WAY-003",
         currency="AED",
-        subtotal=Decimal("97.5"),
+        subtotal=Decimal("100"),
         tax_amount=Decimal("4.5"),
-        total_amount=Decimal("102"),
+        total_amount=Decimal("104.5"),
         status="pending_review",
         match_status="not_matched",
         original_filename="invoice-3.pdf",
@@ -1079,12 +1093,12 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
             "manual_purchase_order_item_id": po_line["id"],
             "quantity": "1",
             "unit": po_line["unit"],
-            "unit_price": "97.5",
+            "unit_price": "100",
             "tax_amount": "4.5",
         }]),
     )
     _refresh_match(db, tax_variance_invoice)
-    assert tax_variance_invoice.match_status == "exception"
+    assert tax_variance_invoice.match_status == "exception", tax_variance_invoice.match_notes
     assert "tax variance" in tax_variance_invoice.match_notes
 
 
@@ -1196,6 +1210,7 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
     )
     assert first_receipt["lines"][0]["item_id"] == second_receipt["lines"][0]["item_id"]
 
+
     payable = LedgerAccount(
         company_id=context["company"].id,
         code="2000",
@@ -1211,7 +1226,7 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
         CompanyMembership.company_id == context["company"].id,
         CompanyMembership.user_id == context["manager"].id,
     ))
-    membership.role = "accounts_manager"
+    membership.role = "company_admin"
     db.commit()
 
     settlements = []

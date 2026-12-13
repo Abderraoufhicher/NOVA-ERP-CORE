@@ -592,7 +592,7 @@ def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depe
     ):
         raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
     if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):
-        raise HTTPException(422, "This idempotency namespace is reserved for a controlled inventory or bank FX workflow; the inventory_cost idempotency namespace is restricted to the inventory costing workflow")
+        raise HTTPException(422, "The inventory_cost idempotency namespace and bank-fx-entry namespace are reserved for controlled inventory costing and bank FX workflows")
     rate = Decimal(payload.exchange_rate).quantize(Q8, rounding=ROUND_HALF_UP)
     if currency == base_currency and rate != Decimal("1"):
         raise HTTPException(422, "Exchange rate must equal 1 for the company base currency")
@@ -1609,6 +1609,21 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
     )) or 0
     if active_count != len(set(x.account_id for x in lines)):
         raise HTTPException(409, "A journal account is no longer active")
+    # Verify (and lock) the linked inventory-cost record before posting, but
+    # only transition it after the journal has successfully posted below.
+    inventory_cost_tx = None
+    if row.reference_type == "inventory_cost":
+        from app.procurement.inventory_models import InventoryCostTransaction
+        inventory_cost_tx = db.scalar(select(InventoryCostTransaction).where(
+            InventoryCostTransaction.company_id == company_id,
+            InventoryCostTransaction.movement_id == row.reference_id,
+        ).with_for_update())
+        if (
+            inventory_cost_tx is None
+            or inventory_cost_tx.journal_entry_id != row.id
+            or inventory_cost_tx.accounting_status != "draft_created"
+        ):
+            raise HTTPException(409, "The inventory cost transaction changed before its valuation journal could be posted")
     row.status = "posted"
     row.posted_by = user.id
     row.posted_at = datetime.now(timezone.utc)
@@ -1862,13 +1877,16 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
             raise HTTPException(409, "The source credit note changed before journal posting")
         source_credit_note.status = "posted"
     if row.reference_type == "inventory_cost":
-        from app.procurement.inventory_models import InventoryCostTransaction
-        cost_transaction = db.scalar(select(InventoryCostTransaction).where(
-            InventoryCostTransaction.company_id == company_id,
-            InventoryCostTransaction.movement_id == row.reference_id,
-        ).with_for_update())
-        if cost_transaction is not None:
-            cost_transaction.accounting_status = "posted"
+        if (
+            row.status != "posted"
+            or inventory_cost_tx is None
+            or inventory_cost_tx.company_id != company_id
+            or inventory_cost_tx.movement_id != row.reference_id
+            or inventory_cost_tx.journal_entry_id != row.id
+            or inventory_cost_tx.accounting_status != "draft_created"
+        ):
+            raise HTTPException(409, "The inventory cost transaction changed before its valuation journal could be posted")
+        inventory_cost_tx.accounting_status = "posted"
     db.commit()
     db.refresh(row)
     return _entry_out(db, row)

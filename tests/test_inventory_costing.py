@@ -81,14 +81,14 @@ def costing_db():
                 company_id=company.id,
                 warehouse_id=warehouse.id,
                 bin_code="DEFAULT",
-                name="Default",
+                name="Default bin",
                 is_default=True,
                 is_active=True,
                 created_by=user.id,
             )
             for warehouse in warehouses
         }
-        db.add_all(bins.values())
+        db.add_all(list(bins.values()))
         db.commit()
         yield {
             "db": db,
@@ -771,12 +771,14 @@ def test_inventory_reconciliation_reports_physical_to_valuation_mismatch(costing
 
 
 
-def test_inventory_cost_journal_replay_rejects_reversed_and_missing_links():
+@pytest.mark.parametrize("movement_type", ["issue", "receipt"])
+def test_inventory_cost_journal_replay_rejects_reversed_and_missing_links(movement_type):
     from types import SimpleNamespace
 
     tx = SimpleNamespace(
-        journal_entry_id="journal-1", movement_id="movement-1", movement_type="issue",
-        company_id="company-1", currency="AED", accounting_status="posted",
+        journal_entry_id="journal-1", movement_id="movement-1",
+        company_id="company-1", currency="AED", movement_type=movement_type,
+        accounting_status="posted",
     )
     journal = SimpleNamespace(
         id="journal-1", reference_type="inventory_cost",

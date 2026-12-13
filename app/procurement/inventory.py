@@ -1217,6 +1217,7 @@ def receive_purchase_order(
     order_lines = db.execute(
         select(item_model.id, item_model.quantity)
         .where(item_model.purchase_order_id == order.id)
+        .order_by(item_model.id)
     ).all()
     fully_received = bool(order_lines)
     for po_item_id, ordered_qty in order_lines:

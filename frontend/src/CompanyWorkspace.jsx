@@ -1467,8 +1467,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     }
     .nova-sidebar-item.active {
       color: #fff;
-      background: var(--nova-purple);
-      box-shadow: 0 7px 16px rgba(139, 127, 232, .24);
+      background: var(--nova-active);
+      box-shadow: 0 7px 16px color-mix(in srgb, var(--nova-active) 24%, transparent);
     }
     .nova-sidebar-item.active svg { color: #fff; }
 
@@ -1498,7 +1498,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     .nova-company-primary {
       border-radius: 10px;
       background: linear-gradient(145deg, var(--nova-purple), var(--nova-purple-dark));
-      box-shadow: 0 7px 16px rgba(103, 82, 213, .18);
+      box-shadow: 0 7px 16px color-mix(in srgb, var(--accent) 18%, transparent);
     }
 
     .nova-company-picker select,

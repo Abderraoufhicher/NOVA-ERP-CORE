@@ -66,9 +66,9 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal
+from app.db import Base, engine, get_db, SessionLocal, set_tenant_context
 from app.models import AgentEvent, Order, Product, Store, User
-from app.procurement.models import CompanyMembership, ProcurementRFQ
+from app.procurement.models import Company, CompanyMembership, ProcurementRFQ
 from app.order_service import (
     OrderServiceError,
     create_order_transaction,
@@ -115,6 +115,18 @@ app = FastAPI(
 def _audit_accounting_company_in_background(company_id: str) -> None:
     try:
         with SessionLocal() as audit_db:
+            # Background threads have a fresh Session: revalidate the company
+            # through the control-plane table, then establish their own tenant
+            # transaction context before reading financial records.
+            company = audit_db.scalar(
+                select(Company).where(
+                    Company.id == company_id,
+                    Company.is_active.is_(True),
+                )
+            )
+            if company is None:
+                return
+            set_tenant_context(audit_db, company_id)
             result = run_accounting_ai_audit(audit_db, company_id, trigger="event")
             if result.get("findings_count"):
                 _request_agent_assessments(audit_db, company_id, language="ar", force=False)

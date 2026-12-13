@@ -132,7 +132,19 @@ def test_migration_role_list_covers_known_roles():
     ent_spec.loader.exec_module(ent)
     assert ent.down_revision == "fnpriv20261213a"
     assert tuple(ent.PREVIOUS_ROLES) == tuple(module.ALLOWED_ROLES)
-    assert set(KNOWN_ROLES) <= set(ent.ALLOWED_ROLES)
+    # Manufacturing batch M1 (mfg20261213a) widened the CHECK again
+    # for the production roles, on top of ent20261213a.
+    production_roles = {"production_manager", "production_planner",
+                        "production_supervisor", "production_operator"}
+    assert set(KNOWN_ROLES) - production_roles <= set(ent.ALLOWED_ROLES)
+    mfg_path = (pathlib.Path(__file__).parents[1] / "migrations" / "versions"
+                / "mfg20261213a_manufacturing_core.py")
+    mfg_spec = importlib.util.spec_from_file_location("mfg_migration", mfg_path)
+    mfg = importlib.util.module_from_spec(mfg_spec)
+    mfg_spec.loader.exec_module(mfg)
+    assert mfg.down_revision == "ent20261213h"
+    for role in KNOWN_ROLES:
+        assert f"'{role}'" in mfg._NEW_ROLES
     assert set(module.ALLOWED_ROLES) <= set(ent.ALLOWED_ROLES)
     # Model constraint carries the current (extended) allowlist.
     checks = [

@@ -45,6 +45,7 @@ MODULES = (
     "projects",
     "fixed_assets",
     "quality",
+    "manufacturing",
     "hr",
     "administration",
     "audit",
@@ -97,6 +98,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "sales": READ,
         "projects": READ,
         "inventory": READ,
+        "manufacturing": READ,
         "audit": READ,
     },
     "board_member": _all(READ),
@@ -106,6 +108,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "inventory": OPERATE_APPROVE,
         "projects": OPERATE_APPROVE,
         "quality": READ_APPROVE,
+        "manufacturing": READ_APPROVE,
         "sales": READ,
         "hr": READ,
         "finance": READ,
@@ -119,6 +122,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "sales": READ,
         "projects": READ,
         "quality": READ,
+        "manufacturing": READ,
     },
     "procurement_user": {
         "procurement": OPERATE,
@@ -127,6 +131,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         # Read-only quality visibility (batch 6); disposition and
         # inspection writes stay with quality roles.
         "quality": READ,
+        "manufacturing": READ,
     },
     "requester": {
         "procurement": frozenset({"read", "create"}),
@@ -157,19 +162,53 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "finance": READ,
         "inventory": READ,
         "projects": READ,
+        "manufacturing": READ,
     },
     "sales_user": {
         "sales": OPERATE,
         "inventory": READ,
+        "manufacturing": READ,
     },
     "quality_manager": {
         "quality": OPERATE_APPROVE,
         "inventory": READ,
         "procurement": READ,
         "projects": READ,
+        "manufacturing": READ,
     },
     "quality_user": {
         "quality": OPERATE,
+        "inventory": READ,
+        "manufacturing": READ,
+    },
+    # Manufacturing (batch M1). Supervisor/operator carry matrix
+    # write actions for shop-floor execution (M3); the M1 router
+    # additionally role-gates master-data writes to
+    # company_admin/production_manager/production_planner and
+    # activation to company_admin/production_manager.
+    "production_manager": {
+        "manufacturing": OPERATE_APPROVE,
+        "inventory": READ,
+        "quality": READ,
+        "procurement": READ,
+        "sales": READ,
+        "projects": READ,
+        "finance": READ,
+    },
+    "production_planner": {
+        "manufacturing": OPERATE,
+        "inventory": READ,
+        "quality": READ,
+        "procurement": READ,
+        "sales": READ,
+    },
+    "production_supervisor": {
+        "manufacturing": OPERATE,
+        "inventory": READ,
+        "quality": READ,
+    },
+    "production_operator": {
+        "manufacturing": OPERATE,
         "inventory": READ,
     },
     "project_manager": {
@@ -179,6 +218,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "sales": READ,
         "quality": READ,
         "inventory": READ,
+        "manufacturing": READ,
     },
     "warehouse_manager": {
         "inventory": OPERATE_APPROVE,
@@ -187,10 +227,12 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         # quality router restricts warehouse creation to that type
         # and completion/disposition need quality roles (batch 6).
         "quality": frozenset({"read", "create"}),
+        "manufacturing": READ,
     },
     "warehouse_user": {
         "inventory": OPERATE,
         "quality": frozenset({"read", "create"}),
+        "manufacturing": READ,
     },
     "employee": {
         "hr": frozenset({"read", "create"}),

@@ -380,7 +380,19 @@ def test_migration_shape_and_role_coverage():
     spec.loader.exec_module(module)
     assert module.revision == "ent20261213a"
     assert module.down_revision == "fnpriv20261213a"
-    assert set(KNOWN_ROLES) <= set(module.ALLOWED_ROLES)
+    # Manufacturing batch M1 (mfg20261213a) later widened the CHECK
+    # again for the production roles; ent20261213a covers every
+    # other assignable role.
+    production_roles = {"production_manager", "production_planner",
+                        "production_supervisor", "production_operator"}
+    assert set(KNOWN_ROLES) - production_roles <= set(module.ALLOWED_ROLES)
+    mfg_path = path.parent / "mfg20261213a_manufacturing_core.py"
+    mfg_spec = importlib.util.spec_from_file_location("mfg_migration", mfg_path)
+    mfg = importlib.util.module_from_spec(mfg_spec)
+    mfg_spec.loader.exec_module(mfg)
+    assert mfg.down_revision == "ent20261213h"
+    for role in KNOWN_ROLES:
+        assert f"'{role}'" in mfg._NEW_ROLES
     for role in ENTERPRISE_ROLES:
         assert role in module.ALLOWED_ROLES
         assert role not in module.PREVIOUS_ROLES

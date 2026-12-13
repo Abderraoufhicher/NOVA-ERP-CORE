@@ -1,0 +1,175 @@
+# NOVA ERP — Manufacturing assessment and design (Batch M1)
+
+Branch `enterprise-expansion`, base `3acf321` (Alembic head
+`ent20261213h`, verified with `alembic heads`). M1 adds migration
+`mfg20261213a` chained from `ent20261213h`. Nothing is merged,
+deployed, or run against production; RLS rollout state is unchanged
+(new tables get the same fail-closed policy as every enterprise
+table, which only bites under the non-superuser app role).
+
+## What already exists (reuse map)
+
+| Area | Existing capability | Manufacturing reuse |
+| --- | --- | --- |
+| Items / stock | `inventory_items` (SKU unique per company, unit, tracking mode none/lot/serial, minimum stock), warehouses/bins, balances, movements, reservations; availability = on-hand − reserved − quality-held | Manufactured products and components are ordinary `inventory_items`; no parallel product register. M2+ issue/receipt must go through the existing movement + reservation paths so holds/reservations keep applying. |
+| Costing | Moving weighted-average pools `inventory_valuation_balances` (per warehouse/item/currency) + `inventory_costing.py` receive/issue/transfer/return with GL draft journals | M1 estimated cost reads the WAC pool for bought components (quantity-weighted across warehouses, company currency only). M4 actuals must post finished-goods receipt via `receive_cost` and component issue via `issue_cost`, never a second valuation ledger. |
+| Sales | Quotations/orders/confirmation with stock reservation, delivery, AR invoicing, replenishment proposals on shortage | M2 demand source: confirmed sales orders / replenishment proposals become production demand; make-to-order links order → production order. No sales code changed in M1. |
+| Procurement | PR/RFQ/quotation/award/PO (both PO families), goods receipt, supplier evaluation | M2/MRP shortages of bought components raise purchase requests through the existing PR path; subcontracting (later) is a PO, not a new purchasing engine. |
+| Finance / fixed assets | GL, cost centers, projects with cost rollup, `fixed_assets` register with depreciation/maintenance/events/documents | Machines optionally reference `fixed_assets` (composite FK, one machine per asset) — depreciation/maintenance stay in Fixed Assets; no duplicate asset register. M4 WIP/variance journals use existing GL + cost-center/project dimensions. |
+| Quality | Inspections, NCR/CAPA, certificates, quarantine holds that subtract from availability everywhere | Routing operations carry an `is_quality_checkpoint` flag now; M3/M5 completion inspections create `quality_inspections` (type `product`) and holds on rejected finished goods, reusing disposition rules. |
+| Projects | Projects, cost centers, profitability without double counting | Production orders (M2) may link a project so manufacturing cost lands in the same project-cost view; M1 only designs the link, no project columns yet. |
+| Permissions / audit | Central matrix `app/permissions.py` (`require_module_access`, fail-closed, auditor read-only guard), `log_audit` append-only `audit_events`, notifications | New module `manufacturing` + roles below; every M1 write logs an audit event in the same transaction. Platform owner gets no company-data access from platform status. |
+| Tenancy | `company_id` + composite FKs `(company_id, …)` + `ENABLE`/`FORCE` RLS fail-closed `tenant_isolation` policy on all 140 tenant tables; cross-company ids are 422 on create / 404 on path | All 10 M1 tables follow the identical pattern; diagnostics pack inventory updated 140 → 150 and target head to `mfg20261213a`. |
+| Frontend | React workspaces per module (`QualityWorkspace.jsx`, `SalesWorkspace.jsx`, …) gated by membership role in `CompanyWorkspace.jsx`; no lockfile issues (lockfile adopted) | M1 is backend-only (per batch scope). A `ManufacturingWorkspace.jsx` is planned with M2/M3 when there are orders to operate; role gating must mirror the matrix, server remains authoritative. |
+
+## Gaps (nothing manufacturing existed)
+
+No factories/lines/work centers/machines, no manufactured-product
+configuration, no BOM or routing, no production orders, planning/MRP,
+shop-floor execution, WIP accounting, capacity, or manufacturing
+roles. `inventory_items` has no make/buy flag, lead time, or lot
+sizing — M1 adds those as a sidecar config table instead of widening
+the hot item table.
+
+## M1 design (implemented in this batch)
+
+Tables (all `company_id`, composite tenant FKs, RLS fail-closed):
+
+- `manufacturing_factories` — code unique per company, location,
+  timezone, active flag.
+- `manufacturing_production_lines` — belongs to a factory
+  (composite FK), code unique per factory, daily capacity.
+- `manufacturing_work_centers` — factory + optional line (composite
+  FK proves the line is in that factory), labor/machine hourly
+  rates, capacity hours/day, efficiency %.
+- `manufacturing_machines` — work center, optional `fixed_asset_id`
+  (composite FK; partial unique index: one machine per fixed asset,
+  so the asset register is referenced, never duplicated), status
+  active/maintenance/broken/retired, hourly cost rate, capacity/hour.
+- `manufacturing_product_configs` — one per item: make/buy/make-or-buy,
+  default factory/line/warehouse, lot-sizing rule
+  (lot-for-lot/fixed/min-max), fixed lot size, min/max order
+  quantity, lead-time days, safety stock, default scrap %.
+- `manufacturing_routings` + `manufacturing_routing_operations` —
+  versioned per item (unique item+version), status
+  draft/active/obsolete, effective-from/to dates, batch quantity;
+  operations sequenced (unique routing+sequence) at a work center
+  with optional machine (composite FK proves the machine sits in
+  that work center), setup/run/queue/move minutes, optional
+  labor/machine rate overrides, quality-checkpoint flag.
+- `manufacturing_boms` + `manufacturing_bom_lines` +
+  `manufacturing_bom_alternatives` — versioned per item, status and
+  effective dates as routings, output quantity/unit, header scrap %
+  (yield loss), optional routing link (composite FK proves the
+  routing is for the same item); lines carry quantity per output,
+  unit, scrap allowance %, optional flag, operation sequence;
+  alternatives carry priority, optional quantity/unit/scrap
+  overrides. Alternatives are stored and returned but never costed
+  or exploded in M1 (primary component only) — substitution is an
+  M2/M3 execution decision.
+
+Rules enforced server-side (DB checks mirror the numeric ones):
+
+- **Circular BOM prevention**: creating a BOM walks every
+  non-obsolete BOM of each component (alternatives included,
+  recursively, path-tracked); reaching the parent item — directly
+  or through any depth — is rejected 422 with the cycle path.
+  Self-component and alternative-equals-component/parent are also
+  rejected. The check is deliberately conservative across versions:
+  a cycle through a draft version is still a cycle.
+- **Version/effective integrity**: version unique per item;
+  activating a BOM/routing whose effective range overlaps another
+  active version of the same item is 409. Only drafts can be
+  activated; obsolete is terminal; active/obsolete BOMs and
+  routings are immutable (new version instead).
+- **Estimated cost rollup** (`GET …/manufacturing/boms/{id}/estimated-cost?quantity=&as_of=`):
+  recursive multi-level explosion. A component with an active,
+  effective BOM on `as_of` is costed by rolling that BOM up
+  (material + its routing operations); otherwise by the WAC pool
+  (company currency, quantity-weighted across warehouses). Line
+  scrap allowance grosses up component quantity; header scrap
+  grosses up the quantity that must be started; optional lines are
+  listed but excluded. Operation cost = setup minutes × batches
+  (ceil of started quantity / routing batch quantity) + run minutes
+  × started quantity, priced at operation rate overrides, else
+  machine hourly rate, else work-center rates. A leaf with no
+  valuation stock costs 0 and is named in `missing_cost_items`
+  with `cost_complete=false` — never a fabricated price. The
+  response carries the full breakdown tree, material/operation
+  split, total and unit cost. This is an estimate only: no stock
+  movement, no journal, no stored standard cost in M1.
+- **Permissions**: module `manufacturing`. New roles
+  `production_manager` (read/create/update/approve),
+  `production_planner`, `production_supervisor`,
+  `production_operator` (read/create/update in the matrix so M3
+  execution needs no matrix change), added consistently to
+  `KNOWN_ROLES`, invite/role-change Literals, and the DB role
+  CHECK (widened by the migration). M1 master-data writes are
+  additionally role-gated in the router to company_admin /
+  production_manager / production_planner, and activation to
+  company_admin / production_manager — supervisor/operator are
+  read-only over master data despite their matrix write actions.
+  Read access: general_manager, operations_manager (read+approve in
+  matrix, still gated out of activation), finance_manager,
+  quality/procurement/sales/warehouse/project roles, auditor/board
+  (read-only guard applies). HR: none.
+- **Audit**: every create/update/activate/obsolete writes a
+  `manufacturing` audit event with actor, role, record and
+  after-state in the same transaction.
+
+API prefix follows existing convention:
+`/procurement/companies/{company_id}/manufacturing/…`
+(factories, production-lines, work-centers, machines,
+product-configs, routings, boms + activate/obsolete/estimated-cost).
+Cross-company link ids on create → 422 (indistinguishable from
+missing); cross-company path ids → 404.
+
+## Dependency plan M2–M6
+
+- **M2 — Production orders & planning**: production orders
+  (item, quantity, due date, factory/line, optional sales-order /
+  project link, status lifecycle), BOM/routing snapshot on release,
+  component requirement explosion with alternatives resolved at
+  release, material reservation via existing reservation path,
+  shortage → purchase request / child production order proposals.
+  Depends on M1 BOM/routing/config. Frontend workspace starts here.
+- **M3 — Shop-floor execution**: operation start/pause/complete by
+  supervisor/operator (matrix write actions already granted;
+  router gates per action), labor/machine time capture, component
+  issue to WIP (existing issue movement + `issue_cost`), scrap/
+  rework recording, quality-checkpoint inspections + holds,
+  finished-goods receipt into stock. Depends on M2 orders.
+- **M4 — Manufacturing accounting**: WIP GL accounts, actual cost
+  accumulation (material/labor/machine/overhead absorption),
+  finished-goods receipt at actual/standard via `receive_cost`,
+  variance analysis vs M1 estimate, period close rules, project/
+  cost-center posting. Depends on M3 actuals; finance review gate.
+- **M5 — Capacity, scheduling & quality integration**: finite
+  capacity per work center/machine calendar, line balancing,
+  downtime/maintenance windows from fixed-asset maintenance,
+  in-process/final inspection plans, NCR linkage from production.
+  Depends on M2/M3.
+- **M6 — MRP & advanced**: time-phased MRP netting (demand, stock,
+  reservations, holds, open POs/production orders, safety stock,
+  lead times, lot sizing from M1 config), make-or-buy proposals,
+  subcontracting via procurement, Copilot read tools scoped by the
+  manufacturing matrix, exports/standard views, reporting.
+  Depends on M2–M4 data being trustworthy.
+
+Each batch: new migration chained from the then-head, composite
+FKs + RLS on new tables, matrix-first permissions, audit events,
+permanent tests including two-company adversarial cases, diagnostics
+pack inventory/head updated in the same commit.
+
+## Known limitations of M1
+
+Backend only (no frontend workspace yet); estimated cost is
+read-only computation (no stored standard cost, no currency
+conversion — WAC pools in other currencies are ignored and surface
+as missing cost); unit conversion between BOM line unit and item
+unit is not performed (units are recorded; quantities are taken as
+item units — UoM conversion belongs with M2 explosion); alternatives
+are not costed or substituted; no capacity/scheduling; activation
+overlap is checked in application code (no exclusion constraint —
+concurrent activation of overlapping versions is a known race to
+close with a PostgreSQL exclusion constraint or row lock in M2).

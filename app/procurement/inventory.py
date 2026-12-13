@@ -65,6 +65,9 @@ INVENTORY_READ_ROLES = READ_ROLES + (
     "sales_manager", "sales_user", "quality_manager", "quality_user",
     "project_manager", "warehouse_manager", "warehouse_user",
     "operations_manager",
+    # Manufacturing M1: production roles read stock status.
+    "production_manager", "production_planner",
+    "production_supervisor", "production_operator",
 )
 
 

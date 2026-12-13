@@ -71,6 +71,7 @@ from app.permissions import read_only_role_write_guard
 from app.procurement.enterprise_procurement import router as enterprise_procurement_router
 from app.procurement.enterprise_sales import router as enterprise_sales_router
 from app.procurement.enterprise_quality import router as enterprise_quality_router
+from app.procurement.manufacturing import router as manufacturing_router
 from app.procurement.enterprise_projects import (
     router as enterprise_projects_router,
     supplier_router as enterprise_supplier_history_router,
@@ -209,6 +210,7 @@ app.include_router(enterprise_productivity_router)
 app.include_router(enterprise_procurement_router)
 app.include_router(enterprise_sales_router)
 app.include_router(enterprise_quality_router)
+app.include_router(manufacturing_router)
 app.include_router(enterprise_projects_router)
 app.include_router(enterprise_supplier_history_router)
 app.include_router(enterprise_finance_router)

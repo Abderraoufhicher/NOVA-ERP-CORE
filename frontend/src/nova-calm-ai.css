@@ -342,50 +342,50 @@
    This layer is deliberately last so legacy theme declarations cannot override
    the approved palette or workspace components. */
 html body #root .app-shell.light {
-  --bg: #F5F7FA !important;
-  --nova-page: #F5F7FA !important;
-  --surface: #FFFFFF !important;
-  --surface-2: #F8FAFC !important;
-  --surface-3: #EEF3F7 !important;
-  --text: #34465A !important;
-  --nova-text: #34465A !important;
-  --muted: #718093 !important;
-  --nova-muted: #718093 !important;
-  --border: #E8EEF3 !important;
-  --nova-line: #E8EEF3 !important;
-  --accent: #4F8F91 !important;
-  --accent-strong: #3E777A !important;
-  --accent-soft: #EAF3F3 !important;
-  --nova-primary: #4F8F91 !important;
-  --nova-primary-hover: #3E777A !important;
-  --nova-primary-soft: #EAF3F3 !important;
-  --nova-pro-accent: #4F8F91 !important;
-  --nova-pro-accent-hover: #3E777A !important;
-  --nova-pro-accent-soft: #EAF3F3 !important;
-  --shadow: 0 8px 24px rgba(38,59,83,.055) !important;
-  background: #F5F7FA !important;
-  color: #34465A !important;
+  --bg: #F5F7FA ;
+  --nova-page: #F5F7FA ;
+  --surface: #FFFFFF ;
+  --surface-2: #F8FAFC ;
+  --surface-3: #EEF3F7 ;
+  --text: #34465A ;
+  --nova-text: #34465A ;
+  --muted: #718093 ;
+  --nova-muted: #718093 ;
+  --border: #E8EEF3 ;
+  --nova-line: #E8EEF3 ;
+  --accent: #4F8F91 ;
+  --accent-strong: #3E777A ;
+  --accent-soft: #EAF3F3 ;
+  --nova-primary: #4F8F91 ;
+  --nova-primary-hover: #3E777A ;
+  --nova-primary-soft: #EAF3F3 ;
+  --nova-pro-accent: #4F8F91 ;
+  --nova-pro-accent-hover: #3E777A ;
+  --nova-pro-accent-soft: #EAF3F3 ;
+  --shadow: 0 8px 24px rgba(38,59,83,.055) ;
+  background: var(--bg) !important;
+  color: var(--text) !important;
 }
 html body #root .app-shell.dark {
-  --bg: #172330 !important;
-  --nova-page: #172330 !important;
-  --surface: #202F3E !important;
-  --surface-2: #263849 !important;
-  --surface-3: #304457 !important;
-  --text: #EAF0F5 !important;
-  --nova-text: #EAF0F5 !important;
-  --muted: #AAB8C5 !important;
-  --nova-muted: #AAB8C5 !important;
-  --border: #3A4D5E !important;
-  --nova-line: #3A4D5E !important;
-  --accent: #78B3B2 !important;
-  --accent-strong: #91C6C4 !important;
-  --accent-soft: rgba(120,179,178,.14) !important;
-  --nova-pro-accent: #78B3B2 !important;
-  --nova-pro-accent-hover: #91C6C4 !important;
-  --nova-pro-accent-soft: rgba(120,179,178,.14) !important;
-  background: #172330 !important;
-  color: #EAF0F5 !important;
+  --bg: #172330 ;
+  --nova-page: #172330 ;
+  --surface: #202F3E ;
+  --surface-2: #263849 ;
+  --surface-3: #304457 ;
+  --text: #EAF0F5 ;
+  --nova-text: #EAF0F5 ;
+  --muted: #AAB8C5 ;
+  --nova-muted: #AAB8C5 ;
+  --border: #3A4D5E ;
+  --nova-line: #3A4D5E ;
+  --accent: #78B3B2 ;
+  --accent-strong: #91C6C4 ;
+  --accent-soft: rgba(120,179,178,.14) ;
+  --nova-pro-accent: #78B3B2 ;
+  --nova-pro-accent-hover: #91C6C4 ;
+  --nova-pro-accent-soft: rgba(120,179,178,.14) ;
+  background: var(--bg) !important;
+  color: var(--text) !important;
 }
 
 /* Enterprise frame: persistent top bar, generous working canvas, clear navigation. */

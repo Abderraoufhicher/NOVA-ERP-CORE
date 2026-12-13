@@ -45,7 +45,7 @@ export default function BankingWorkspace({company,language="en"}){
  return <section className="nova-module-card" style={{display:"grid",gap:16}}>
   <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2>{t.title}</h2><p>{t.sub}</p></div><button type="button" disabled={busy} onClick={refresh}>{t.refresh}</button></header>
   <p className="nova-muted" style={{padding:12,borderRadius:10,background:"var(--surface-muted,rgba(120,120,120,.08))"}}>{t.currencyNote}<br/>{t.matchNote}</p>
-  {error&&<p role="alert" style={{color:"var(--danger,#b42318)"}}>{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {error&&<p role="alert" style={{color:"var(--danger,#b42318)",background:"color-mix(in srgb,var(--danger,#b42318) 9%,var(--surface,white))",borderRadius:8,padding:"8px 10px"}}>{error}</p>}{notice&&<p role="status" style={{color:"var(--success,#16803c)",background:"color-mix(in srgb,var(--success,#16803c) 9%,var(--surface,white))",borderRadius:8,padding:"8px 10px"}}>{notice}</p>}
   <div className="nova-card" style={{padding:16,display:"grid",gap:12}}>
    <h3>{t.accounts}</h3>
    <form onSubmit={e=>{e.preventDefault();run(()=>createBankAccount(company.id,account)).then(r=>{if(r)setAccount(v=>({...v,account_code:"",bank_name:"",display_name:"",account_last4:"",ledger_account_id:""}))})}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(155px,1fr))",gap:8}}>

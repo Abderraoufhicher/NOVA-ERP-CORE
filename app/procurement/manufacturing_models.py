@@ -423,6 +423,8 @@ class ManufacturingBom(_Base, Base):
     __tablename__ = "manufacturing_boms"
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_mfg_bom_company_id"),
+        UniqueConstraint("company_id", "item_id", "id",
+                         name="uq_mfg_bom_company_item_id"),
         UniqueConstraint("company_id", "item_id", "version",
                          name="uq_mfg_bom_company_item_version"),
         CheckConstraint("version > 0", name="ck_mfg_bom_version_positive"),

@@ -173,3 +173,83 @@ are not costed or substituted; no capacity/scheduling; activation
 overlap is checked in application code (no exclusion constraint —
 concurrent activation of overlapping versions is a known race to
 close with a PostgreSQL exclusion constraint or row lock in M2).
+
+## M2 design (implemented in this batch)
+
+Migration `mfg20261213b` on `mfg20261213a`, 8 new tenant tables
+(150 → 158 in the diagnostics pack): accounting config, production
+orders, material requirements, production operations, material
+transactions, finished-goods receipts, operation time entries,
+accounting entries. Backend only, same as M1.
+
+- **Lifecycle**: draft → planned → approved → released →
+  in_progress → partially_completed → completed → closed.
+  Planning snapshots the BOM explosion (header scrap gross-up,
+  line scrap allowance; optional lines snapshotted but never
+  reserved/issued) and routing operations, and stores the M1
+  estimated-cost split (material/labor/machine/overhead; overhead
+  is the order's `overhead_percent` of conversion cost). Approval
+  is manager/operations/GM-gated and notifies supervisor +
+  planners; release auto-reserves available untracked component
+  stock and reports shortages (lot/serial components need explicit
+  allocations); first issue/time/operation start moves released →
+  in_progress; FG receipts move to partially_completed/completed.
+  Cancel releases reservations and is blocked once material is
+  consumed/scrapped/unreturned or FG was received; reopen is
+  manager-only with a reason and is blocked for closed orders
+  with a variance journal; force-complete (short) requires
+  manager + reason. Overdue orders notify supervisor/managers
+  (deduped per day) via `notify-delay`, start and release.
+- **Stock authority**: every quantity change is an existing
+  inventory movement (`stock_reservation`/`_release`, `issue`,
+  `stock_return`, `receipt`) with lot/serial tracking helpers,
+  quality-hold-aware availability (on-hand − reserved − held) and
+  `inventory_costing` valuation. Requirement counters enforce, in
+  the router and DB checks: net issued ≤ required, reserved ≤
+  required, returned + consumed + scrapped ≤ issued. Consume/scrap
+  are WIP-internal (stock already left at issue). Produced
+  quantity (accepted + rejected + scrapped) never exceeds planned.
+- **Quality**: rejected FG is received into stock and immediately
+  quarantined by an active `inventory_quality_holds` row linked
+  to a product `quality_inspections` record (created, or an
+  existing inspection may be linked), so it is not available.
+  Quality-checkpoint operation completion creates a draft product
+  inspection. Disposition/release uses the existing quality flow.
+- **Costing/accounting**: actual material = issue − return
+  valuation; labor/machine from time entries at operation rate
+  snapshots (manager-only override); overhead = order percent of
+  labor/machine. FG receipt unit cost spreads current WIP value
+  over remaining planned quantity, so the final receipt clears
+  WIP exactly when all costs are recorded first. Inventory
+  costing journals (issue Dr COGS/Cr Inventory, receipt
+  Dr Inventory/Cr GRNI) are reclassified by one idempotent
+  manufacturing journal per source event (material Dr WIP/Cr COGS,
+  FG Dr GRNI/Cr WIP, absorption Dr WIP/Cr labor/machine/overhead
+  clearing, close variance vs WIP) using the per-company
+  accounting config (COGS/GRNI fall back to ledger system keys).
+  Missing config or no open period = honest
+  `blocked_missing_config`/`blocked_no_open_period` entry, no
+  fabricated journal, postable later via
+  `POST …/production-orders/{id}/accounting/post`; retries never
+  duplicate (unique source row + `mfg:{entry_id}` journal
+  idempotency key). Journals are drafts for the existing GL
+  maker-checker posting flow, tagged with the order's project.
+- **Capacity**: `GET …/manufacturing/capacity` reports per work
+  center planned minutes (unfinished operations on open orders),
+  actual labor/machine minutes, downtime, capacity minutes from
+  `capacity_hours_per_day`, and utilization (null when capacity
+  is not configured — never fabricated).
+- **Roles**: planner/manager create/plan, manager/operations/GM
+  approve, supervisor/operator execute (material, operations,
+  time, FG receipt), manager-only complete/close/cancel-after-
+  approval/reopen, finance/admin accounting config. Matrix read
+  roles unchanged; HR none; auditor read-only.
+
+Known M2 limitations: no frontend workspace yet; single-level
+requirement explosion (sub-assembly components are issued from
+stock, not auto child orders — MRP is M6); no UoM conversion
+(BOM line unit quantities are item units, as M1); tracked returns
+spanning multiple issues must name the source issue; FG unit
+cost is provisional on partial receipts if later costs arrive
+(residual lands in close variance); accounting journals are
+drafts, not auto-posted.

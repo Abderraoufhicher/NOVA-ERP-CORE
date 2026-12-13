@@ -2,7 +2,7 @@
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
 -- Branch enterprise-expansion (record `git rev-parse --short HEAD`
 -- of the checkout you run this from and include it with the output;
--- no commit hash is hardcoded here). Target head: mfg20261213a
+-- no commit hash is hardcoded here). Target head: mfg20261213b
 --
 -- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
 --   set -o pipefail
@@ -16,18 +16,18 @@
 -- Expected tenant-table inventory derived from migrations
 -- rls20261212a / rpr20261213a / rlsfc20261213a (97 company_id tables
 -- + companies = 98) plus the 42 enterprise tables from
--- ent20261213a-ent20261213h plus the 10 manufacturing tables from
--- mfg20261213a (all company_id, fail-closed RLS; global tables
--- such as password_history are excluded) = 150
--- (149 company_id tables + companies). Valid membership roles =
--- ck_company_membership_role at mfg20261213a (KNOWN_ROLES incl.
+-- ent20261213a-ent20261213h plus the 18 manufacturing tables from
+-- mfg20261213a/mfg20261213b (all company_id, fail-closed RLS; global
+-- tables such as password_history are excluded) = 158
+-- (157 company_id tables + companies). Valid membership roles =
+-- ck_company_membership_role at mfg20261213b (KNOWN_ROLES incl.
 -- enterprise + production roles, plus 4 legacy roles).
 -- =====================================================================
 \if :{?app_role}
 \else
 \set app_role ''
 \endif
-\echo === 0. Alembic version (target head mfg20261213a) ===
+\echo === 0. Alembic version (target head mfg20261213b) ===
 BEGIN TRANSACTION READ ONLY;
 DO $diag$
 DECLARE v text;
@@ -59,7 +59,7 @@ LEFT JOIN pg_database d ON d.oid = s.setdatabase
 CROSS JOIN LATERAL unnest(s.setconfig) AS cfg
 WHERE split_part(cfg, '=', 1) IN ('app.company_id', 'app.platform_access');
 
-\echo === 2. RLS inventory summary (expect 150 ENABLED_FORCED) ===
+\echo === 2. RLS inventory summary (expect 158 ENABLED_FORCED) ===
 WITH expected(table_name) AS (VALUES
     ('accounting_ai_audit_agent_reports'),
     ('accounting_ai_audit_findings'),
@@ -149,13 +149,21 @@ WITH expected(table_name) AS (VALUES
     ('ledger_journal_lines'),
     ('manual_inventory_receipt_lines'),
     ('manual_inventory_receipts'),
+    ('manufacturing_accounting_configs'),
+    ('manufacturing_accounting_entries'),
     ('manufacturing_bom_alternatives'),
     ('manufacturing_bom_lines'),
     ('manufacturing_boms'),
     ('manufacturing_factories'),
+    ('manufacturing_finished_goods_receipts'),
     ('manufacturing_machines'),
+    ('manufacturing_material_requirements'),
+    ('manufacturing_material_transactions'),
+    ('manufacturing_operation_time_entries'),
     ('manufacturing_product_configs'),
     ('manufacturing_production_lines'),
+    ('manufacturing_production_operations'),
+    ('manufacturing_production_orders'),
     ('manufacturing_routing_operations'),
     ('manufacturing_routings'),
     ('manufacturing_work_centers'),
@@ -315,13 +323,21 @@ WITH expected(table_name) AS (VALUES
     ('ledger_journal_lines'),
     ('manual_inventory_receipt_lines'),
     ('manual_inventory_receipts'),
+    ('manufacturing_accounting_configs'),
+    ('manufacturing_accounting_entries'),
     ('manufacturing_bom_alternatives'),
     ('manufacturing_bom_lines'),
     ('manufacturing_boms'),
     ('manufacturing_factories'),
+    ('manufacturing_finished_goods_receipts'),
     ('manufacturing_machines'),
+    ('manufacturing_material_requirements'),
+    ('manufacturing_material_transactions'),
+    ('manufacturing_operation_time_entries'),
     ('manufacturing_product_configs'),
     ('manufacturing_production_lines'),
+    ('manufacturing_production_operations'),
+    ('manufacturing_production_orders'),
     ('manufacturing_routing_operations'),
     ('manufacturing_routings'),
     ('manufacturing_work_centers'),
@@ -486,13 +502,21 @@ WITH expected(table_name) AS (VALUES
     ('ledger_journal_lines'),
     ('manual_inventory_receipt_lines'),
     ('manual_inventory_receipts'),
+    ('manufacturing_accounting_configs'),
+    ('manufacturing_accounting_entries'),
     ('manufacturing_bom_alternatives'),
     ('manufacturing_bom_lines'),
     ('manufacturing_boms'),
     ('manufacturing_factories'),
+    ('manufacturing_finished_goods_receipts'),
     ('manufacturing_machines'),
+    ('manufacturing_material_requirements'),
+    ('manufacturing_material_transactions'),
+    ('manufacturing_operation_time_entries'),
     ('manufacturing_product_configs'),
     ('manufacturing_production_lines'),
+    ('manufacturing_production_operations'),
+    ('manufacturing_production_orders'),
     ('manufacturing_routing_operations'),
     ('manufacturing_routings'),
     ('manufacturing_work_centers'),
@@ -720,13 +744,21 @@ WITH expected(table_name) AS (VALUES
     ('ledger_journal_lines'),
     ('manual_inventory_receipt_lines'),
     ('manual_inventory_receipts'),
+    ('manufacturing_accounting_configs'),
+    ('manufacturing_accounting_entries'),
     ('manufacturing_bom_alternatives'),
     ('manufacturing_bom_lines'),
     ('manufacturing_boms'),
     ('manufacturing_factories'),
+    ('manufacturing_finished_goods_receipts'),
     ('manufacturing_machines'),
+    ('manufacturing_material_requirements'),
+    ('manufacturing_material_transactions'),
+    ('manufacturing_operation_time_entries'),
     ('manufacturing_product_configs'),
     ('manufacturing_production_lines'),
+    ('manufacturing_production_operations'),
+    ('manufacturing_production_orders'),
     ('manufacturing_routing_operations'),
     ('manufacturing_routings'),
     ('manufacturing_work_centers'),
@@ -1014,13 +1046,21 @@ WITH expected(table_name) AS (VALUES
     ('ledger_journal_lines'),
     ('manual_inventory_receipt_lines'),
     ('manual_inventory_receipts'),
+    ('manufacturing_accounting_configs'),
+    ('manufacturing_accounting_entries'),
     ('manufacturing_bom_alternatives'),
     ('manufacturing_bom_lines'),
     ('manufacturing_boms'),
     ('manufacturing_factories'),
+    ('manufacturing_finished_goods_receipts'),
     ('manufacturing_machines'),
+    ('manufacturing_material_requirements'),
+    ('manufacturing_material_transactions'),
+    ('manufacturing_operation_time_entries'),
     ('manufacturing_product_configs'),
     ('manufacturing_production_lines'),
+    ('manufacturing_production_operations'),
+    ('manufacturing_production_orders'),
     ('manufacturing_routing_operations'),
     ('manufacturing_routings'),
     ('manufacturing_work_centers'),
@@ -1125,7 +1165,7 @@ SELECT 'table_privileges' AS check_name,
                  || 'gaps counted over present tables only'
             WHEN missing_select + missing_insert + missing_update
                  + missing_delete > 0 THEN 'DML privilege gaps present'
-            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 150 tenant tables'
+            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 158 tenant tables'
        END AS detail,
        tables_present, tables_missing,
        CASE WHEN (SELECT ok FROM role_ok) THEN missing_select END

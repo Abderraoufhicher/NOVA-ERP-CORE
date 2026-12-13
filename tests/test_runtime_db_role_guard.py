@@ -51,12 +51,16 @@ def test_runtime_role_guard_allows_least_privilege_postgres_role():
         ("postgres", "postgres", True),
         ("nova_admin_login", "nova_runtime", True),
         ("nova_runtime", "nova_runtime", True),
-        ("unknown", "unknown", False),
     ],
 )
 def test_runtime_role_guard_rejects_unverifiable_or_privileged_role(row):
     with pytest.raises(RuntimeError):
         assert_runtime_role_is_not_privileged(_Engine(row))
+
+
+def test_runtime_role_guard_rejects_missing_role_metadata():
+    with pytest.raises(RuntimeError):
+        assert_runtime_role_is_not_privileged(_Engine(None))
 
 
 def test_runtime_role_guard_is_noop_for_non_postgres_backends():

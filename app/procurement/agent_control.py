@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import AgentEvent, User
 from app.procurement.models import (
     AgentInstructionProfile,
@@ -66,6 +66,7 @@ class AgentInstructionUpdate(BaseModel):
 
 
 def _membership(db: Session, company_id: str, user: User, write: bool = False):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(status_code=404, detail="Company not found")

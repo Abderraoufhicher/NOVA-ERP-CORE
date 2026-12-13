@@ -655,3 +655,52 @@ def test_user_can_opt_out_of_mfa_with_password_and_recovery_code(client, monkeyp
     assert next_login.status_code == 200
     assert "access_token" in next_login.json()
     assert "challenge_token" not in next_login.json()
+
+
+def test_mfa_disable_rate_limits_incorrect_password(client, monkeypatch):
+    import app.auth_2fa as auth_2fa_module
+    import pyotp
+
+    verify_registered_user(client, monkeypatch)
+    login = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    setup = client.post(
+        "/auth/2fa/self-setup",
+        json={"password": TEST_PASSWORD},
+        headers=headers,
+    )
+    assert setup.status_code == 200
+    code = pyotp.TOTP(setup.json()["secret"]).now()
+    verified = client.post(
+        "/auth/2fa/self-setup/verify",
+        json={"code": code},
+        headers=headers,
+    )
+    assert verified.status_code == 200
+    mfa_headers = {"Authorization": f"Bearer {verified.json()['access_token']}"}
+
+    checked = []
+    failures = []
+    monkeypatch.setattr(
+        auth_2fa_module, "check_login_attempts",
+        lambda keys: checked.append(keys),
+    )
+    monkeypatch.setattr(
+        auth_2fa_module, "record_login_failure",
+        lambda keys: failures.append(keys),
+    )
+
+    response = client.post(
+        "/auth/2fa/disable",
+        json={"password": "WrongPassword123", "code": pyotp.TOTP(setup.json()["secret"]).now()},
+        headers=mfa_headers,
+    )
+
+    assert response.status_code == 401
+    assert checked == [["mfa-disable:1"]]
+    assert failures == [["mfa-disable:1"]]

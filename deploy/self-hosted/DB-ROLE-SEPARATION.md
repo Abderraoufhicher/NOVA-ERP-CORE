@@ -12,7 +12,7 @@ The Compose file runs `alembic upgrade head` in the `migrate` service and starts
 
 ## Provisioning is an operator prerequisite
 
-The example environment file intentionally uses distinct role names and placeholder passwords. It does not silently create or promote database roles. Before first startup, a DBA must provision both logins and grant the exact privileges for the deployed schema.
+The example environment file uses distinct role names and placeholder passwords. On a fresh PostgreSQL data volume, `postgres-init/10-nova-roles.sh` creates `nova_migrator` as the database/schema owner and `nova_runtime` as a non-privileged login, then grants the runtime role DML, sequence and function privileges plus default privileges for objects created by the migrator. The bootstrap administrator remains separate. For an existing data volume, PostgreSQL does not rerun initialization scripts: a DBA must provision both logins and review/apply equivalent ownership and grants manually.
 
 For an existing database, do not blindly change table ownership or run a blanket `REASSIGN OWNED`. First take and verify a backup, inspect current owners, grants, policies, extensions, sequences, views and functions, then prepare a reviewed ownership/grant migration. PostgreSQL image initialization scripts run only when the data directory is first created and will not repair an existing volume.
 

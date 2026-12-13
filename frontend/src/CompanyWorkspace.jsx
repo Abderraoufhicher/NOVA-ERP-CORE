@@ -1373,23 +1373,23 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     /* NOVA visual system: apply the approved preview style to the live workspace shell.
        Navigation, module components, permissions and workflows remain untouched. */
     .nova-company {
-      --nova-sky: #7ec8f5;
-      --nova-sky-soft: #eaf6fd;
-      --nova-cream: #fdfbf7;
-      --nova-header: #fdf8f0;
-      --nova-purple: #8b7fe8;
-      --nova-purple-dark: #6752d5;
-      --nova-line: rgba(125, 145, 170, .18);
+      --nova-sky: var(--accent);
+      --nova-sky-soft: var(--accent-soft);
+      --nova-cream: var(--surface);
+      --nova-header: var(--surface);
+      --nova-purple: var(--accent);
+      --nova-purple-dark: var(--accent-strong);
+      --nova-line: var(--border);
       width: 100%;
       max-width: none;
       min-height: calc(100vh - 24px);
       margin: 0 auto;
       padding: clamp(12px, 2.4vw, 30px);
       box-sizing: border-box;
-      color: #1f2937;
-      border: 1px solid rgba(255,255,255,.72);
+      color: var(--text);
+      border: 1px solid var(--border);
       border-radius: 24px;
-      background: linear-gradient(135deg, var(--nova-sky-soft), #f7fbff 42%, #fff 100%);
+      background: linear-gradient(135deg, var(--nova-sky-soft), var(--bg) 42%, var(--surface) 100%);
       box-shadow: 0 18px 55px rgba(48,94,130,.10);
     }
 
@@ -1399,18 +1399,18 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       margin-bottom: 20px;
       border: 1px solid var(--nova-line);
       border-radius: 18px;
-      background: linear-gradient(110deg, var(--nova-header), #fffdfa);
+      background: linear-gradient(110deg, var(--nova-header), var(--surface-2));
       box-shadow: 0 8px 26px rgba(48, 94, 130, .07);
     }
 
     .nova-company-heading { gap: 13px; }
     .nova-company-heading h2 {
-      color: #262b38;
+      color: var(--text);
       font-size: 20px;
       font-weight: 900;
       letter-spacing: -.02em;
     }
-    .nova-company-heading p { color: #737b88; font-size: 11px; }
+    .nova-company-heading p { color: var(--muted); font-size: 11px; }
 
     .nova-company-icon,
     .nova-company-empty-icon {
@@ -1418,8 +1418,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       height: 46px;
       border-radius: 15px;
       color: #fff;
-      background: linear-gradient(145deg, #a5b4fc, #6366f1);
-      box-shadow: 0 7px 18px rgba(165, 180, 252, .32);
+      background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+      box-shadow: 0 7px 18px color-mix(in srgb, var(--accent) 24%, transparent);
     }
 
     .nova-company-layout {
@@ -1442,7 +1442,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
 
     .nova-sidebar-caption {
       padding: 12px 12px 6px;
-      color: #96918a;
+      color: var(--muted);
       font-size: 10px;
       font-weight: 800;
       letter-spacing: .035em;
@@ -1453,16 +1453,16 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       margin: 3px 0;
       padding-inline: 12px;
       border-radius: 11px;
-      color: #4b5563;
+      color: var(--text);
       font-size: 12px;
       font-weight: 650;
       transition: background .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
     }
 
-    .nova-sidebar-item svg { color: #7b8491; }
+    .nova-sidebar-item svg { color: var(--muted); }
     .nova-sidebar-item:hover {
-      color: #34384a;
-      background: #f4efe7;
+      color: var(--text);
+      background: var(--surface-2);
       transform: translateX(-2px);
     }
     .nova-sidebar-item.active {
@@ -1477,7 +1477,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       padding: clamp(17px, 2.4vw, 30px);
       border: 1px solid var(--nova-line);
       border-radius: 18px;
-      background: rgba(255,255,255,.96);
+      background: var(--surface);
       box-shadow: 0 5px 20px rgba(31, 41, 55, .035);
     }
 
@@ -1491,7 +1491,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     .nova-company-panel {
       border-color: var(--nova-line);
       border-radius: 16px;
-      background: #fff;
+      background: var(--surface);
       box-shadow: 0 5px 18px rgba(31, 41, 55, .035);
     }
 
@@ -1507,12 +1507,12 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     .nova-company-field select {
       border-color: var(--nova-line);
       border-radius: 10px;
-      background-color: #fff;
+      background-color: var(--input);
     }
 
     .nova-company-refresh:hover {
-      color: var(--nova-purple-dark);
-      background: #f1efff;
+      color: var(--accent-strong);
+      background: var(--accent-soft);
     }
 
     .nova-sidebar-toggle,
@@ -1563,12 +1563,12 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       .nova-company-panel { border-radius: 14px; }
       .nova-mobile-nav {
         border-top-color: var(--nova-line);
-        background: rgba(253,251,247,.97);
+        background: color-mix(in srgb, var(--surface) 97%, transparent);
         backdrop-filter: blur(14px);
       }
       .nova-mobile-item.active {
-        color: var(--nova-purple-dark);
-        background: rgba(139,127,232,.11);
+        color: var(--accent-strong);
+        background: var(--accent-soft);
       }
     }
 

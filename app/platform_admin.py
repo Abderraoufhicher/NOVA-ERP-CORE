@@ -1,7 +1,7 @@
 """Owner-controlled delegated platform administrators with explicit read-only scopes."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db, set_actor_context, set_tenant_context
@@ -214,13 +214,7 @@ def decide_company_registration(
             AuthActionToken.user_id == applicant.id,
             AuthActionToken.purpose == "company_approval",
             AuthActionToken.used_at.is_(None),
-            or_(
-                AuthActionToken.company_id == company_id,
-                # Pre-migration tokens have no company binding and cannot be
-                # used by the public approval endpoint. Retire these legacy
-                # tokens while preserving every other bound request token.
-                AuthActionToken.company_id.is_(None),
-            ),
+            AuthActionToken.company_id == company_id,
         ).with_for_update()
     ).all()
 

@@ -506,7 +506,7 @@ function updateInvoiceDate(value) {
     <DocumentActionBar language={language} selectedLabel={selectedInvoice ? (t.invoiceNo + ": " + selectedInvoice.invoice_number) : ""} onView={selectedInvoice ? () => openFile(selectedInvoice, "view") : undefined} onDownload={selectedInvoice ? () => openFile(selectedInvoice, "download") : undefined} onPrint={selectedInvoice ? () => openFile(selectedInvoice, "print") : undefined} />
     <AccountingAIAuditPanel key={company?.id || "no-company"} company={company} language={language} userRole={userRole} />
     {error && <div className="nova-accounts-alert">{error}</div>}
-    {notice && <div className="nova-accounts-alert" style={{color:"var(--success,#239c70)",background:"rgba(35,165,110,.09)"}}>{notice}</div>}
+    {notice && <div className="nova-accounts-alert" style={{color:"var(--success,#239c70)",background:"color-mix(in srgb,var(--success,#239c70) 9%,var(--surface,white))"}}>{notice}</div>}
     <div className="nova-accounts-panel">
       <strong style={{fontSize:14}}><FileUp size={15} style={{verticalAlign:"middle"}}/> {t.upload}</strong>
       <p style={{marginTop:5}}>{t.clerk}</p>

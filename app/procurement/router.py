@@ -190,7 +190,11 @@ def create_company(
     db.add(company)
 
     try:
+        # The authenticated actor just created this company in this
+        # transaction. Bind its new tenant ID before inserting the initial
+        # administrator membership; this is a narrow bootstrap, not a bypass.
         db.flush()
+        set_tenant_context(db, company.id)
         membership = CompanyMembership(
             company_id=company.id,
             user_id=user.id,
@@ -199,9 +203,6 @@ def create_company(
         )
         db.add(membership)
         db.flush()
-        # The new owner membership is now persisted and active; only now bind
-        # the same Session to the newly created company's tenant scope.
-        set_tenant_context(db, company.id)
         # Provision the fixed default agent profiles through the same
         # idempotent helper used by the two approved-registration paths.
         provision_default_agent_profiles(db, company.id, user.id)

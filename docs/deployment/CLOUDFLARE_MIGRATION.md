@@ -1,0 +1,51 @@
+# NOVA ERP — Cloudflare Migration Plan
+
+Status: preparation only. No Cloudflare account resources have been created, no paid plan has been enabled, and no production routing or database changes have been made.
+
+Working branch: `infra/cloudflare-migration-20261213`
+Starting point: `security/critical-audit-remediation-20261212-pr43`
+
+## Target architecture
+
+- Cloudflare DNS, CDN, WAF and edge protection.
+- React + Vite frontend served as Cloudflare Workers Static Assets.
+- FastAPI backend initially hosted in Cloudflare Containers, subject to a successful build and runtime validation. Do not move the current backend directly to Python Workers without a separate compatibility proof.
+- Keep the existing PostgreSQL provider and database unchanged during the first migration phase.
+- Evaluate Redis placement and connectivity separately.
+- Preserve the accounting audit scheduler with exactly one active scheduler during cutover.
+
+## Repository findings
+
+- The current backend uses synchronous SQLAlchemy sessions and `psycopg[binary]`.
+- `app/main.py` imports `threading.Lock` and starts a daemon `Thread` after finance writes. `app/security.py` also uses in-process locks and memory-backed rate-limit state. These are reasons not to assume Python Workers compatibility.
+- The current Dockerfile installs the pinned Python requirements and starts Alembic migrations before Uvicorn. This is a useful container starting point, but startup migrations must be reviewed before any multi-instance deployment so concurrent instances cannot race.
+- The frontend already has a Cloudflare Pages Functions proxy at `frontend/functions/api/[[path]].js`. It currently forwards `/api/*` to the Render API at `https://nova-api-xpv0.onrender.com`. Its current tests verify forwarding and controlled 502 behavior.
+- `frontend/src/services/apiBaseUrl.js` selects the same-origin `/api` path for `.pages.dev` and `app.nova-erp.io`, while other hosts still use the Render API.
+- No Wrangler configuration was found at the repository root or frontend root during this inspection.
+- `render.yaml` defines `nova-accounting-audit-scheduler` every five minutes. Keep it as the sole scheduler until a replacement is tested; do not enable a Cloudflare Cron replacement at the same time.
+- Current CORS settings contain legacy Render and Pages origins. Replace or supplement these only after the final Cloudflare app/API hostnames are selected and verified.
+
+## Mandatory blockers before deployment
+
+1. Trace the complete tenant/RLS context lifecycle: where company identity is authorized, how it is attached to each database transaction, and whether it uses transaction-local or session-level PostgreSQL settings. Do not introduce Hyperdrive or transaction pooling until this is proven safe by tenant-isolation tests.
+2. Audit every thread, lock, process-local cache, background task and rate limiter for multi-instance behavior. Move finance audit work to a durable queue/scheduler if necessary; never silently drop it.
+3. Decide and test a single migration strategy for Alembic. Do not let every container replica run schema upgrades concurrently.
+4. Confirm file upload/storage behavior, email, Microsoft Graph and WhatsApp integrations, Redis, health checks, timeouts and graceful shutdown in the target container runtime.
+5. Add a Worker entrypoint and Workers Static Assets configuration only after selecting the actual Cloudflare deployment model and confirming its routing behavior in preview.
+6. Keep the current Render services and PostgreSQL database intact as rollback until all acceptance tests pass.
+
+## Acceptance tests
+
+- Frontend build, CSP/header checks, API proxy path/query/body/auth forwarding.
+- Login, logout, password recovery, optional MFA, owner login and existing account behavior.
+- Cross-company RLS isolation, including missing/invalid tenant context and privileged roles.
+- Procurement, RFQ, inventory, accounts, ledger, receivables, banking, tax, payroll and uploads.
+- Redis-backed and fallback rate limiting across multiple backend instances.
+- Scheduler single-instance behavior, retries, idempotency and accounting audit persistence.
+- Health checks, cold starts, deploy rollback and observability.
+
+## Change and approval boundaries
+
+- This branch is isolated from `main`, `enterprise-expansion` and the existing security branch.
+- No database migration, data copy, production DNS change, production deployment, Render shutdown or paid-plan activation is authorized by this preparation work.
+- Request separate explicit approval before any paid Cloudflare subscription/usage commitment or production cutover.

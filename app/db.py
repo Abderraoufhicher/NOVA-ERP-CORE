@@ -133,3 +133,35 @@ def set_tenant_context(db: Session, company_id: str) -> bool:
         {"company_id": normalized_company_id},
     )
     return True
+
+
+def assert_runtime_role_is_not_privileged(database_engine=engine) -> None:
+    """Fail closed when PostgreSQL runtime credentials can bypass row security.
+
+    PostgreSQL superusers and roles with BYPASSRLS ignore row-level security,
+    including FORCE ROW LEVEL SECURITY. Non-PostgreSQL test backends are
+    unaffected because they do not expose PostgreSQL role attributes.
+    """
+    if database_engine.dialect.name != "postgresql":
+        return
+
+    query = text(
+        "SELECT current_user, rolsuper, rolbypassrls "
+        "FROM pg_roles WHERE rolname = current_user"
+    )
+    with database_engine.connect() as connection:
+        role = connection.execute(query).one_or_none()
+
+    if role is None:
+        raise RuntimeError(
+            "NOVA database runtime role could not be verified; refusing to start."
+        )
+
+    role_name, is_superuser, bypasses_rls = role
+    if bool(is_superuser) or bool(bypasses_rls):
+        raise RuntimeError(
+            "NOVA database runtime role is over-privileged "
+            f"({role_name}); application credentials must be a non-superuser "
+            "role without BYPASSRLS. Use a separate privileged credential "
+            "for schema migrations."
+        )

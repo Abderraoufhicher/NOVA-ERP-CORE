@@ -603,7 +603,11 @@ export async function getAccountsInvoiceFile(companyId, invoiceId) {
   const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/accounts/${encodeURIComponent(invoiceId)}/file`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  if (!response.ok) throw new Error(`Unable to retrieve invoice file (HTTP ${response.status})`);
+  if (!response.ok) {
+    const error = new Error("Unable to retrieve the invoice file. Please try again.");
+    error.status = response.status;
+    throw error;
+  }
   return response.blob();
 }
 
@@ -720,7 +724,9 @@ export async function downloadChequeRequestAttachment(companyId, requestId) {
   if (!response.ok) {
     let message = "Unable to download the cheque request attachment.";
     try { const data = await response.json(); message = formatErrorDetail(data.detail || data.message); } catch {}
-    throw new Error(message + ` (HTTP ${response.status})`);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
   return response.blob();
 }

@@ -690,3 +690,59 @@ html body #root .app-shell.light .nova-company-content .nova-po-directory .nova-
 html body #root .app-shell.dark .nova-company-content .nova-po-directory .nova-po-link {
   color: var(--accent-strong) !important;
 }
+
+/* HR controls and inventory operation modes must follow the active workspace palette.
+   Approval/rejection and stock status colors remain semantic success/danger/warning. */
+html body #root .app-shell.light .nova-company-content :is(.nova-emp-btn.primary,.operation-submit),
+html body #root .app-shell.dark .nova-company-content :is(.nova-emp-btn.primary,.operation-submit) {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(.nova-emp-btn.primary,.operation-submit):hover,
+html body #root .app-shell.dark .nova-company-content :is(.nova-emp-btn.primary,.operation-submit):hover {
+  border-color: var(--accent-strong) !important;
+  background: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content :is(.nova-emp-btn.primary,.operation-submit):focus-visible,
+html body #root .app-shell.dark .nova-company-content :is(.nova-emp-btn.primary,.operation-submit):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+html body #root .app-shell.light .nova-company-content :is(.nova-emp-btn.primary,.operation-submit):disabled,
+html body #root .app-shell.dark .nova-company-content :is(.nova-emp-btn.primary,.operation-submit):disabled {
+  opacity: .55 !important;
+  cursor: not-allowed !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-emp-permission input,
+html body #root .app-shell.dark .nova-company-content .nova-emp-permission input {
+  accent-color: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .operation-switch button.active,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .operation-switch button.active {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .operation-switch button.active:hover,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .operation-switch button.active:hover {
+  border-color: var(--accent-strong) !important;
+  background: var(--accent-strong) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .operation-switch button.active:focus-visible,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .operation-switch button.active:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .operation-switch button:not(.active):hover,
+html body #root .app-shell.dark .nova-company-content .nova-inventory .operation-switch button:not(.active):hover {
+  color: var(--accent-strong) !important;
+  border-color: var(--border) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-inventory .inv-alert:not(.inv-success):not(.inv-error),
+html body #root .app-shell.dark .nova-company-content .nova-inventory .inv-alert:not(.inv-success):not(.inv-error) {
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border)) !important;
+  background: var(--accent-soft) !important;
+}
+

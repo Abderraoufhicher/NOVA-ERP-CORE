@@ -817,3 +817,68 @@ html body #root .app-shell.dark .nova-company-content .nova-document-action-bar 
   outline: 2px solid var(--accent) !important;
   outline-offset: 2px;
 }
+
+/* Awards, cheque requests and infrastructure feedback use configurable brand/status tokens. */
+html body #root .app-shell.light .nova-company-content .nova-award-card.selected,
+html body #root .app-shell.dark .nova-company-content .nova-award-card.selected {
+  border-inline-start-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-btn.primary,
+html body #root .app-shell.dark .nova-company-content .nova-award-btn.primary {
+  color: #fff !important;
+  border-color: var(--accent) !important;
+  background: var(--accent) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-btn.approve,
+html body #root .app-shell.dark .nova-company-content .nova-award-btn.approve {
+  color: #fff !important;
+  border-color: var(--success) !important;
+  background: var(--success) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-btn.reject,
+html body #root .app-shell.dark .nova-company-content .nova-award-btn.reject {
+  color: #fff !important;
+  border-color: var(--danger) !important;
+  background: var(--danger) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-status:not(.approved):not(.rejected),
+html body #root .app-shell.dark .nova-company-content .nova-award-status:not(.approved):not(.rejected) {
+  color: var(--accent-strong) !important;
+  background: var(--accent-soft) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-status.approved,
+html body #root .app-shell.dark .nova-company-content .nova-award-status.approved,
+html body #root .app-shell.light .nova-company-content .nova-cheques-alert.success,
+html body #root .app-shell.dark .nova-company-content .nova-cheques-alert.success,
+html body #root .app-shell.light .nova-company-content .nova-award-alert.success,
+html body #root .app-shell.dark .nova-company-content .nova-award-alert.success,
+html body #root .app-shell.light .nova-company-content .nova-infra-success,
+html body #root .app-shell.dark .nova-company-content .nova-infra-success {
+  color: var(--success) !important;
+  background: color-mix(in srgb, var(--success) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-status.rejected,
+html body #root .app-shell.dark .nova-company-content .nova-award-status.rejected {
+  color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-alert.error,
+html body #root .app-shell.dark .nova-company-content .nova-award-alert.error,
+html body #root .app-shell.light .nova-company-content .nova-cheques-alert:not(.success),
+html body #root .app-shell.dark .nova-company-content .nova-cheques-alert:not(.success),
+html body #root .app-shell.light .nova-company-content .nova-infra-error,
+html body #root .app-shell.dark .nova-company-content .nova-infra-error {
+  color: var(--danger) !important;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-award-audit,
+html body #root .app-shell.dark .nova-company-content .nova-award-audit {
+  border-inline-start-color: color-mix(in srgb, var(--accent) 45%, var(--border)) !important;
+}
+html body #root .app-shell.light .nova-company-content .nova-cheques-note,
+html body #root .app-shell.dark .nova-company-content .nova-cheques-note {
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border)) !important;
+  background: var(--accent-soft) !important;
+}
+

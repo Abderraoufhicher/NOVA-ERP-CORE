@@ -27,9 +27,7 @@ ORDER BY r.rolname;
 SELECT
     granted.rolname AS granted_role,
     member.rolname AS member_role,
-    membership.admin_option,
-    membership.inherit_option,
-    membership.set_option
+    membership.admin_option
 FROM pg_auth_members AS membership
 JOIN pg_roles AS granted ON granted.oid = membership.roleid
 JOIN pg_roles AS member ON member.oid = membership.member

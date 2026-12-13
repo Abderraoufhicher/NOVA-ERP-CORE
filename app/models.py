@@ -43,6 +43,11 @@ class AuthActionToken(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     purpose: Mapped[str] = mapped_column(String(30), index=True)
+    # Company binding is required for company_approval tokens; other auth
+    # token purposes intentionally remain global and leave this NULL.
+    company_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True
+    )
     token_hash: Mapped[str] = mapped_column(
         String(64), unique=True, index=True
     )

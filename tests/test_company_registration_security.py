@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app import company_registration
+from app import company_registration, platform_admin
 from app.company_registration import router
 from app.config import settings
 from app.db import Base, get_db
@@ -34,6 +34,9 @@ def registration_client(monkeypatch):
 
     application = FastAPI()
     application.include_router(router)
+    application.include_router(platform_admin.router)
+    owner_user = User(id=999, email="platform-owner@example.com", full_name="NOVA Owner", hashed_password="unused", role="owner")
+    application.dependency_overrides[platform_admin.get_current_user] = lambda: owner_user
     application.dependency_overrides[get_db] = override_get_db
 
     sent_emails = []
@@ -137,3 +140,116 @@ def test_pending_registration_defers_tenant_profiles_until_owner_approval(
         json={"token": raw_token},
     )
     assert replay.status_code == 400
+
+
+def test_company_approval_tokens_are_bound_to_their_company_and_isolated(
+    registration_client,
+):
+    client, engine, sent_emails = registration_client
+
+    with Session(engine) as db:
+        applicant = User(
+            email="multi-company-applicant@example.com",
+            full_name="Multi Company Applicant",
+            hashed_password="unused",
+            role="client",
+            email_verified=False,
+        )
+        company_a = Company(name="Bound Company A", is_active=False)
+        company_b = Company(name="Bound Company B", is_active=False)
+        db.add_all([applicant, company_a, company_b])
+        db.flush()
+        db.add_all([
+            CompanyMembership(company_id=company_a.id, user_id=applicant.id, role="company_admin", is_active=False),
+            CompanyMembership(company_id=company_b.id, user_id=applicant.id, role="company_admin", is_active=False),
+        ])
+        from app.auth_tokens import create_action_token
+        token_a = create_action_token(
+            db, applicant.id, "company_approval", 7 * 24 * 60, company_id=company_a.id
+        )
+        token_b = create_action_token(
+            db, applicant.id, "company_approval", 7 * 24 * 60, company_id=company_b.id
+        )
+        db.commit()
+        company_a_id, company_b_id = company_a.id, company_b.id
+
+    approved_a = client.post("/auth/company-registration-approval", json={"token": token_a})
+    assert approved_a.status_code == 200
+    assert approved_a.json()["status"] == "approved"
+
+    with Session(engine) as db:
+        company_a = db.get(Company, company_a_id)
+        company_b = db.get(Company, company_b_id)
+        membership_b = db.scalar(select(CompanyMembership).where(
+            CompanyMembership.company_id == company_b_id
+        ))
+        tokens = db.scalars(select(AuthActionToken).where(
+            AuthActionToken.purpose == "company_approval"
+        )).all()
+        assert company_a.is_active is True
+        assert company_b.is_active is False
+        assert membership_b.is_active is False
+        assert next(token for token in tokens if token.company_id == company_b_id).used_at is None
+
+    approved_b = client.post("/auth/company-registration-approval", json={"token": token_b})
+    assert approved_b.status_code == 200
+    assert approved_b.json()["status"] == "approved"
+
+    with Session(engine) as db:
+        assert db.get(Company, company_b_id).is_active is True
+
+
+def test_owner_decision_invalidates_only_the_selected_company_token(
+    registration_client,
+):
+    client, engine, sent_emails = registration_client
+
+    with Session(engine) as db:
+        applicant = User(
+            email="owner-decision-applicant@example.com",
+            full_name="Owner Decision Applicant",
+            hashed_password="unused",
+            role="client",
+            email_verified=False,
+        )
+        company_a = Company(name="Owner Decision A", is_active=False)
+        company_b = Company(name="Owner Decision B", is_active=False)
+        db.add_all([applicant, company_a, company_b])
+        db.flush()
+        db.add_all([
+            CompanyMembership(company_id=company_a.id, user_id=applicant.id, role="company_admin", is_active=False),
+            CompanyMembership(company_id=company_b.id, user_id=applicant.id, role="company_admin", is_active=False),
+        ])
+        from app.auth_tokens import create_action_token
+        token_a = create_action_token(
+            db, applicant.id, "company_approval", 7 * 24 * 60, company_id=company_a.id
+        )
+        token_b = create_action_token(
+            db, applicant.id, "company_approval", 7 * 24 * 60, company_id=company_b.id
+        )
+        db.commit()
+        company_a_id, company_b_id = company_a.id, company_b.id
+
+    decision = client.post(
+        f"/platform-admin/company-registration-requests/{company_a_id}/decision",
+        json={"decision": "reject", "reason": "Not eligible"},
+    )
+    assert decision.status_code == 200
+    assert decision.json()["status"] == "rejected"
+
+    from app.auth_tokens import hash_action_token
+    with Session(engine) as db:
+        token_a_row = db.scalar(select(AuthActionToken).where(
+            AuthActionToken.token_hash == hash_action_token(token_a)
+        ))
+        token_b_row = db.scalar(select(AuthActionToken).where(
+            AuthActionToken.token_hash == hash_action_token(token_b)
+        ))
+        assert token_a_row.used_at is not None
+        assert token_b_row.used_at is None
+        assert db.get(Company, company_a_id).is_active is False
+        assert db.get(Company, company_b_id).is_active is False
+
+    approved_b = client.post("/auth/company-registration-approval", json={"token": token_b})
+    assert approved_b.status_code == 200
+    assert approved_b.json()["status"] == "approved"

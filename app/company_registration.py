@@ -119,6 +119,7 @@ def submit_company_registration(
             user_id=user.id,
             purpose="company_approval",
             expires_minutes=7 * 24 * 60,
+            company_id=company.id,
         )
         approval_url = (
             f"{settings.frontend_base_url}/?company_approval_token={approval_token}"
@@ -196,27 +197,33 @@ def approve_company_registration(
             detail="This approval link is invalid, expired, or already used.",
         )
 
+    # Legacy, unbound approval tokens cannot safely identify one of a
+    # user's possible pending registrations. They are rejected fail-closed.
+    if not action_token.company_id:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This approval link is no longer valid. Ask the NOVA platform owner to review the pending request.",
+        )
+
+    # Keep lock ordering consistent with the owner decision route:
+    # token -> company -> membership.
+    company = db.scalar(
+        select(Company)
+        .where(Company.id == action_token.company_id)
+        .with_for_update()
+    )
     membership = db.scalar(
         select(CompanyMembership)
         .where(
+            CompanyMembership.company_id == action_token.company_id,
             CompanyMembership.user_id == action_token.user_id,
             CompanyMembership.is_active.is_(False),
         )
-        .order_by(CompanyMembership.created_at.desc())
         .with_for_update()
     )
-    if membership is None:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No pending company registration was found for this approval link.",
-        )
-
-    company = db.scalar(
-        select(Company).where(Company.id == membership.company_id).with_for_update()
-    )
     user = db.get(User, action_token.user_id)
-    if company is None or user is None or company.is_active:
+    if company is None or membership is None or user is None or company.is_active:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

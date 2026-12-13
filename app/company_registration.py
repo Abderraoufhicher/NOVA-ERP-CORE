@@ -200,7 +200,9 @@ def approve_company_registration(
     # Legacy, unbound approval tokens cannot safely identify one of a
     # user's possible pending registrations. They are rejected fail-closed.
     if not action_token.company_id:
-        db.rollback()
+        # Retire this legacy link, but never guess which pending company it
+        # was intended to approve.
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This approval link is no longer valid. Ask the NOVA platform owner to review the pending request.",

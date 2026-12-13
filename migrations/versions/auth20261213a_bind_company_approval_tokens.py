@@ -26,16 +26,6 @@ def upgrade() -> None:
         ["company_id"],
         unique=False,
     )
-    # Old approval links have no safe company association. Retire them once;
-    # the owner queue remains available from pending company memberships.
-    op.execute(
-        sa.text(
-            "UPDATE auth_action_tokens "
-            "SET used_at = CURRENT_TIMESTAMP "
-            "WHERE purpose = 'company_approval' "
-            "AND company_id IS NULL AND used_at IS NULL"
-        )
-    )
 
 
 def downgrade() -> None:

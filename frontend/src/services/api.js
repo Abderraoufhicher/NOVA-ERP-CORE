@@ -1616,3 +1616,17 @@ export async function getCustomerProfile(companyId, customerId) {
   return request(customerServicePath(
     companyId, `/customers/${seg(customerId)}/profile`));
 }
+
+// --- Backend-to-frontend completion: previously unexposed endpoints ---
+const companyPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}${suffix}`;
+export async function getAuditEvents(companyId) { return request(companyPath(companyId, "/audit-events")); }
+export async function getSignatories(companyId) { return request(companyPath(companyId, "/signatories")); }
+export async function createSignatory(companyId, payload) { return postJson(companyPath(companyId, "/signatories"), payload); }
+export async function getDocumentSignatures(companyId) { return request(companyPath(companyId, "/document-signatures")); }
+export async function getUnitsOfMeasure(companyId) { return request(companyPath(companyId, "/units-of-measure")); }
+export async function convertUnit(companyId, payload) { return postJson(companyPath(companyId, "/units-of-measure/convert"), payload); }
+export async function getQualityCertificates(companyId) { return request(companyPath(companyId, "/quality/certificates")); }
+export async function getSalesReplenishments(companyId) { return request(companyPath(companyId, "/sales/replenishments")); }
+export async function lookupPurchaseOrder(companyId, poNumber) { return request(companyPath(companyId, `/purchase-order-lookup/${encodeURIComponent(poNumber)}`)); }
+export async function receivePurchaseOrderByNumber(companyId, payload) { return postJson(companyPath(companyId, "/purchase-orders/receive-by-number"), payload); }
+export async function changePassword(currentPassword, newPassword) { return postJson("/auth/change-password", { current_password: currentPassword, new_password: newPassword }); }

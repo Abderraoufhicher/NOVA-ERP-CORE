@@ -1,0 +1,5 @@
+# Branch ancestry audit (2026-12-13)
+origin/main f83aa20; all 59 other origin branches merge-base 9c6b0ed, 78 behind main, none merged into main except audit/frontend-ux-remediation (=main). Local enterprise-expansion @9fa5e5b orphan root b77e048, unrelated histories — wholesale merge unsafe.
+47 PRs: open drafts #43-47 security stack, #5 bank-fx->main, many fix PRs into feat/bank-fx; #42 remove-MFA closed unmerged.
+Integrated into feat/backend-frontend-completion-20261213: local enterprise-expansion as baseline (security batches, RLS fail-closed, enterprise, manufacturing/CS, design-system) + ui branch design preview (docs/design-previews/nova-erp-interface.html).
+Excluded with reasons: chore/temporarily-remove-mfa and MFA-optional trunk commits b6ff217 (would weaken mandatory MFA); security/* and fix/* trunks wholesale (unrelated history, overlap local security work, MFA-optional contamination) — unique fixes require individual cherry-pick review against local tree, listed in audit; infra/cloudflare (deployment config, prod-impact review needed).

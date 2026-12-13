@@ -51,6 +51,7 @@ const FixedAssetsWorkspace = lazy(() => import("./FixedAssetsWorkspace"));
 const QualityWorkspace = lazy(() => import("./QualityWorkspace"));
 const ManufacturingWorkspace = lazy(() => import("./ManufacturingWorkspace"));
 const CustomerServiceWorkspace = lazy(() => import("./CustomerServiceWorkspace"));
+const OperationsExtrasWorkspace = lazy(() => import("./OperationsExtrasWorkspace"));
 const PlatformWorkspace = lazy(() => import("./PlatformWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
@@ -105,6 +106,7 @@ const translations = {
     quality: "إدارة الجودة",
     manufacturing: "التصنيع",
     customerService: "خدمة العملاء",
+    operationsExtras: "عمليات إضافية",
     supportPlatform: "الدعم والمنصة",
     banking: "الحسابات البنكية والتسوية",
     payrollExpenses: "الرواتب ومصروفات الموظفين",
@@ -177,6 +179,7 @@ const translations = {
     quality: "Gestion de la qualité",
     manufacturing: "Fabrication",
     customerService: "Service client",
+    operationsExtras: "Opérations complémentaires",
     supportPlatform: "Support et plateforme",
     banking: "Banques et rapprochement",
     payrollExpenses: "Paie et frais des employés",
@@ -249,6 +252,7 @@ const translations = {
     quality: "Quality Management",
     manufacturing: "Manufacturing",
     customerService: "Customer Service",
+    operationsExtras: "Operations Extras",
     supportPlatform: "Support & Platform",
     banking: "Banking & Reconciliation",
     payrollExpenses: "Payroll & Employee Expenses",
@@ -428,6 +432,12 @@ const sections = [
     id: "customerService",
     icon: LifeBuoy,
     label: "customerService",
+    mobile: false,
+  },
+  {
+    id: "operationsExtras",
+    icon: ShieldCheck,
+    label: "operationsExtras",
     mobile: false,
   },
   {
@@ -661,7 +671,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     (section.id !== "fixedAssets" || canViewFixedAssets) &&
     (section.id !== "quality" || canViewQuality) &&
     (section.id !== "manufacturing" || canViewManufacturing) &&
-    (section.id !== "customerService" || canViewCustomerService)
+    (section.id !== "customerService" || canViewCustomerService) &&
+    (section.id !== "operationsExtras" || ["company_admin","company_admin_limited","general_manager","internal_auditor","operations_manager"].includes(currentMembershipRole))
   );
 
   async function loadCompanies() {
@@ -777,6 +788,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "manufacturing": return <ManufacturingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "customerService": return <CustomerServiceWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "operationsExtras": return <OperationsExtrasWorkspace company={selectedCompany} language={language} />;
       case "supportPlatform": return <PlatformWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

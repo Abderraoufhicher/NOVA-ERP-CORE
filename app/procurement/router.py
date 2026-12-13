@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.config import settings
 from app.models import User
 from app.procurement.models import (
@@ -85,6 +85,9 @@ def require_membership(
             detail="You do not have permission to perform this action",
         )
 
+    # Establish DB-level scope only after the active membership and optional
+    # role authorization have been verified on this same Session.
+    set_tenant_context(db, company_id)
     return membership
 
 

@@ -120,6 +120,27 @@ def test_runtime_role_is_not_owner_superuser_or_bypassrls(rls_harness):
     assert owner == rls_harness["owner_role"]
 
 
+def test_force_rls_also_applies_to_table_owner(rls_harness):
+    with rls_harness["engine"].connect() as conn:
+        conn.execute(text(f'SET ROLE "{rls_harness["owner_role"]}"'))
+        conn.commit()
+        tx = conn.begin()
+        assert conn.execute(
+            text(f'SELECT count(*) FROM {rls_harness["table"]}')
+        ).scalar_one() == 0
+        tx.rollback()
+        conn.execute(text("RESET ROLE"))
+        conn.commit()
+
+
+def test_malformed_context_fails_closed(runtime_connection, rls_harness):
+    tx = _begin_for_company(runtime_connection, "not-a-real-company-id")
+    assert runtime_connection.execute(
+        text(f'SELECT count(*) FROM {rls_harness["table"]}')
+    ).scalar_one() == 0
+    tx.rollback()
+
+
 def test_missing_context_fails_closed_for_reads_and_writes(runtime_connection, rls_harness):
     tx = _begin_for_company(runtime_connection)
     table = rls_harness["table"]

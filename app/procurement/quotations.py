@@ -27,6 +27,7 @@ from app.procurement.schemas import (
     ProcurementQuotationOut,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Procurement Quotations"])
 
@@ -783,3 +784,6 @@ def compare_quotations(
 from app.procurement.awards import router as awards_router
 
 router.include_router(awards_router)
+
+
+router.dependencies.append(Depends(require_company_module_access("procurement")))

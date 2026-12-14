@@ -35,6 +35,7 @@ from app.procurement.schemas import (
     ProcurementRFQSupplierOut,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 from app.config import settings
 from app.procurement.communications import DeliveryNotConfigured, DeliveryFailed, integration_readiness, send_whatsapp_rfq, start_agent_team
 # Compatibility export retained for existing delivery tests and integrations.
@@ -636,3 +637,6 @@ def close_rfq(
     db.refresh(rfq)
 
     return build_rfq_response(db, rfq)
+
+
+router.dependencies.append(Depends(require_company_module_access("procurement")))

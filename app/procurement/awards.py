@@ -28,6 +28,7 @@ from app.procurement.quotations import (
     require_company_access,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 
 router = APIRouter(
@@ -781,3 +782,6 @@ def list_award_audit(
             )
         ).all()
     )
+
+
+router.dependencies.append(Depends(require_company_module_access("procurement")))

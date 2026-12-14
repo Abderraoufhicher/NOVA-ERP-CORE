@@ -564,13 +564,21 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const currentMembershipRole = (user?.company_memberships || []).find(
     (membership) => String(membership.company_id) === String(selectedId) && membership.is_active
   )?.role || "viewer";
+  const isPlatformOwner = Boolean(user?.is_platform_owner);
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  const visibleSections = sections.filter((section) =>
-    (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
-    (section.id !== "companyAdministration" || canAdministerCompany) &&
-    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
-  );
+
+  // The platform owner has a global platform-wide view of every workspace module.
+  // Company users remain restricted by their own membership permissions.
+  // This is navigation visibility only; backend authorization and tenant isolation
+  // must continue to enforce access to company data and protected operations.
+  const visibleSections = isPlatformOwner
+    ? sections
+    : sections.filter((section) =>
+        (section.id !== "platformAdministration" || isPlatformOwner) &&
+        (section.id !== "companyAdministration" || canAdministerCompany) &&
+        (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+      );
 
   async function loadCompanies() {
     setLoading(true);

@@ -805,3 +805,177 @@ def test_auto_match_concurrency_conflict_returns_409(bank_context, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
     assert exc.value.status_code==409
+
+
+@pytest.mark.parametrize(
+    ("debit", "credit"),
+    [
+        (Decimal("5"), Decimal("5")),
+        (Decimal("0"), Decimal("0")),
+        (Decimal("-5"), Decimal("0")),
+        (Decimal("0"), Decimal("-5")),
+    ],
+)
+def test_manual_bank_match_rejects_ledger_lines_with_both_or_neither_sides(debit, credit):
+    with pytest.raises(HTTPException) as error:
+        banking._bank_ledger_line_amounts(debit, credit)
+    assert error.value.status_code == 422
+
+
+def test_manual_bank_match_derives_direction_from_exactly_one_positive_side():
+    assert banking._bank_ledger_line_amounts(Decimal("5"), Decimal("0")) == (
+        "inflow", Decimal("5"),
+    )
+    assert banking._bank_ledger_line_amounts(Decimal("0"), Decimal("7")) == (
+        "outflow", Decimal("7"),
+    )
+
+
+def _add_posted_bank_test_reversal(context, original_entry, suffix):
+    reversal = JournalEntry(
+        company_id=context["company"].id,
+        period_id=context["period"].id,
+        entry_number=f"JE-BANK-REV-{suffix}",
+        entry_date=date.today(),
+        description="Test posted reversal",
+        currency="AED",
+        base_currency="AED",
+        exchange_rate=Decimal("1"),
+        status="posted",
+        reference_type="reversal",
+        reference_id=original_entry.id,
+        idempotency_key=None,
+        request_hash=("b" * 64),
+        created_by=context["user"].id,
+        posted_by=context["user"].id,
+    )
+    context["db"].add(reversal)
+    context["db"].commit()
+    return reversal
+
+
+def test_reversed_posted_journal_is_not_offered_or_matched(bank_context):
+    c = bank_context
+    today = date.today()
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-REV-01", bank_name="Example Bank",
+            display_name="Reversed source account", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"], c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"], statement_number="ST-REV-01",
+            period_start=today, period_end=today,
+            opening_balance=Decimal("0"), closing_balance=Decimal("100"),
+            lines=[banking.StatementLineInput(
+                transaction_date=today, description="Reversed deposit",
+                direction="inflow", amount=Decimal("100"),
+            )],
+        ),
+        c["user"], c["db"],
+    )
+    source_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.account_id == c["bank_gl"].id,
+    ))
+    source_entry = c["db"].get(JournalEntry, source_line.entry_id)
+    _add_posted_bank_test_reversal(c, source_entry, "01")
+
+    assert banking.reconciliation_candidates(
+        c["company"].id, statement["id"], c["user"], c["db"],
+    ) == []
+    auto_result = banking.auto_match_statement(
+        c["company"].id, statement["id"], c["user"], c["db"],
+    )
+    assert auto_result["matched_count"] == 0
+    with pytest.raises(HTTPException) as error:
+        banking.match_statement_line(
+            c["company"].id, statement["id"], statement["lines"][0]["id"],
+            banking.MatchInput(journal_line_id=source_line.id), c["user"], c["db"],
+        )
+    assert error.value.status_code == 404
+    refreshed = c["db"].get(BankStatementLine, statement["lines"][0]["id"])
+    assert refreshed.status == "unmatched"
+
+
+def test_idempotent_manual_match_rejects_journal_reversed_after_matching(bank_context):
+    c = bank_context
+    today = date.today()
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-REV-02", bank_name="Example Bank",
+            display_name="Previously matched account", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"], c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"], statement_number="ST-REV-02",
+            period_start=today, period_end=today,
+            opening_balance=Decimal("0"), closing_balance=Decimal("100"),
+            lines=[banking.StatementLineInput(
+                transaction_date=today, description="Deposit later reversed",
+                direction="inflow", amount=Decimal("100"),
+            )],
+        ),
+        c["user"], c["db"],
+    )
+    source_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.account_id == c["bank_gl"].id,
+    ))
+    banking.match_statement_line(
+        c["company"].id, statement["id"], statement["lines"][0]["id"],
+        banking.MatchInput(journal_line_id=source_line.id), c["user"], c["db"],
+    )
+    source_entry = c["db"].get(JournalEntry, source_line.entry_id)
+    _add_posted_bank_test_reversal(c, source_entry, "02")
+    with pytest.raises(HTTPException) as error:
+        banking.match_statement_line(
+            c["company"].id, statement["id"], statement["lines"][0]["id"],
+            banking.MatchInput(journal_line_id=source_line.id), c["user"], c["db"],
+        )
+    assert error.value.status_code == 409
+
+
+def test_mt940_statement_parser_rejects_invalid_utf8():
+    raw = b":20:STATEMENT-1\n:61:261202C100,50NTRFNONREF//MT-1\n:86:Customer deposit\n"
+    with pytest.raises(HTTPException) as error:
+        banking._parse_statement_mt940(raw + b"\xff")
+    assert error.value.status_code == 422
+
+
+def test_mt940_statement_parser_preserves_multiline_narrative():
+    raw = b""":20:STATEMENT-2
+:61:261202C100,50NTRFNONREF//MT-3
+:86:Customer deposit
+Additional transfer details
+:61:261203D25,25NTRFNONREF//MT-4
+:86:Supplier payment
+:62F:C261203AED75,25
+"""
+    lines = banking._parse_statement_mt940(raw)
+    assert lines[0].description == "Customer deposit Additional transfer details"
+    assert lines[1].description == "Supplier payment"
+
+
+def test_mt940_multiline_narrative_respects_description_limit():
+    narrative = "A" * 290
+    continuation = "B" * 40
+    raw = f""":20:STATEMENT-3
+:61:261202C100,50NTRFNONREF//MT-5
+:86:{narrative}
+{continuation}
+:62F:C261203AED100,50
+""".encode("utf-8")
+    lines = banking._parse_statement_mt940(raw)
+    assert len(lines[0].description) == 300
+    assert lines[0].description == (narrative + " " + continuation)[:300]

@@ -135,7 +135,7 @@ function renderCopilotMarkdown(content) {
   return blocks;
 }
 
-export default function CopilotWorkspace({ company, language = "ar" }) {
+export default function CopilotWorkspace({ company, language = "ar", readOnly = false }) {
   const t = copy[language] || copy.en;
   const [messages, setMessages] = useState([{ role: "assistant", content: t.greeting }]);
   const [draft, setDraft] = useState("");
@@ -159,6 +159,7 @@ export default function CopilotWorkspace({ company, language = "ar" }) {
   }, [company.id, language]);
 
   async function refresh() {
+    if (readOnly) return;
     setBusy(true);
     setError("");
     try {
@@ -172,6 +173,7 @@ export default function CopilotWorkspace({ company, language = "ar" }) {
   }
 
   async function send(event) {
+    if (readOnly) { event.preventDefault(); return; }
     event?.preventDefault();
     const message = draft.trim();
     if (!message || busy) return;
@@ -238,7 +240,7 @@ export default function CopilotWorkspace({ company, language = "ar" }) {
         <div className="nova-copilot-logo"><Bot size={23} /></div>
         <div><h2>{t.title}</h2><div className="nova-copilot-muted">{company.name} · {t.subtitle}</div></div>
       </div>
-      <button className="nova-copilot-refresh" type="button" onClick={refresh} disabled={busy}><RefreshCw size={15}/><span>{t.refresh}</span></button>
+      {!readOnly && <button className="nova-copilot-refresh" type="button" onClick={refresh} disabled={busy}><RefreshCw size={15}/><span>{t.refresh}</span></button>}
     </header>
     <div className="nova-copilot-status"><ShieldCheck size={14}/>{t.safe}{knowledge ? ` · v${knowledge.version || 1}` : ` · ${t.syncing}`}</div>
     <div className="nova-copilot-prompts">
@@ -251,7 +253,7 @@ export default function CopilotWorkspace({ company, language = "ar" }) {
     {error && <div className="nova-copilot-error">{error}</div>}
     <form className="nova-copilot-compose" onSubmit={send}>
       <textarea dir="auto" value={draft} onChange={e=>setDraft(e.target.value)} placeholder={t.placeholder} maxLength={4000} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send(e);}}}/>
-      <button className="nova-copilot-send" type="submit" disabled={busy || !draft.trim()} aria-label={t.send}><Send size={17}/></button>
+      <button className="nova-copilot-send" type="submit" disabled={readOnly || busy || !draft.trim()} aria-label={t.send}><Send size={17}/></button>
     </form>
   </section>;
 }

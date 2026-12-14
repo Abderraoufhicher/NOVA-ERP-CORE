@@ -30,10 +30,24 @@ jobs:
   migration-test:
     name: Test migration and rollback safely
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nova
+          POSTGRES_PASSWORD: nova_ci_password
+          POSTGRES_DB: nova_migration_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nova -d nova_migration_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
-      DATABASE_URL: sqlite:///./nova-migration-test.db
+      DATABASE_URL: postgresql+psycopg://nova:nova_ci_password@localhost:5432/nova_migration_test
       SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
       PYTHONPATH: ${{ github.workspace }}
 
@@ -64,7 +78,7 @@ jobs:
           from app.procurement import award_models
           from app.procurement import purchase_orders
 
-          engine = create_engine("sqlite:///./nova-migration-test.db")
+          engine = create_engine(__import__("os").environ["DATABASE_URL"])
 
           legacy_names = {
               "users",
@@ -100,7 +114,7 @@ jobs:
           python - <<'PY'
           from sqlalchemy import create_engine, inspect
 
-          engine = create_engine("sqlite:///./nova-migration-test.db")
+          engine = create_engine(__import__("os").environ["DATABASE_URL"])
           inspector = inspect(engine)
           existing = set(inspector.get_table_names())
 
@@ -140,7 +154,30 @@ jobs:
               "user_ui_preferences",
           }
 
-          missing = (legacy | procurement) - existing
+          runtime_tables = {
+              "api_keys",
+              "agent_instruction_profiles",
+              "accounts_cheque_requests",
+              "accounts_cheque_request_attachments",
+              "company_custom_modules",
+              "company_custom_records",
+              "company_biometric_device_tokens",
+              "company_development_requests",
+              "company_development_audits",
+              "company_employee_profiles",
+              "company_hr_leave_requests",
+              "company_hr_leave_audit",
+              "company_hr_notifications",
+              "company_infrastructure_profiles",
+              "company_infrastructure_audits",
+              "company_infrastructure_connectors",
+              "company_infrastructure_connector_audits",
+              "email_sender_profiles",
+              "email_sender_audits",
+              "platform_admin_grants",
+          }
+
+          missing = (legacy | procurement | runtime_tables) - existing
 
           if missing:
               raise SystemExit(
@@ -151,6 +188,7 @@ jobs:
           print("Upgrade verification passed.")
           print("Legacy tables preserved:", len(legacy))
           print("Procurement and shared settings tables created:", len(procurement))
+          print("New runtime tables created:", len(runtime_tables))
           manual_columns = {column["name"] for column in inspector.get_columns("procurement_manual_purchase_order_items")}
           if not {"catalog_item_id", "item_no"}.issubset(manual_columns):
               raise SystemExit("Manual purchase order catalog reference columns are missing.")
@@ -166,7 +204,7 @@ jobs:
           python - <<'PY'
           from sqlalchemy import create_engine, inspect
 
-          engine = create_engine("sqlite:///./nova-migration-test.db")
+          engine = create_engine(__import__("os").environ["DATABASE_URL"])
           existing = set(inspect(engine).get_table_names())
 
           legacy = {

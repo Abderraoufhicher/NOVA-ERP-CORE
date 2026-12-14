@@ -716,6 +716,7 @@ export default function EmployeeManagement({
     ["opening_balances", language === "ar" ? "الأرصدة الافتتاحية" : language === "fr" ? "Soldes d'ouverture" : "Opening balances"],
     ["tax", language === "ar" ? "الضرائب" : language === "fr" ? "Fiscalité" : "Tax"],
     ["inventory", language === "ar" ? "المخزون" : language === "fr" ? "Stocks" : "Inventory"],
+    ["items", language === "ar" ? "دليل المواد" : language === "fr" ? "Catalogue des articles" : "Item catalog"],
     ["hr", language === "ar" ? "الموارد البشرية" : language === "fr" ? "Ressources humaines" : "Human resources"],
     ["email", language === "ar" ? "إعدادات البريد" : language === "fr" ? "E-mail" : "Email settings"],
     ["agents", language === "ar" ? "الوكلاء" : language === "fr" ? "Agents" : "Agents"],

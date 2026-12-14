@@ -184,11 +184,12 @@ def test_module_access_rejects_edit_permission_without_visibility(member_client)
     assert response.status_code == 422
 
 
-def test_limited_admin_can_assign_modules_only_after_primary_admin_delegates(member_client):
+def test_limited_admin_can_assign_only_modules_delegated_by_primary_admin(member_client):
     client, engine, actor_state, company_id, delegated_id, employee_id = member_client
     delegated_membership_id = next_membership_id(engine, company_id, delegated_id)
     employee_membership_id = next_membership_id(engine, company_id, employee_id)
 
+    actor_state["user"] = load_user(engine, delegated_id)
     denied = client.patch(
         f"/procurement/companies/{company_id}/members/{employee_membership_id}/module-access",
         json={"visible_modules": ["inventory"], "editable_modules": []},
@@ -201,7 +202,11 @@ def test_limited_admin_can_assign_modules_only_after_primary_admin_delegates(mem
         json={"can_manage_member_modules": True},
     )
     assert granted.status_code == 200
-    assert granted.json()["can_manage_member_modules"] is True
+    scope = client.patch(
+        f"/procurement/companies/{company_id}/members/{delegated_membership_id}/module-access",
+        json={"visible_modules": ["inventory", "accounts"], "editable_modules": ["inventory", "accounts"]},
+    )
+    assert scope.status_code == 200
 
     actor_state["user"] = load_user(engine, delegated_id)
     assigned = client.patch(
@@ -211,6 +216,12 @@ def test_limited_admin_can_assign_modules_only_after_primary_admin_delegates(mem
     assert assigned.status_code == 200
     assert assigned.json()["visible_modules"] == ["inventory", "accounts"]
     assert assigned.json()["editable_modules"] == ["inventory"]
+
+    escalation = client.patch(
+        f"/procurement/companies/{company_id}/members/{employee_membership_id}/module-access",
+        json={"visible_modules": ["banking"], "editable_modules": ["banking"]},
+    )
+    assert escalation.status_code == 403
 
 
 def test_limited_admin_cannot_grant_module_assignment_delegation(member_client):

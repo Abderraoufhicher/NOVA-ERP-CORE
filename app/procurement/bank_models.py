@@ -65,6 +65,11 @@ class BankStatementLine(Base):
         CheckConstraint("direction IN ('inflow','outflow')", name="ck_bank_line_direction"),
         CheckConstraint("amount > 0", name="ck_bank_line_amount_positive"),
         CheckConstraint("status IN ('unmatched','matched')", name="ck_bank_line_status"),
+        CheckConstraint(
+            "((status = 'matched' AND matched_journal_line_id IS NOT NULL) "
+            "OR (status = 'unmatched' AND matched_journal_line_id IS NULL))",
+            name="ck_bank_line_match_state_consistent",
+        ),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)

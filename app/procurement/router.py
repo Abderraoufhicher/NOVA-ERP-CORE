@@ -81,6 +81,31 @@ def require_membership(
             detail="You are not an active member of this company",
         )
 
+    # The creator recorded on companies is the sole primary administrator.
+    # For pre-migration rows without an owner pointer, fall back to the oldest
+    # company_admin membership until the migration/backfill has been applied.
+    primary_admin_id = company.owner_user_id
+    if primary_admin_id is None:
+        primary_admin_id = db.scalar(
+            select(CompanyMembership.user_id)
+            .where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.role == "company_admin",
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(1)
+        )
+    if membership.role == "company_admin" and membership.user_id != primary_admin_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the account that created this company is its primary administrator",
+        )
+    if primary_admin_id is not None and membership.user_id == primary_admin_id and membership.role != "company_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The original company administrator role cannot be reassigned",
+        )
+
     module_guard = db.info.get("nova_module_guard")
     guarded_module_request = (
         isinstance(module_guard, dict)

@@ -31,6 +31,8 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow_naive
     )
+    # Incremented after credential recovery to invalidate older bearer sessions.
+    auth_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
 
 class AuthActionToken(Base):

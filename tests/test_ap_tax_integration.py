@@ -3108,3 +3108,38 @@ def test_create_cheque_request_rejects_foreign_company_purchase_order(ap_tax_con
     assert db.scalar(select(ChequeRequest).where(
         ChequeRequest.invoice_id == c["invoice"].id
     )) is None
+
+
+def test_cheque_execution_rejects_blank_cheque_number(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    request = ChequeRequest(
+        company_id=c["company"].id,
+        invoice_id=c["invoice"].id,
+        request_number="CHQ-BLANK-NUMBER",
+        supplier_name_snapshot=c["supplier"].name,
+        invoice_number_snapshot=c["invoice"].invoice_number,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        reason="Supplier payment by cheque",
+        status="approved",
+        created_by=c["maker"].id,
+    )
+    c["db"].add(request)
+    c["db"].commit()
+    monkeypatch.setattr(
+        accounts,
+        "_cheque_member",
+        lambda *args, **kwargs: None,
+    )
+    with pytest.raises(HTTPException) as blank:
+        accounts.execute_cheque_request(
+            c["company"].id,
+            request.id,
+            accounts.ChequeRequestExecution(cheque_number="   "),
+            c["db"],
+            c["maker"],
+        )
+    assert blank.value.status_code == 422
+    c["db"].refresh(request)
+    assert request.status == "approved"
+    assert request.cheque_number is None

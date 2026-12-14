@@ -744,9 +744,9 @@ def update_member_module_access(
     if actor.role == "company_admin_limited" and target.role == "company_admin_limited":
         raise HTTPException(status_code=403, detail="A delegated administrator cannot manage another company administrator")
     if actor.role == "company_admin_limited":
-        assignable_modules = set(actor.editable_modules or [])
-        if not set(payload.visible_modules).issubset(assignable_modules) or not set(payload.editable_modules).issubset(assignable_modules):
-            raise HTTPException(status_code=403, detail="You may assign only departments and write permissions delegated to your own account by the original company administrator")
+        assignable_write_modules = set(actor.editable_modules or [])
+        if not set(payload.editable_modules).issubset(assignable_write_modules):
+            raise HTTPException(status_code=403, detail="You may grant write access only to departments delegated to your own account by the original company administrator")
     if not target.is_active:
         raise HTTPException(status_code=409, detail="Cannot assign modules to an inactive employee")
     requested_visible = list(dict.fromkeys(payload.visible_modules))

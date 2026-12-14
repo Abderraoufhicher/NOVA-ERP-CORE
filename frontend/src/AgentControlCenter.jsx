@@ -61,6 +61,19 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
+function readableAgentDetail(value, language, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  let report = value;
+  if (typeof value === "string") {
+    try { report = JSON.parse(value); }
+    catch { return value.length > 220 ? value.slice(0, 217) + "…" : value; }
+  }
+  if (report && typeof report === "object") {
+    return formatAgentReport(report, language).lines.join(" · ");
+  }
+  return String(report);
+}
+
 export default function AgentControlCenter({ company, language = "ar", onNavigate }) {
   const t = { ...labels.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(labels[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
@@ -308,7 +321,7 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
               <h3><Bot size={15} style={{display:"inline",verticalAlign:"middle"}}/> {agent.name}</h3>
               <div className="nova-agent-status">{statusLabel(agent.status)}</div>
               <div className="nova-agent-meta">{agent.workflow_area}</div>
-              <div className="nova-agent-meta">{agent.status_detail || t.notReported}</div>
+              <div className="nova-agent-meta">{readableAgentDetail(agent.status_detail || agent.status, language, t.notReported)}</div>
               {agent.last_rfq_number && <div className="nova-agent-meta">RFQ: {agent.last_rfq_number}</div>}
               <div className="nova-agent-meta">{formatDate(agent.last_seen_at)}</div>
               <label className="nova-agent-meta" htmlFor={`agent-instruction-${agent.agent_key}`}>{t.instructions}</label>

@@ -5,7 +5,7 @@ import DeveloperModulesPanel from "./DeveloperModulesPanel";
 // Sales reuses the live AR customer, invoice, receipt, credit-note and ledger
 // APIs while exposing the company's AI-built sales pipeline and activity
 // modules through the same tenant-scoped developer-module API.
-export default function SalesWorkspace({ company, language = "en" }) {
+export default function SalesWorkspace({ company, language = "en", onRequestDevelopment }) {
   const title = language === "ar" ? "مسار المبيعات والفرص" : language === "fr" ? "Pipeline commercial" : "Sales Pipeline";
   return (
     <div style={{ display: "grid", gap: 20 }}>
@@ -14,6 +14,7 @@ export default function SalesWorkspace({ company, language = "en" }) {
         language={language}
         categoryFilter="sales"
         categoryTitle={title}
+        onRequestDevelopment={onRequestDevelopment}
       />
       <AccountsReceivableWorkspace company={company} language={language} salesMode />
     </div>

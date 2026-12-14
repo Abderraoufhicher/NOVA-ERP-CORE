@@ -573,6 +573,11 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
+  const assignedEditableModules = currentMembership?.editable_modules || [];
+  const effectiveModuleRole = (moduleKey) =>
+    isFullCompanyAdmin || assignedEditableModules.includes(moduleKey)
+      ? "company_admin"
+      : currentMembershipRole;
   const sectionModuleKeys = {
     dashboard: "procurement", copilot: "copilot", inventory: "inventory",
     humanResources: "hr", vendors: "procurement",
@@ -732,7 +737,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "financialClose": return <FinanceControlsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "taxConfiguration": return <TaxConfigurationWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} />;
+      case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("accounts")} />;
       case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
       case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
       case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;

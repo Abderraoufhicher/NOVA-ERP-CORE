@@ -584,6 +584,12 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
   const assignedEditableModules = currentMembership?.editable_modules || [];
+  const activeModuleKey = sectionModuleKeys[activeSection];
+  const activeModuleReadOnly = Boolean(activeModuleKey) && (
+    currentMembershipRole === "company_admin_limited"
+      ? !assignedEditableModules.includes(activeModuleKey)
+      : hasExplicitModuleScope && assignedVisibleModules.includes(activeModuleKey) && !assignedEditableModules.includes(activeModuleKey)
+  );
   const effectiveModuleRole = (moduleKey) => {
     if (isFullCompanyAdmin) return "company_admin";
     if (currentMembershipRole === "company_admin_limited") {
@@ -1710,6 +1716,11 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
 
               <section className="nova-company-content">
                 <Suspense fallback={<div className="nova-card" role="status" aria-live="polite">{language === "ar" ? "جارٍ تحميل الوحدة..." : language === "fr" ? "Chargement du module..." : "Loading module..."}</div>}>
+                  {activeModuleReadOnly && (
+                    <div role="status" style={{margin:"0 0 14px",padding:"10px 14px",borderRadius:10,background:"var(--surface-muted,rgba(120,120,120,.08))",color:"var(--text-secondary,var(--text,inherit))",fontSize:13}}>
+                      {language === "ar" ? "هذا القسم متاح للعرض فقط. لا يمكنك الإضافة أو التعديل أو الحذف أو اعتماد العمليات." : language === "fr" ? "Ce module est en lecture seule. L’ajout, la modification, la suppression et l’approbation sont désactivés." : "This module is read-only. Adding, editing, deleting and approving actions are not permitted."}
+                    </div>
+                  )}
                   {renderSectionContent(activeSection)}
                 </Suspense>
               </section>

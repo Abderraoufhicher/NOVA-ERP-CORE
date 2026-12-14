@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, set_actor_context
 from app.models import User
 from app.security import get_current_user
 from app.platform_admin_models import PlatformAdminGrant
@@ -29,6 +29,8 @@ def require_scope(scope: str):
         owner_email = (settings.nova_platform_owner_email or "").strip().lower()
         if owner_email and (user.email or "").strip().lower() == owner_email:
             return user
+        # Resolve only the delegated user's own grant before control-plane access.
+        set_actor_context(db, user.id)
         grant = db.scalar(select(PlatformAdminGrant).where(
             PlatformAdminGrant.user_id == user.id, PlatformAdminGrant.is_active.is_(True)))
         if grant is None or scope not in (grant.scopes or []):
@@ -156,27 +158,20 @@ class RegistrationDecision(BaseModel):
 def list_company_registration_requests(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_owner(user)
     from app.procurement.models import Company, CompanyMembership
-    now = datetime.now(timezone.utc)
+    # Pending requests remain visible even when their applicant link expires
+    # or is a legacy unbound token; the owner decision is the control-plane authority.
     rows = db.execute(
-        select(Company, CompanyMembership, User, AuthActionToken)
+        select(Company, CompanyMembership, User)
         .join(CompanyMembership, CompanyMembership.company_id == Company.id)
         .join(User, User.id == CompanyMembership.user_id)
-        .join(AuthActionToken, AuthActionToken.user_id == User.id)
         .where(
             Company.is_active.is_(False),
             CompanyMembership.is_active.is_(False),
-            AuthActionToken.purpose == "company_approval",
-            AuthActionToken.used_at.is_(None),
-            AuthActionToken.expires_at > now,
         )
         .order_by(Company.created_at.desc())
     ).all()
-    seen = set()
     requests = []
-    for company, membership, applicant, token in rows:
-        if company.id in seen:
-            continue
-        seen.add(company.id)
+    for company, membership, applicant in rows:
         requests.append({
             "company_id": company.id,
             "company_name": company.name,
@@ -199,33 +194,49 @@ def decide_company_registration(
 ):
     require_owner(user)
     from app.procurement.models import Company, CompanyMembership
-    company = db.scalar(select(Company).where(Company.id == company_id).with_for_update())
-    if company is None:
-        raise HTTPException(status_code=404, detail="Company registration request not found.")
-    membership = db.scalar(
+
+    # Preview applicant without a row lock, then lock tokens before company and
+    # membership rows to match the public approval route's lock ordering.
+    membership_preview = db.scalar(
         select(CompanyMembership).where(
             CompanyMembership.company_id == company_id,
             CompanyMembership.is_active.is_(False),
-        ).with_for_update()
+        )
     )
-    if company.is_active or membership is None:
-        raise HTTPException(status_code=409, detail="This company request is no longer pending.")
-    applicant = db.get(User, membership.user_id)
+    if membership_preview is None:
+        raise HTTPException(status_code=404, detail="Company registration request not found.")
+    applicant = db.get(User, membership_preview.user_id)
     if applicant is None:
         raise HTTPException(status_code=404, detail="Applicant account not found.")
+
     now = datetime.now(timezone.utc)
-    pending_tokens = db.scalars(
+    decision_tokens = db.scalars(
         select(AuthActionToken).where(
             AuthActionToken.user_id == applicant.id,
             AuthActionToken.purpose == "company_approval",
             AuthActionToken.used_at.is_(None),
-            AuthActionToken.expires_at > now,
+            AuthActionToken.company_id == company_id,
         ).with_for_update()
     ).all()
-    if not pending_tokens:
-        raise HTTPException(status_code=409, detail="The approval link has expired. The applicant must submit a new request.")
-    for token in pending_tokens:
+
+    company = db.scalar(
+        select(Company).where(Company.id == company_id).with_for_update()
+    )
+    membership = db.scalar(
+        select(CompanyMembership).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.user_id == applicant.id,
+            CompanyMembership.is_active.is_(False),
+        ).with_for_update()
+    )
+    if company is None:
+        raise HTTPException(status_code=404, detail="Company registration request not found.")
+    if company.is_active or membership is None:
+        raise HTTPException(status_code=409, detail="This company request is no longer pending.")
+
+    for token in decision_tokens:
         token.used_at = now
+
     if data.decision == "approve":
         company.is_active = True
         membership.is_active = True
@@ -245,9 +256,9 @@ def decide_company_registration(
                 html_body=f"<html><body><h2>Company approved</h2><p>Hello {html_escape(applicant.full_name)}, your company <b>{html_escape(company.name)}</b> has been approved.</p><p><a href=\"{verification_url}\">Verify your email and continue</a></p></body></html>",
             )
         except Exception:
-            # Approval is committed; verification can be resent through the existing flow.
             pass
         return {"status": "approved", "message": "Company approved. Applicant verification email sent."}
+
     db.commit()
     reason = data.reason.strip() or "The NOVA platform owner declined this registration request."
     try:
@@ -260,3 +271,4 @@ def decide_company_registration(
     except Exception:
         pass
     return {"status": "rejected", "message": "Company registration request rejected."}
+

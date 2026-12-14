@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { getToken } from "./services/api";
+import { API_BASE_URL, getToken } from "./services/api";
 import {
   History,
   ChevronDown,
@@ -8,11 +8,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import PurchaseOrderActions from "./PurchaseOrderActions";
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  "https://nova-api-xpv0.onrender.com"
-).replace(/\/+$/, "");
 
 const translations = {
   ar: {

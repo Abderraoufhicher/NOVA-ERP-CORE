@@ -83,8 +83,10 @@ def member_client():
     application.dependency_overrides[get_db] = override_get_db
     application.dependency_overrides[get_current_user] = lambda: actor_state["user"]
 
+    delegated_id = 7002
+    employee_id = 7003
     with TestClient(application) as client:
-        yield client, engine, actor_state, company_id, delegated.id, employee.id
+        yield client, engine, actor_state, company_id, delegated_id, employee_id
 
     application.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)

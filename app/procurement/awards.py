@@ -28,6 +28,7 @@ from app.procurement.quotations import (
     require_company_access,
 )
 from app.security import get_current_user
+from app.procurement.router import has_company_module_write_permission
 from app.procurement.router import require_company_module_access
 
 
@@ -146,7 +147,7 @@ def require_award_writer(
         write=True,
     )
 
-    if membership.role not in WRITE_ROLES:
+    if membership.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "procurement"):
         raise HTTPException(
             status_code=403,
             detail="You cannot create or resubmit award decisions",

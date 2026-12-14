@@ -22,6 +22,7 @@ from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit
 from app.procurement.developer_ecc import attach_engineering_workflow, build_ecc_context
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer"])
 
@@ -517,3 +518,6 @@ def reject_development_request(company_id: str, request_id: str, payload: Develo
     db.commit()
     db.refresh(item)
     return _out(item)
+
+
+router.dependencies.append(Depends(require_company_module_access("developer")))

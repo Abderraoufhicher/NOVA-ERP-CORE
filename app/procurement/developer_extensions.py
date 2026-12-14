@@ -21,6 +21,7 @@ from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit, CompanyDeveloperWorkspace
 from app.procurement.developer_execution import build_workspace, verify_workspace, ENGINE_ID
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer Modules"])
 READ_ROLES = ("company_admin", "procurement_manager", "procurement_user", "hr_manager")
@@ -1628,3 +1629,6 @@ def publish_company_developer_sandbox(
     for module in modules:
         db.refresh(module)
     return {"published": True, "already_published": False, "modules": [module_out(row) for row in modules]}
+
+
+router.dependencies.append(Depends(require_company_module_access("developer")))

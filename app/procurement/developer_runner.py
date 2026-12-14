@@ -14,6 +14,7 @@ from app.procurement.developer_runner_queue import (
     enqueue_source_test, read_source_test_result, validate_source_bundle,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer Isolated Runner"])
 
@@ -121,3 +122,6 @@ def get_source_test_result(
     ))
     db.commit()
     return {"completed": True, "production_changed": False, **safe_result}
+
+
+router.dependencies.append(Depends(require_company_module_access("developer")))

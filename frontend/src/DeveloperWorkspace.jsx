@@ -251,7 +251,7 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
   }
 
   return (
-    <section className="nova-developer" dir={rtl ? "rtl" : "ltr"}>
+    <section className={`nova-developer${readOnly ? " is-read-only" : ""}`} dir={rtl ? "rtl" : "ltr"}>
       <style>{`
         .nova-developer{display:grid;gap:16px;color:var(--text-primary,var(--text,inherit));font-size:13px;min-width:0}
         .nova-developer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -267,7 +267,7 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
         .nova-developer-list{display:grid;gap:10px}.nova-developer-request{border:1px solid var(--border,rgba(130,130,150,.2));border-radius:11px;padding:13px;display:grid;gap:9px;min-width:0}
         .nova-developer-request-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.nova-developer-status{font-size:11px;padding:4px 8px;border-radius:7px;background:var(--surface-2,rgba(120,120,140,.1))}
         .nova-developer-request p{white-space:pre-wrap;line-height:1.7;margin:0;overflow-wrap:anywhere}.nova-developer-meta{font-size:11px;color:var(--muted,#888)}
-        .nova-developer-error{color:#c94b4b}.nova-developer-success{color:#239c70}
+        .nova-developer-error{color:#c94b4b}.nova-developer-success{color:#239c70}.nova-developer.is-read-only .nova-developer-actions{display:none!important}
         @media(max-width:650px){.nova-developer-card{padding:12px}.nova-developer-title h2{font-size:17px}}
       `}</style>
       <header className="nova-developer-head">
@@ -315,7 +315,7 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
                 </div>
                 <p>{item.request_text}</p>
                 <div className="nova-developer-actions">
-                  {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => analyze(item)}>
+                  <button type="button" disabled={Boolean(busy)} onClick={() => analyze(item)}>
                     <Code2 size={14}/>{busy === item.id + "analyze" ? t.analyzing : t.analyze}
                   </button>
                 </div>
@@ -333,11 +333,11 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
                 )}
                 {item.status === "approved_for_sandbox" && (
                   <div className="nova-developer-actions">
-                    {!readOnly && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => buildSandbox(item)}>
+                    <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => buildSandbox(item)}>
                       <Code2 size={14}/>{t.buildSandbox}
                     </button>
                     {item.proposed_plan?.sandbox_module_id && (
-                      {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => testSandbox(item)}>
+                      <button type="button" disabled={Boolean(busy)} onClick={() => testSandbox(item)}>
                         <ShieldCheck size={14}/>{busy === item.id + "test" ? t.testingSandbox : t.testSandbox}
                       </button>
                     )}
@@ -350,12 +350,13 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
                     <textarea
                       aria-label={t.sourceRunnerTitle}
                       value={sourceFilesDrafts[item.id] || ""}
+                      readOnly={readOnly}
                       onChange={event => setSourceFilesDrafts(current => ({...current,[item.id]:event.target.value}))}
                       placeholder={t.sourceRunnerPlaceholder}
                       style={{width:"100%",minHeight:100,boxSizing:"border-box",border:"1px solid var(--border,rgba(130,130,150,.25))",borderRadius:8,padding:10,background:"var(--surface-2,transparent)",color:"inherit",font:"inherit"}}
                     />
                     <div className="nova-developer-actions">
-                      {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => runSourceTests(item)}>
+                      <button type="button" disabled={Boolean(busy)} onClick={() => runSourceTests(item)}>
                         <ShieldCheck size={14}/>{busy === item.id + "source-test" ? t.sending : t.sourceRunnerRun}
                       </button>
                       {(sourceTestResults[item.id] || item.proposed_plan?.isolated_source_test) && <button type="button" disabled={Boolean(busy)} onClick={() => refreshSourceTest(item)}>
@@ -395,7 +396,7 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
                 )}
                 {item.test_report?.passed === true && !item.proposed_plan?.published_at && (
                   <div className="nova-developer-actions">
-                    {!readOnly && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => publishSandbox(item)}>
+                    <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => publishSandbox(item)}>
                       <ShieldCheck size={14}/>{busy === item.id + "publish" ? t.publishingSandbox : t.publishSandbox}
                     </button>
                   </div>
@@ -404,8 +405,8 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
                 {item.status === "submitted" && (
                   <div className="nova-developer-actions">
                     <input aria-label={t.note} value={decisionNote} onChange={e => setDecisionNote(e.target.value)} placeholder={t.note} style={{flex:"1 1 180px",minWidth:0,padding:"9px",border:"1px solid var(--border,rgba(130,130,150,.25))",borderRadius:8,background:"var(--surface-2,transparent)",color:"inherit"}}/>
-                    {!readOnly && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => decide(item,"approve")}><Check size={14}/>{t.approve}</button>}
-                    {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => decide(item,"reject")}><XCircle size={14}/>{t.reject}</button>}
+                    <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => decide(item,"approve")}><Check size={14}/>{t.approve}</button>
+                    <button type="button" disabled={Boolean(busy)} onClick={() => decide(item,"reject")}><XCircle size={14}/>{t.reject}</button>
                   </div>
                 )}
               </article>

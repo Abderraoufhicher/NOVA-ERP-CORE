@@ -237,7 +237,7 @@ def get_agent_control(company_id: str, db: Session = Depends(get_db), user: User
         "company_id": company_id,
         "agents": agents,
         "recent_events": [_event_out(event) for event in events[:40]],
-        "can_manage": membership.role in WRITE_ROLES,
+        "can_manage": membership.role in WRITE_ROLES or has_company_module_write_permission(db, company_id, "agents"),
         "runtime": {
             "configured": True,
             "status": "native_workflows",

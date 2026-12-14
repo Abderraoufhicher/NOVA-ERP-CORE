@@ -36,7 +36,7 @@ def _client_for_role(actor_role):
         email_verified=True,
     )
     company = Company(name="Delegation Test Company")
-    with Session(engine) as db:
+    with Session(engine, expire_on_commit=False) as db:
         db.add_all([actor, employee, company])
         db.flush()
         db.add(CompanyMembership(
@@ -52,7 +52,7 @@ def _client_for_role(actor_role):
     application.include_router(members.router)
 
     def override_get_db():
-        with Session(engine) as db:
+        with Session(engine, expire_on_commit=False) as db:
             yield db
 
     application.dependency_overrides[get_db] = override_get_db

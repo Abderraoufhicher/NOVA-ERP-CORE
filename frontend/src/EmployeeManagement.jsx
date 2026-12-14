@@ -37,6 +37,7 @@ const translations = {
     registered: "يجب أن يكون الموظف قد أنشأ حساب NOVA وفعّل بريده الإلكتروني أولاً.",
     roles: {
       company_admin: "مدير الشركة",
+      company_full_viewer: "مشاهدة جميع أقسام الشركة (دون صلاحيات الإدارة)",
       procurement_manager: "مدير المشتريات",
       procurement_user: "موظف مشتريات",
       requester: "مقدم طلبات",
@@ -98,6 +99,7 @@ const translations = {
     registered: "L'employé doit d'abord créer un compte NOVA et vérifier son adresse e-mail.",
     roles: {
       company_admin: "Administrateur",
+      company_full_viewer: "Accès en lecture à tous les modules de l’entreprise",
       procurement_manager: "Responsable des achats",
       procurement_user: "Agent des achats",
       requester: "Demandeur",
@@ -159,6 +161,7 @@ const translations = {
     registered: "The employee must first register a NOVA account and verify their email.",
     roles: {
       company_admin: "Company Admin",
+      company_full_viewer: "View all company modules (no administration rights)",
       procurement_manager: "Procurement Manager",
       procurement_user: "Procurement User",
       requester: "Requester",
@@ -210,6 +213,7 @@ const translations = {
 };
 
 const roleValues = [
+  "company_full_viewer",
   "procurement_manager",
   "procurement_user",
   "requester",
@@ -902,7 +906,7 @@ export default function EmployeeManagement({
                     .filter(
                       (role) =>
                         isAdmin ||
-                        role !== "procurement_manager"
+                        (role !== "procurement_manager" && role !== "company_full_viewer")
                     )
                     .map((role) => (
                       <option key={role} value={role}>
@@ -1012,7 +1016,7 @@ export default function EmployeeManagement({
                               ...roleValues.filter(
                                 (role) =>
                                   isAdmin ||
-                                  role !== "procurement_manager"
+                                  (role !== "procurement_manager" && role !== "company_full_viewer")
                               ),
                             ]),
                           ]

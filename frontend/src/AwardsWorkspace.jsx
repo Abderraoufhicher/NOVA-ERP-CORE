@@ -44,6 +44,6 @@ export default function AwardsWorkspace({ company, language = "ar", readOnly = f
         {rfqs.map(row=><option key={row.id} value={row.id}>{rfqLabel(row)}</option>)}
       </select>
     </label>
-    {selected ? <AwardWorkspace company={company} rfq={selected} suppliers={suppliers} language={language}/> : <p style={{padding:14,border:"1px dashed var(--border,rgba(130,130,150,.25))",borderRadius:8,fontSize:12,opacity:.75}}>{rfqs.length ? t.select : t.empty}</p>}
+    {selected ? <AwardWorkspace company={company} rfq={selected} suppliers={suppliers} language={language} readOnly={readOnly}/> : <p style={{padding:14,border:"1px dashed var(--border,rgba(130,130,150,.25))",borderRadius:8,fontSize:12,opacity:.75}}>{rfqs.length ? t.select : t.empty}</p>}
   </section>;
 }

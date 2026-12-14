@@ -744,12 +744,11 @@ def update_member_module_access(
     if actor.role == "company_admin_limited" and target.role == "company_admin_limited":
         raise HTTPException(status_code=403, detail="A delegated administrator cannot manage another company administrator")
     if actor.role == "company_admin_limited":
-        assignable_visible_modules = set(actor.visible_modules or [])
         assignable_write_modules = set(actor.editable_modules or [])
-        if not set(payload.visible_modules).issubset(assignable_visible_modules):
-            raise HTTPException(status_code=403, detail="You may assign visibility only to departments delegated to your own account by the original company administrator")
-        if not set(payload.editable_modules).issubset(assignable_write_modules):
-            raise HTTPException(status_code=403, detail="You may grant write access only to departments delegated to your own account by the original company administrator")
+        existing_write_modules = set(target.editable_modules or [])
+        newly_granted_write_modules = set(payload.editable_modules) - existing_write_modules
+        if not newly_granted_write_modules.issubset(assignable_write_modules):
+            raise HTTPException(status_code=403, detail="You may grant new write access only to departments delegated to your own account by the original company administrator")
     if not target.is_active:
         raise HTTPException(status_code=409, detail="Cannot assign modules to an inactive employee")
     requested_visible = list(dict.fromkeys(payload.visible_modules))
@@ -759,9 +758,9 @@ def update_member_module_access(
     unknown = (set(requested_visible) | set(editable)) - COMPANY_MODULE_KEYS
     if unknown:
         raise HTTPException(status_code=422, detail={"message": "Unknown company module key", "modules": sorted(unknown)})
-    # Company-wide visibility is granted only when the primary admin
-    # explicitly assigns the complete module set to this delegated admin.
-    visible = requested_visible
+    # Limited admins always receive company-wide read visibility; only
+    # their editable module list is scoped by the primary administrator.
+    visible = sorted(COMPANY_MODULE_KEYS) if target.role == "company_admin_limited" else requested_visible
     if not set(editable).issubset(visible):
         raise HTTPException(status_code=422, detail="Every editable module must also be visible")
     before = {"visible_modules": list(target.visible_modules) if target.visible_modules is not None else None, "editable_modules": list(target.editable_modules) if target.editable_modules is not None else None}

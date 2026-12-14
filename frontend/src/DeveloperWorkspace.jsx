@@ -34,7 +34,7 @@ const copy = {
     stageTitle: "حالة التنفيذ الحالية",
     stageText: "تتوفر الآن مساحة اختبار داخلية لبناء وحدات وحقول وسجلات خاصة بهذه الشركة فقط. هذه مساحة تخصيص آمنة وليست مشغّلاً لكود عشوائي؛ ولا تنشر تغييرات على نواة NOVA أو الشركات الأخرى.",
     min: "اكتب وصفاً أوضح (10 أحرف على الأقل).",
-    sourceRunnerTitle: "اختبار ملفات المصدر في المشغّل المعزول", sourceRunnerHint: "اختبار اختياري لملفات Python فقط. الحد الأقصى 20 ملفاً و256 كيلوبايت. لا ينشر الملفات ولا يغيّر الإنتاج.", sourceRunnerPlaceholder: '{ "main.py": "print(\\"NOVA isolated test\\")" }', sourceRunnerRun: "إرسال للاختبار المعزول", sourceRunnerRefresh: "تحديث نتيجة الاختبار", sourceRunnerQueued: "تم وضع الاختبار في قائمة الانتظار", sourceRunnerPending: "الاختبار قيد الانتظار", sourceRunnerDone: "اكتمل الاختبار", sourceRunnerError: "تعذر اختبار الملفات", sourceRunnerInvalid: "أدخل كائن JSON يربط مسارات ملفات .py بمحتواها.", sourceRunnerExit: "رمز الخروج", sourceRunnerStdout: "المخرجات", sourceRunnerStderr: "الأخطاء",
+    sourceRunnerTitle: "اختبار ملفات المصدر في المشغّل المعزول", sourceRunnerHint: "اختبار اختياري لملفات Python فقط. الحد الأقصى 20 ملفاً و256 كيلوبايت. لا ينشر الملفات ولا يغيّر الإنتاج.", sourceRunnerPlaceholder: `{ "main.py": "print('NOVA isolated test')" }`, sourceRunnerRun: "إرسال للاختبار المعزول", sourceRunnerRefresh: "تحديث نتيجة الاختبار", sourceRunnerQueued: "تم وضع الاختبار في قائمة الانتظار", sourceRunnerPending: "الاختبار قيد الانتظار", sourceRunnerDone: "اكتمل الاختبار", sourceRunnerError: "تعذر اختبار الملفات", sourceRunnerInvalid: "أدخل كائن JSON يربط مسارات ملفات .py بمحتواها.", sourceRunnerExit: "رمز الخروج", sourceRunnerStdout: "المخرجات", sourceRunnerStderr: "الأخطاء",
   },
   fr: {
     title: "NOVA Developer",
@@ -53,7 +53,7 @@ const copy = {
     stageTitle: "État actuel",
     stageText: "Un espace de test interne permet maintenant de créer des modules, champs et enregistrements propres à cette entreprise. Il s’agit d’une personnalisation déclarative sécurisée, sans exécution de code arbitraire ni modification du cœur NOVA ou des autres entreprises.",
     min: "Veuillez décrire la demande (10 caractères minimum).",
-    sourceRunnerTitle: "Tests des fichiers source dans le runner isolé", sourceRunnerHint: "Tests facultatifs de fichiers Python uniquement. Maximum 20 fichiers et 256 Ko. Aucun déploiement ni changement en production.", sourceRunnerPlaceholder: '{ "main.py": "print(\\"NOVA isolated test\\")" }', sourceRunnerRun: "Envoyer au test isolé", sourceRunnerRefresh: "Actualiser le résultat", sourceRunnerQueued: "Test ajouté à la file", sourceRunnerPending: "Test en attente", sourceRunnerDone: "Test terminé", sourceRunnerError: "Échec du test des fichiers", sourceRunnerInvalid: "Saisissez un objet JSON associant des chemins .py à leur contenu.", sourceRunnerExit: "Code de sortie", sourceRunnerStdout: "Sortie", sourceRunnerStderr: "Erreurs",
+    sourceRunnerTitle: "Tests des fichiers source dans le runner isolé", sourceRunnerHint: "Tests facultatifs de fichiers Python uniquement. Maximum 20 fichiers et 256 Ko. Aucun déploiement ni changement en production.", sourceRunnerPlaceholder: `{ "main.py": "print('NOVA isolated test')" }`, sourceRunnerRun: "Envoyer au test isolé", sourceRunnerRefresh: "Actualiser le résultat", sourceRunnerQueued: "Test ajouté à la file", sourceRunnerPending: "Test en attente", sourceRunnerDone: "Test terminé", sourceRunnerError: "Échec du test des fichiers", sourceRunnerInvalid: "Saisissez un objet JSON associant des chemins .py à leur contenu.", sourceRunnerExit: "Code de sortie", sourceRunnerStdout: "Sortie", sourceRunnerStderr: "Erreurs",
   },
   en: {
     title: "NOVA Developer",
@@ -72,7 +72,7 @@ const copy = {
     stageTitle: "Current implementation stage",
     stageText: "An internal test workspace is available to build company-only modules, fields and records. It uses safe declarative configuration rather than arbitrary code execution and cannot change NOVA Core or other companies.",
     min: "Please describe the request (at least 10 characters).",
-    sourceRunnerTitle: "Isolated source-file tests", sourceRunnerHint: "Optional tests for Python files only. Maximum 20 files and 256 KiB. This does not publish files or change production.", sourceRunnerPlaceholder: '{ "main.py": "print(\\"NOVA isolated test\\")" }', sourceRunnerRun: "Queue isolated tests", sourceRunnerRefresh: "Refresh test result", sourceRunnerQueued: "Test job queued", sourceRunnerPending: "Test is queued", sourceRunnerDone: "Test completed", sourceRunnerError: "Source tests failed", sourceRunnerInvalid: "Enter a JSON object mapping .py file paths to their contents.", sourceRunnerExit: "Exit code", sourceRunnerStdout: "Output", sourceRunnerStderr: "Errors",
+    sourceRunnerTitle: "Isolated source-file tests", sourceRunnerHint: "Optional tests for Python files only. Maximum 20 files and 256 KiB. This does not publish files or change production.", sourceRunnerPlaceholder: `{ "main.py": "print('NOVA isolated test')" }`, sourceRunnerRun: "Queue isolated tests", sourceRunnerRefresh: "Refresh test result", sourceRunnerQueued: "Test job queued", sourceRunnerPending: "Test is queued", sourceRunnerDone: "Test completed", sourceRunnerError: "Source tests failed", sourceRunnerInvalid: "Enter a JSON object mapping .py file paths to their contents.", sourceRunnerExit: "Exit code", sourceRunnerStdout: "Output", sourceRunnerStderr: "Errors",
   },
 };
 
@@ -351,9 +351,9 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
                       <button type="button" disabled={Boolean(busy)} onClick={() => runSourceTests(item)}>
                         <ShieldCheck size={14}/>{busy === item.id + "source-test" ? t.sending : t.sourceRunnerRun}
                       </button>
-                      <button type="button" disabled={Boolean(busy)} onClick={() => refreshSourceTest(item)}>
+                      {(sourceTestResults[item.id] || item.proposed_plan?.isolated_source_test) && <button type="button" disabled={Boolean(busy)} onClick={() => refreshSourceTest(item)}>
                         <RefreshCw size={14}/>{busy === item.id + "source-refresh" ? t.sending : t.sourceRunnerRefresh}
-                      </button>
+                      </button>}
                     </div>
                     {(sourceTestResults[item.id] || item.proposed_plan?.isolated_source_test) && (
                       <div style={{display:"grid",gap:5}}>

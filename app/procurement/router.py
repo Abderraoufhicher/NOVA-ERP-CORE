@@ -81,11 +81,7 @@ def require_membership(
             detail="You are not an active member of this company",
         )
 
-    if (
-        allowed_roles is not None
-        and membership.role not in allowed_roles
-        and membership.role != "company_admin_limited"
-    ):
+    if allowed_roles is not None and membership.role not in allowed_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to perform this action",
@@ -142,7 +138,7 @@ def has_company_module_permission(membership: CompanyMembership, module_key: str
     """Whether a member has explicit visibility (or delegated admin read access)."""
     if membership.role in {"company_admin", "company_admin_limited"}:
         return True
-    return membership.visible_modules is None or module_key in membership.visible_modules
+    return membership.visible_modules is not None and module_key in membership.visible_modules
 
 
 def get_supplier_or_404(

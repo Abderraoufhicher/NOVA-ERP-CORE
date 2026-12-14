@@ -260,6 +260,14 @@ def test_limited_admin_can_assign_only_modules_delegated_by_primary_admin(member
     )
     assert escalation.status_code == 403
 
+    read_only_assignment = client.patch(
+        f"/procurement/companies/{company_id}/members/{employee_membership_id}/module-access",
+        json={"visible_modules": ["banking"], "editable_modules": []},
+    )
+    assert read_only_assignment.status_code == 200
+    assert read_only_assignment.json()["visible_modules"] == ["banking"]
+    assert read_only_assignment.json()["editable_modules"] == []
+
 
 def test_limited_admin_without_delegation_cannot_access_employee_management(member_client):
     client, engine, actor_state, company_id, delegated_id, _employee_id = member_client

@@ -570,12 +570,27 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const hasDelegatedFullModuleVisibility = currentMembershipRole === "company_full_viewer";
   const canViewAllCompanyModules = isPlatformOwner || isCompanyOwner || hasDelegatedFullModuleVisibility;
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
-  const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  const visibleSections = sections.filter((section) =>
-    (section.id !== "platformAdministration" || isPlatformOwner) &&
-    (section.id !== "companyAdministration" || canAdministerCompany || isPlatformOwner) &&
-    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewAllCompanyModules || canViewFinance)
-  );
+
+  // Ordinary company users see only the modules associated with their department role.
+  // The company owner and explicitly delegated full-view members can see every company
+  // module; only the platform owner can see platform-wide administration.
+  const ROLE_SECTION_ACCESS = {
+    company_admin_limited: ["dashboard", "employees", "companyAdministration"],
+    procurement_manager: ["dashboard", "copilot", "vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "paymentTerms", "procurementReports", "agentReports", "agents", "production", "quality"],
+    procurement_user: ["dashboard", "copilot", "vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms"],
+    requester: ["dashboard", "purchaseOrders"],
+    viewer: ["dashboard"],
+    accounts_manager: ["dashboard", "sales", "customerService", "accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests", "accountingAIAudit"],
+    accounts_clerk: ["dashboard", "sales", "accounts", "generalLedger", "receivables", "banking", "chequeRequests"],
+    hr_manager: ["dashboard", "employees", "humanResources", "payrollExpenses"],
+  };
+
+  const visibleSections = sections.filter((section) => {
+    if (section.id === "platformAdministration") return isPlatformOwner;
+    if (section.id === "companyAdministration") return isPlatformOwner || canAdministerCompany;
+    if (canViewAllCompanyModules) return true;
+    return (ROLE_SECTION_ACCESS[currentMembershipRole] || ["dashboard"]).includes(section.id);
+  });
 
   async function loadCompanies() {
     setLoading(true);

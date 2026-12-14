@@ -114,6 +114,18 @@ class StoreOut(BaseModel):
     owner_id: int
 
 
+class PublicStoreOut(BaseModel):
+    """Allowlisted fields intended for the public, approved-store catalogue."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str | None
+    city: str
+    phone: str
+
+
 class ProductCreate(BaseModel):
     name: str = Field(min_length=1, max_length=150)
     description: str | None = None
@@ -134,6 +146,20 @@ class ProductOut(BaseModel):
     unit: str
     price: float
     stock_qty: int
+
+
+class PublicProductOut(BaseModel):
+    """Public catalogue fields; internal inventory quantities stay private."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    store_id: int
+    name: str
+    description: str | None
+    category: str
+    unit: str
+    price: float
 
 
 class OrderItemIn(BaseModel):

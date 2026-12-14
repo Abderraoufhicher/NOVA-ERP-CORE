@@ -77,7 +77,7 @@ def member_client():
         db.commit()
         company_id = company.id
 
-    actor_state = {"user": actor}
+    actor_state = {"user": load_user(engine, 7001)}
     application = FastAPI()
     application.include_router(members_router)
     application.dependency_overrides[get_db] = override_get_db

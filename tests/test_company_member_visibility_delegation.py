@@ -150,3 +150,76 @@ def next_membership_id(engine, company_id, user_id):
 def load_user(engine, user_id):
     with Session(engine) as db:
         return db.get(User, user_id)
+
+
+def test_company_admin_can_assign_employee_multiple_modules_and_read_only_scope(member_client):
+    client, engine, _actor_state, company_id, _delegated_id, employee_id = member_client
+    membership_id = next_membership_id(engine, company_id, employee_id)
+
+    response = client.patch(
+        f"/procurement/companies/{company_id}/members/{membership_id}/module-access",
+        json={
+            "visible_modules": ["accounts", "inventory", "procurement"],
+            "editable_modules": ["procurement"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["visible_modules"] == ["accounts", "inventory", "procurement"]
+    assert response.json()["editable_modules"] == ["procurement"]
+
+
+def test_module_access_rejects_edit_permission_without_visibility(member_client):
+    client, engine, _actor_state, company_id, _delegated_id, employee_id = member_client
+    membership_id = next_membership_id(engine, company_id, employee_id)
+
+    response = client.patch(
+        f"/procurement/companies/{company_id}/members/{membership_id}/module-access",
+        json={
+            "visible_modules": ["inventory"],
+            "editable_modules": ["accounts"],
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_limited_admin_can_assign_modules_only_after_primary_admin_delegates(member_client):
+    client, engine, actor_state, company_id, delegated_id, employee_id = member_client
+    delegated_membership_id = next_membership_id(engine, company_id, delegated_id)
+    employee_membership_id = next_membership_id(engine, company_id, employee_id)
+
+    denied = client.patch(
+        f"/procurement/companies/{company_id}/members/{employee_membership_id}/module-access",
+        json={"visible_modules": ["inventory"], "editable_modules": []},
+    )
+    assert denied.status_code == 403
+
+    granted = client.patch(
+        f"/procurement/companies/{company_id}/members/{delegated_membership_id}/module-admin-delegation",
+        json={"can_manage_member_modules": True},
+    )
+    assert granted.status_code == 200
+    assert granted.json()["can_manage_member_modules"] is True
+
+    actor_state["user"] = load_user(engine, delegated_id)
+    assigned = client.patch(
+        f"/procurement/companies/{company_id}/members/{employee_membership_id}/module-access",
+        json={"visible_modules": ["inventory", "accounts"], "editable_modules": ["inventory"]},
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["visible_modules"] == ["inventory", "accounts"]
+    assert assigned.json()["editable_modules"] == ["inventory"]
+
+
+def test_limited_admin_cannot_grant_module_assignment_delegation(member_client):
+    client, engine, actor_state, company_id, delegated_id, employee_id = member_client
+    delegated_membership_id = next_membership_id(engine, company_id, delegated_id)
+    actor_state["user"] = load_user(engine, delegated_id)
+
+    response = client.patch(
+        f"/procurement/companies/{company_id}/members/{delegated_membership_id}/module-admin-delegation",
+        json={"can_manage_member_modules": True},
+    )
+
+    assert response.status_code == 403

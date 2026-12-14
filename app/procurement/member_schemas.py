@@ -78,12 +78,3 @@ class MembershipInviteOut(BaseModel):
     membership: MembershipOut
     message: str
     invitation_sent: bool = False
-
-
-class MembershipModuleAccessUpdate(BaseModel):
-    visible_modules: list[str] = Field(default_factory=list, max_length=40)
-    editable_modules: list[str] = Field(default_factory=list, max_length=40)
-
-
-class MembershipModuleAdminDelegationUpdate(BaseModel):
-    can_manage_member_modules: bool

@@ -8,7 +8,6 @@ from uuid import uuid4
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    JSON,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -79,9 +78,6 @@ class CompanyMembership(Base):
     can_approve_awards: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
-    visible_modules: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    editable_modules: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    can_manage_member_modules: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
     )

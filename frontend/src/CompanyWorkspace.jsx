@@ -15,6 +15,9 @@ import {
   MoreHorizontal,
   X,
   FileCheck,
+  Factory,
+  ClipboardCheck,
+  Headset,
   Calculator,
   Scale,
   CalendarCheck,
@@ -304,9 +307,9 @@ const currencies = [
 
 
 const EXTRA_SECTION_LABELS = {
-  ar: { awards: "قرارات الترسية", companyModules: "وحدات الشركة", accountingAIAudit: "التدقيق المحاسبي بالذكاء الاصطناعي" },
-  fr: { awards: "Décisions d’attribution", companyModules: "Modules de l’entreprise", accountingAIAudit: "Audit comptable IA" },
-  en: { awards: "Award Decisions", companyModules: "Company Modules", accountingAIAudit: "AI Accounting Audit" },
+  ar: { awards: "قرارات الترسية", companyModules: "وحدات الشركة", production: "الإنتاج", quality: "إدارة الجودة", customerService: "خدمة العملاء", accountingAIAudit: "التدقيق المحاسبي بالذكاء الاصطناعي" },
+  fr: { awards: "Décisions d’attribution", companyModules: "Modules de l’entreprise", production: "Production", quality: "Gestion de la qualité", customerService: "Service client", accountingAIAudit: "Audit comptable IA" },
+  en: { awards: "Award Decisions", companyModules: "Company Modules", production: "Production", quality: "Quality Management", customerService: "Customer Service", accountingAIAudit: "AI Accounting Audit" },
 };
 
 const sections = [
@@ -344,6 +347,9 @@ const sections = [
   },
   { id: "awards", icon: FileCheck, label: "awards", mobile: false },
   { id: "companyModules", icon: Boxes, label: "companyModules", mobile: false },
+  { id: "production", icon: Factory, label: "production", mobile: false },
+  { id: "quality", icon: ClipboardCheck, label: "quality", mobile: false },
+  { id: "customerService", icon: Headset, label: "customerService", mobile: false },
   {
     id: "purchaseOrders",
     icon: FileCheck,
@@ -449,7 +455,7 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "production", "quality", "customerService", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
@@ -668,6 +674,9 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} />;
       case "awards": return <AwardsWorkspace company={selectedCompany} language={language} />;
       case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
+      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} />;
+      case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} />;
+      case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} />;
       case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
       case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

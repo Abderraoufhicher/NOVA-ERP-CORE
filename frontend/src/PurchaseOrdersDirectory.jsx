@@ -781,6 +781,7 @@ export default function PurchaseOrdersDirectory({
   }, [baseFilteredOrders, filter, sortOrder, sortColumn, sortDirection, supplierById]);
 
   async function handleIssue(order) {
+    if (readOnly) return;
     setError("");
     setNotice("");
 
@@ -847,6 +848,7 @@ export default function PurchaseOrdersDirectory({
   }
 
   function handleEditSelected() {
+    if (readOnly) return;
     const chosen = selectedOrders();
     if (chosen.length !== 1) { setNotice(language === "ar" ? "حدد أمراً واحداً فقط للتعديل." : "Select exactly one purchase order to edit."); return; }
     if (chosen[0].source !== "manual") { setNotice(language === "ar" ? "أوامر RFQ مرتبطة بالترسية المعتمدة؛ عدّل العرض من مسار طلب الأسعار." : "RFQ orders remain linked to the approved award. Edit the source quotation in the RFQ workflow."); return; }
@@ -855,6 +857,7 @@ export default function PurchaseOrdersDirectory({
   }
 
   async function handleCancelSelected() {
+    if (readOnly) return;
     const chosen = selectedOrders().filter((order) => ["draft", "issued"].includes(order.status));
     if (!chosen.length) { setNotice(language === "ar" ? "حدد مسودة أو أمراً صادراً لإلغائه." : "Select a draft or issued purchase order to cancel."); return; }
     const reason = window.prompt(language === "ar" ? "اكتب سبب الإلغاء (3 أحرف على الأقل):" : "Cancellation reason (at least 3 characters):");
@@ -870,12 +873,14 @@ export default function PurchaseOrdersDirectory({
   }
 
   function handleIssueSelected() {
+    if (readOnly) return;
     const chosen = selectedOrders();
     if (chosen.length !== 1 || chosen[0].status !== "draft") { setNotice(language === "ar" ? "حدد مسودة واحدة لإصدارها." : "Select exactly one draft to issue."); return; }
     setIssueFormId(chosen[0].id); setIssueFormSource(chosen[0].source); setIssueComment("");
   }
 
   function handleSendSupplierConfirmation() {
+    if (readOnly) return;
     const chosen = selectedOrders();
     if (chosen.length !== 1) { setNotice(language === "ar" ? "حدد أمراً واحداً لإرسال تفاصيله للمورد." : "Select exactly one order to email to its supplier."); return; }
     const order = chosen[0]; const supplier = supplierById.get(order.supplier_id); const email = order.supplier_email_snapshot || supplier?.email;
@@ -1004,18 +1009,18 @@ export default function PurchaseOrdersDirectory({
 
   return (
     <>
-      <style>{styles}</style>
+      <style>{styles}{".nova-po-directory.read-only .nova-po-subcommand,.nova-po-directory.read-only .nova-po-directory-actions{display:none!important}"}</style>
 
-      <section className="nova-po-directory" dir={rtl ? "rtl" : "ltr"}>
+      <section className={`nova-po-directory${readOnly ? " read-only" : ""}`} dir={rtl ? "rtl" : "ltr"}>
         <div className="nova-po-directory-filters" role="tablist" aria-label={(NOVA_MODULE_TITLES[language]?.purchaseOrders || t.title)}>
           <button type="button" role="tab" aria-selected={workspaceView === "orders"} className={workspaceView === "orders" ? "nova-po-directory-btn active" : "nova-po-directory-btn"} onClick={() => setWorkspaceView("orders")}>{t.workspaceOrders}</button>
           <button type="button" role="tab" aria-selected={workspaceView === "requests"} className={workspaceView === "requests" ? "nova-po-directory-btn active" : "nova-po-directory-btn"} onClick={() => setWorkspaceView("requests")}>{t.workspaceRequests}</button>
         </div>
         {workspaceView === "orders" ? <>
         <div className="nova-po-command" role="toolbar" aria-label={t.erp.menu[0]}>
-          <button type="button" onClick={handleEditSelected} title={t.erp.save}><Save size={13}/>{t.erp.save}</button>
-          <button type="button" onClick={()=>{setEditingOrder(null);setShowForm(true);}}><Plus size={13}/>{t.erp.new}</button>
-          <button type="button" onClick={handleCancelSelected} disabled={saving} title={t.erp.del}><Trash2 size={13}/>{t.erp.del}</button>
+          {!readOnly && <button type="button" onClick={handleEditSelected} title={t.erp.save}><Save size={13}/>{t.erp.save}</button>
+          {!readOnly && <button type="button" onClick={()=>{setEditingOrder(null);setShowForm(true);}}><Plus size={13}/>{t.erp.new}</button>}
+          {!readOnly && <button type="button" onClick={handleCancelSelected} disabled={saving} title={t.erp.del}><Trash2 size={13}/>{t.erp.del}</button>}
           {["Purchase order","Purchase","Receive","Invoice"].map((key,i)=><button type="button" key={key} onClick={()=>{if(key==="Invoice" && onOpenAccounts){onOpenAccounts();return;}if(key==="Receive"&&onOpenInventory){onOpenInventory();return;}setActiveCommandTab(key);}} aria-pressed={activeCommandTab===key}>{t.erp.menu[i]}<ChevronDown size={11}/></button>)}
           <span className="spacer"/>
           <button type="button" onClick={()=>document.getElementById("nova-po-filter")?.focus()} aria-label={t.erp.search}><Search size={15}/></button>
@@ -1024,8 +1029,8 @@ export default function PurchaseOrdersDirectory({
 
         </div>
         <DocumentActionBar language={language} selectedLabel={selectedOrders().length === 1 ? (selectedOrders()[0].po_number || "") : ""} onView={selectedOrders().length === 1 ? () => handleViewOrder(selectedOrders()[0]) : undefined} onDownload={selectedOrders().length === 1 ? () => printPurchaseOrder(selectedOrders()[0], company, language, true) : undefined} onPrint={selectedOrders().length === 1 ? () => printPurchaseOrder(selectedOrders()[0], company, language, false) : undefined} disabled={selectedOrders().length !== 1 || Boolean(viewLoadingId)} />
-        {activeCommandTab==="Purchase order" && <div className="nova-po-subcommand"><button type="button" onClick={handleIssueSelected}>{t.issue}</button></div>}
-        {activeCommandTab==="Purchase" && <div className="nova-po-subcommand">
+        {!readOnly && activeCommandTab==="Purchase order" && <div className="nova-po-subcommand"><button type="button" onClick={handleIssueSelected}>{t.issue}</button></div>}
+        {!readOnly && activeCommandTab==="Purchase" && <div className="nova-po-subcommand">
           {t.erp.groups.map(([heading,...items],groupIndex)=><div key={heading}><strong>{heading}</strong>{items.map((item,itemIndex)=><button type="button" key={item} onClick={()=>{if(groupIndex===0){setEditingOrder(null);setShowForm(true);}else if(groupIndex===1&&itemIndex===0){handleIssueSelected();}else if(groupIndex===1&&itemIndex===1){handleCancelSelected();}else if(groupIndex===2&&itemIndex===0){handleSendSupplierConfirmation();}else if(groupIndex===2&&itemIndex===1){setFilter("issued");setViewName("Issued orders");}}}>{item}</button>)}</div>)}
         </div>}
         <div className="nova-po-list-title"><h2>{t.erp.allOrders}</h2><select value={viewName} onChange={e=>{const value=e.target.value;setViewName(value);setFilter(value==="Draft orders"?"draft":value==="Issued orders"?"issued":"all");}}><option value="My view">{t.erp.myView}</option><option value="All orders">{t.erp.allView}</option><option value="Draft orders">{t.erp.draftView}</option><option value="Issued orders">{t.erp.issuedView}</option></select></div>
@@ -1080,7 +1085,7 @@ export default function PurchaseOrdersDirectory({
           </div>
         )}
 
-        {showForm && (
+        {!readOnly && showForm && (
           <ManualPurchaseOrderForm
             company={company}
             language={language}
@@ -1090,7 +1095,7 @@ export default function PurchaseOrdersDirectory({
           />
         )}
 
-        {issueFormId && (() => {
+        {!readOnly && issueFormId && (() => {
           const issueOrder = allOrders.find((order) => order.id === issueFormId);
           if (!issueOrder) return null;
           return (

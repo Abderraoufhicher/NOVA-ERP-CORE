@@ -728,22 +728,28 @@ def create_credit_note(company_id: str, payload: CreditNoteCreate,
 def issue_credit_note(company_id: str, credit_note_id: str,
                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user, write=True)
+    # Lock the source invoice first, matching credit-note creation and avoiding lock inversion.
+    probe = db.scalar(select(ARCreditNote).where(
+        ARCreditNote.company_id == company_id, ARCreditNote.id == credit_note_id
+    ))
+    if probe is None:
+        raise HTTPException(404, "Credit note not found")
+    invoice = db.scalar(select(ARInvoice).where(
+        ARInvoice.company_id == company_id, ARInvoice.id == probe.invoice_id
+    ).with_for_update())
     row = db.scalar(select(ARCreditNote).where(
         ARCreditNote.company_id == company_id, ARCreditNote.id == credit_note_id
     ).with_for_update())
     if row is None:
         raise HTTPException(404, "Credit note not found")
+    if invoice is None or row.invoice_id != invoice.id or invoice.status != "posted" or invoice.customer_id != row.customer_id:
+        raise HTTPException(409, "The original posted invoice is no longer valid")
     if row.status == "pending_post":
         return {"id": row.id, "status": row.status, "journal_entry_id": row.journal_entry_id}
     if row.status != "draft":
         raise HTTPException(409, "Only draft credit notes can be issued")
     if row.created_by == user.id:
         raise HTTPException(403, "A different authorized finance user must approve the credit note")
-    invoice = db.scalar(select(ARInvoice).where(
-        ARInvoice.company_id == company_id, ARInvoice.id == row.invoice_id
-    ).with_for_update())
-    if invoice is None or invoice.status != "posted" or invoice.customer_id != row.customer_id:
-        raise HTTPException(409, "The original posted invoice is no longer valid")
     # Revalidate capacity at approval time; draft credit notes reserve quantity and value.
     other_notes = db.scalars(select(ARCreditNote).where(
         ARCreditNote.company_id == company_id, ARCreditNote.invoice_id == invoice.id,

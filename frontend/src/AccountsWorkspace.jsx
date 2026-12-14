@@ -504,7 +504,7 @@ function updateInvoiceDate(value) {
     `}</style>
     <div className="nova-accounts-head"><div><h2>{(NOVA_MODULE_TITLES[language]?.accounts || t.title)}</h2><p>{t.subtitle}</p></div><button onClick={load} disabled={loading}><RefreshCw size={14}/> {t.refresh}</button></div>
     <DocumentActionBar language={language} selectedLabel={selectedInvoice ? (t.invoiceNo + ": " + selectedInvoice.invoice_number) : ""} onView={selectedInvoice ? () => openFile(selectedInvoice, "view") : undefined} onDownload={selectedInvoice ? () => openFile(selectedInvoice, "download") : undefined} onPrint={selectedInvoice ? () => openFile(selectedInvoice, "print") : undefined} />
-    <AccountingAIAuditPanel company={company} language={language} userRole={userRole} />
+    <AccountingAIAuditPanel key={company?.id || "no-company"} company={company} language={language} userRole={userRole} />
     {error && <div className="nova-accounts-alert">{error}</div>}
     {notice && <div className="nova-accounts-alert" style={{color:"var(--success,#239c70)",background:"rgba(35,165,110,.09)"}}>{notice}</div>}
     <div className="nova-accounts-panel">

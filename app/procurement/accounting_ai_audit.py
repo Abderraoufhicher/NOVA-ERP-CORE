@@ -11,6 +11,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 import json
+import math
 import os
 
 import httpx
@@ -41,6 +42,17 @@ router = APIRouter(
 READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
 WRITE_ROLES = ("company_admin", "accounts_manager")
 MONEY_TOLERANCE = Decimal("0.0001")
+
+
+def _valid_confidence(value: Any) -> bool:
+    """Validate numeric confidence without allowing malformed huge values to crash parsing."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+    return math.isfinite(number) and 0.0 <= number <= 1.0
 
 
 class AccountingAuditFinding(Base):
@@ -319,29 +331,60 @@ def _request_agent_assessments(
     *, force: bool = False, limit: int = 100,
 ) -> dict[str, Any]:
     """Send minimal, company-scoped findings to the existing authenticated shared ASI:One bridge."""
-    bridge_url = (os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL") or os.getenv("NOVA_AGENT_BRIDGE_URL", "")).strip().rstrip("/")
-    bridge_token = (os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN") or os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "")).strip()
+    bridge_url = (
+        os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_URL")
+        or os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_URL")
+        or os.getenv("NOVA_AGENT_BRIDGE_URL", "")
+    ).strip().rstrip("/")
+    bridge_token = (
+        os.getenv("NOVA_ACCOUNTING_AUDIT_BRIDGE_TOKEN")
+        or os.getenv("NOVA_ACCOUNTING_AGENT_BRIDGE_TOKEN")
+        or os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "")
+    ).strip()
     if not bridge_url.startswith("https://") or len(bridge_token) < 32:
         return {"status": "not_configured", "assessments": []}
-    candidates = db.scalars(select(AccountingAuditFinding).where(
-        AccountingAuditFinding.company_id == company_id,
-        AccountingAuditFinding.status.in_(("open", "acknowledged")),
-    ).order_by(AccountingAuditFinding.last_seen_at.desc()).limit(500)).all()
-    if not candidates:
-        return {"status": "no_findings", "assessments": []}
+    recently_assessed: set[str] = set()
     if not force:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=6)
         recent = db.scalars(select(AccountingAuditAgentReport).where(
             AccountingAuditAgentReport.company_id == company_id,
             AccountingAuditAgentReport.created_at >= cutoff,
         )).all()
+        # Only individually valid review-ready finding rows suppress a retry.
+        # A partial report may still contain valid rows; malformed rows never suppress.
         recently_assessed = {
             str(item.get("finding_id"))
-            for report in recent for item in (report.assessments or [])
-            if isinstance(item, dict) and item.get("finding_id")
+            for report in recent
+            if report.status in ("completed", "partial")
+            for item in (report.assessments or [])
+            if (
+                isinstance(item, dict)
+                and item.get("finding_id")
+                and item.get("agent_key") == report.agent_key
+                and item.get("status") == "review_ready"
+                and bool(str(item.get("summary") or "").strip())
+                and bool(str(item.get("next_action") or "").strip())
+                and item.get("human_review_required") is True
+                and _valid_confidence(item.get("confidence"))
+            )
         }
-        candidates = [row for row in candidates if row.id not in recently_assessed]
-    findings = candidates[:max(1, min(limit, 100))]
+    candidate_query = select(AccountingAuditFinding).where(
+        AccountingAuditFinding.company_id == company_id,
+        AccountingAuditFinding.status.in_(("open", "acknowledged")),
+    )
+    # Apply suppression in SQL before the cap. Otherwise 500 recently assessed
+    # findings at the head of the list can starve older, unassessed findings.
+    if recently_assessed:
+        candidate_query = candidate_query.where(
+            AccountingAuditFinding.id.notin_(recently_assessed)
+        )
+    candidates = db.scalars(
+        candidate_query.order_by(AccountingAuditFinding.last_seen_at.desc()).limit(500)
+    ).all()
+    if not candidates:
+        return {"status": "no_findings" if not recently_assessed else "no_new_findings", "assessments": []}
+    # The bridge validates a maximum of 30 findings per assessment request.
+    findings = candidates[:max(1, min(limit, 30))]
     if not findings:
         return {"status": "no_new_findings", "assessments": []}
     request_id = "NOVA-ACCOUNTING-" + uuid4().hex[:16].upper()
@@ -365,56 +408,191 @@ def _request_agent_assessments(
                 "language": language if language in ("ar", "en", "fr") else "ar",
                 "findings": evidence,
             },
-            timeout=httpx.Timeout(45.0, connect=5.0),
+            # The shared ASI:One bridge allows up to 75 seconds for its model response.
+            # Keep the caller's read timeout above that ceiling so NOVA can persist the result.
+            timeout=httpx.Timeout(120.0, connect=5.0),
         )
         response.raise_for_status()
         result = response.json()
     except (httpx.HTTPError, ValueError):
         import logging
         logging.getLogger("nova.accounting_ai_audit").exception(
-            "Fetch.ai accounting assessment failed for company=%s", company_id
+            "ASI:One accounting assessment failed for company=%s", company_id
         )
         return {"status": "unavailable", "request_id": request_id, "assessments": []}
+    if not isinstance(result, dict):
+        return {"status": "invalid_response", "request_id": request_id, "assessments": []}
     items = result.get("assessments")
     if not isinstance(items, list):
         return {"status": "invalid_response", "request_id": request_id, "assessments": []}
     now = datetime.now(timezone.utc)
     saved = []
+    # The bridge groups the four specialist roles. The manager is persisted
+    # separately below from management_summary to avoid duplicate report keys.
     allowed_agents = {
-        "ledger_auditor", "invoice_match_auditor",
-        "bank_reconciliation_auditor", "tax_auditor",
+        "ledger_auditor",
+        "invoice_match_auditor",
+        "bank_reconciliation_auditor",
+        "tax_auditor",
     }
+    saved_agent_keys: set[str] = set()
+    malformed_groups = False
     for item in items:
         if not isinstance(item, dict):
+            malformed_groups = True
             continue
         agent_key = str(item.get("agent_key") or "")
         if agent_key not in allowed_agents:
+            malformed_groups = True
             continue
+        if agent_key in saved_agent_keys:
+            malformed_groups = True
+            continue
+        saved_agent_keys.add(agent_key)
+        malformed_payload = False
         try:
             assessment_rows = json.loads(item.get("assessment_json") or "[]")
         except (TypeError, ValueError):
             assessment_rows = []
+            malformed_payload = True
         try:
             caveats = json.loads(item.get("caveats_json") or "[]")
         except (TypeError, ValueError):
             caveats = []
+            malformed_payload = True
         if not isinstance(assessment_rows, list):
             assessment_rows = []
+            malformed_payload = True
         if not isinstance(caveats, list):
             caveats = []
+            malformed_payload = True
+        report_status = str(item.get("status") or "unavailable").lower()
+        if report_status not in ("completed", "partial", "unavailable"):
+            report_status = "partial"
+        expected_ids = {
+            row.id for row in findings if row.agent_key == agent_key
+        }
+        validated_rows = []
+        seen_finding_ids: set[str] = set()
+        # An empty result is valid for a specialist with no assigned findings.
+        # The expected-ID coverage check below flags empty results when work existed.
+        malformed_rows = False
+        for assessment in assessment_rows:
+            if not isinstance(assessment, dict):
+                malformed_rows = True
+                continue
+            finding_id = str(assessment.get("finding_id") or "")
+            if finding_id in seen_finding_ids:
+                malformed_rows = True
+                continue
+            seen_finding_ids.add(finding_id)
+            summary_text = str(assessment.get("summary") or "").strip()
+            next_action = str(assessment.get("next_action") or "").strip()
+            confidence = assessment.get("confidence")
+            confidence_valid = _valid_confidence(confidence)
+            valid = (
+                finding_id in expected_ids
+                and assessment.get("agent_key") == agent_key
+                and assessment.get("status") == "review_ready"
+                and bool(summary_text)
+                and bool(next_action)
+                and assessment.get("human_review_required") is True
+                and confidence_valid
+            )
+            if valid:
+                validated_rows.append(assessment)
+            else:
+                malformed_rows = True
+        validated_finding_ids = {str(row.get("finding_id")) for row in validated_rows}
+        if (
+            malformed_payload
+            or not str(item.get("summary") or "").strip()
+            or malformed_rows
+            or len(validated_rows) != len(assessment_rows)
+            or validated_finding_ids != expected_ids
+        ):
+            # A bridge group is complete only when every finding assigned to
+            # this specialist is represented by a valid review-ready row.
+            report_status = "partial"
         row = AccountingAuditAgentReport(
             company_id=company_id, request_id=request_id, agent_key=agent_key,
-            status=str(item.get("status") or "unavailable"),
+            status=report_status,
             summary=str(item.get("summary") or "")[:3000],
-            assessments=assessment_rows[:100], caveats=caveats[:50],
+            assessments=validated_rows[:100], caveats=caveats[:50],
             created_at=now,
         )
         db.add(row)
         saved.append(row)
+
+    # Every specialist role must be represented, including explicit empty
+    # reports when there were no findings for that role. A missing group is
+    # not evidence of a successful assessment.
+    missing_agents = allowed_agents - saved_agent_keys
+    for agent_key in sorted(missing_agents):
+        expected_ids = [row.id for row in findings if row.agent_key == agent_key]
+        # A role with no findings has no report obligation for this request.
+        # Missing a role that had findings is an incomplete specialist response.
+        if not expected_ids:
+            continue
+        row = AccountingAuditAgentReport(
+            company_id=company_id, request_id=request_id, agent_key=agent_key,
+            status="partial",
+            summary="The bridge omitted this specialist group while findings required assessment.",
+            assessments=[], caveats=["Specialist group was absent from the bridge response."],
+            created_at=now,
+        )
+        db.add(row)
+        saved.append(row)
+
+    # The shared ASI:One bridge returns a separate management_summary alongside
+    # the four specialist groups. Persist it as the fifth logical role.
+    management_summary = str(result.get("management_summary") or "").strip()[:4000]
+    bridge_status = str(result.get("status") or "partial").lower()
+    if bridge_status not in ("completed", "partial", "unavailable"):
+        bridge_status = "partial"
+    missing_required_agents = {
+        agent_key for agent_key in missing_agents
+        if any(row.agent_key == agent_key for row in findings)
+    }
+    specialist_reports_complete = (
+        not malformed_groups
+        and not missing_required_agents
+        and all(row.status == "completed" for row in saved if row.agent_key != "accounting_audit_manager")
+    )
+    manager_status = (
+        "completed"
+        if bridge_status == "completed" and management_summary and specialist_reports_complete
+        else "unavailable" if bridge_status == "unavailable"
+        else "partial"
+    )
+    manager_report = AccountingAuditAgentReport(
+        company_id=company_id,
+        request_id=request_id,
+        agent_key="accounting_audit_manager",
+        status=manager_status,
+        summary=management_summary or "ASI:One did not return a management summary for this assessment.",
+        assessments=[],
+        caveats=[
+            "Management summary is based only on the supplied deterministic findings.",
+            "Human review and authorization are required for every corrective action.",
+        ],
+        created_at=now,
+    )
+    db.add(manager_report)
+    saved.append(manager_report)
     db.commit()
+    # Never report an overall success when the manager summary is absent or
+    # any returned specialist group is incomplete.
+    overall_status = bridge_status
+    if bridge_status != "unavailable" and (
+        malformed_groups
+        or not management_summary
+        or any(row.status != "completed" for row in saved if row.agent_key != "accounting_audit_manager")
+    ):
+        overall_status = "partial"
     return {
         "request_id": request_id,
-        "status": str(result.get("status") or "partial"),
+        "status": overall_status,
         "assessments": [{
             "agent_key": row.agent_key, "status": row.status,
             "summary": row.summary, "assessments": row.assessments,
@@ -434,11 +612,19 @@ def run_accounting_audit(
     if db.get(Company, company_id) is None:
         raise HTTPException(404, "Company not found")
     result = _run_and_persist(db, company_id, trigger="manual")
-    result["fetch_ai"] = _request_agent_assessments(db, company_id, language, force=False)
+    asi_one_result = _request_agent_assessments(db, company_id, language, force=False)
+    result["asi_one"] = asi_one_result
+    # Keep the legacy response key for clients that still read it.
+    result["fetch_ai"] = asi_one_result
     return result
 
 
 def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -> dict[str, Any]:
+    # Serialize scans for the same tenant on PostgreSQL. Without this lock,
+    # two simultaneous scans can both observe a missing fingerprint and race
+    # to insert it, violating uq_accounting_ai_finding_fingerprint.
+    # SQLite test databases ignore FOR UPDATE; production PostgreSQL enforces it.
+    db.scalar(select(Company.id).where(Company.id == company_id).with_for_update())
     now = datetime.now(timezone.utc)
     detected = _scan_company(db, company_id, now)
     current = {item["fingerprint"] for item in detected}
@@ -466,8 +652,11 @@ def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -
                 row.details["agent_report"] = previous_agent_report
             row.last_seen_at = now
             if row.status == "resolved":
+                # A recurring anomaly is a new open issue; do not retain the
+                # resolution note from the previous occurrence.
                 row.status = "open"
                 row.resolved_at = None
+                row.resolution_note = None
     for row in existing:
         if row.status != "resolved" and row.fingerprint not in current:
             row.status = "resolved"
@@ -481,7 +670,11 @@ def _run_and_persist(db: Session, company_id: str, trigger: str = "scheduled") -
     return {
         "status": "completed", "company_id": company_id, "run_at": now,
         "findings_count": len(detected), "agents_checked": [
-            "ledger_auditor", "invoice_match_auditor", "bank_reconciliation_auditor", "tax_auditor",
+            "accounting_audit_manager",
+            "ledger_auditor",
+            "invoice_match_auditor",
+            "bank_reconciliation_auditor",
+            "tax_auditor",
         ],
     }
 
@@ -535,7 +728,9 @@ def request_accounting_ai_agent_assessment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _member(db, company_id, user)
+    # This action consumes the shared AI service and persists reports; restrict
+    # it to accounts managers and company administrators.
+    _member(db, company_id, user, write=True)
     return _request_agent_assessments(db, company_id, payload.language, force=True)
 
 
@@ -570,9 +765,10 @@ def update_accounting_audit_finding(
         row.resolved_at = datetime.now(timezone.utc)
         row.resolution_note = (payload.note or "").strip() or None
     else:
+        # A non-resolved state must not retain a stale resolution timestamp
+        # or note from an earlier lifecycle of this finding.
         row.resolved_at = None
-        if payload.note is not None:
-            row.resolution_note = payload.note.strip() or None
+        row.resolution_note = (payload.note or "").strip() or None
     db.commit()
     db.refresh(row)
     return _serialize_finding(row)

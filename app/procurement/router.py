@@ -59,6 +59,12 @@ def require_membership(
     allowed_roles: tuple[str, ...] | None = None,
 ) -> CompanyMembership:
     """Verify active company access and optionally restrict roles."""
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The platform owner cannot access private company or tenant data.",
+        )
     set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
@@ -306,6 +312,9 @@ def list_companies(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        return []
     set_actor_context(db, user.id)
     statement = (
         select(Company)

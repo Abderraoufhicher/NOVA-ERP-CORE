@@ -561,15 +561,20 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     window.addEventListener("nova:open-floating-window", openCurrentSection);
     return () => window.removeEventListener("nova:open-floating-window", openCurrentSection);
   }, [selectedCompany, activeSection]);
-  const currentMembershipRole = (user?.company_memberships || []).find(
+  const currentMembership = (user?.company_memberships || []).find(
     (membership) => String(membership.company_id) === String(selectedId) && membership.is_active
-  )?.role || "viewer";
+  );
+  const currentMembershipRole = currentMembership?.role || "viewer";
+  const isPlatformOwner = Boolean(user?.is_platform_owner);
+  const isCompanyOwner = currentMembershipRole === "company_admin";
+  const hasDelegatedFullModuleVisibility = currentMembershipRole === "company_full_viewer";
+  const canViewAllCompanyModules = isPlatformOwner || isCompanyOwner || hasDelegatedFullModuleVisibility;
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
-    (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
+    (section.id !== "platformAdministration" || isPlatformOwner) &&
     (section.id !== "companyAdministration" || canAdministerCompany) &&
-    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewAllCompanyModules || canViewFinance)
   );
 
   async function loadCompanies() {

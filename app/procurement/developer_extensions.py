@@ -787,6 +787,190 @@ def _request_module_blueprint(request: CompanyDevelopmentRequest):
             field("warehouse", {"ar":"المخزن","fr":"Entrepôt","en":"Warehouse"}),
             field("reorder_level", {"ar":"حد إعادة الطلب","fr":"Seuil de réapprovisionnement","en":"Reorder level"}, "number"),
         ]
+    elif any(term in text_value for term in ("production", "manufactur", "work order", "shop floor", "fabrication", "atelier", "تصنيع", "إنتاج", "أمر إنتاج", "أوامر الإنتاج", "ordre de fabrication")):
+        module_name = {"ar": "أوامر الإنتاج", "fr": "Ordres de production", "en": "Production Orders"}[language]
+        fields = [
+            field("order_number", {"ar":"رقم أمر الإنتاج","fr":"N° ordre de production","en":"Production order number"}, required=True),
+            field("product_code", {"ar":"رمز المنتج","fr":"Code produit","en":"Product code"}),
+            field("product_name", {"ar":"اسم المنتج","fr":"Nom du produit","en":"Product name"}, required=True),
+            field("bom_reference", {"ar":"مرجع قائمة المواد","fr":"Référence nomenclature","en":"Bill of materials reference"}),
+            field("planned_quantity", {"ar":"الكمية المخططة","fr":"Quantité prévue","en":"Planned quantity"}, "number", True),
+            field("completed_quantity", {"ar":"الكمية المنجزة","fr":"Quantité terminée","en":"Completed quantity"}, "number"),
+            field("scrap_quantity", {"ar":"كمية الهالك","fr":"Quantité rebutée","en":"Scrap quantity"}, "number"),
+            field("unit", {"ar":"الوحدة","fr":"Unité","en":"Unit"}),
+            field("warehouse", {"ar":"المخزن","fr":"Entrepôt","en":"Warehouse"}),
+            field("priority", {"ar":"الأولوية","fr":"Priorité","en":"Priority"}, "select", options=["Low","Normal","High","Urgent"]),
+            field("planned_start", {"ar":"تاريخ البدء المخطط","fr":"Début prévu","en":"Planned start"}, "date"),
+            field("due_date", {"ar":"تاريخ التسليم","fr":"Date d'échéance","en":"Due date"}, "date", True),
+            field("status", {"ar":"حالة الإنتاج","fr":"Statut de production","en":"Production status"}, "select", True, ["Draft","Planned","Released","In progress","On hold","Completed","Cancelled"]),
+            field("supervisor", {"ar":"مشرف الإنتاج","fr":"Superviseur","en":"Production supervisor"}),
+            field("notes", {"ar":"ملاحظات","fr":"Notes","en":"Notes"}),
+        ]
+        related_modules = [
+            {
+                "name": {"ar":"عمليات ومراحل الإنتاج","fr":"Opérations de production","en":"Production Operations"}[language],
+                "description": {"ar":"تتبع مراحل التشغيل ومراكز العمل والكميات المنجزة","fr":"Suivi des opérations, postes de charge et quantités","en":"Track production steps, work centers and completed quantities"}[language],
+                "fields": [
+                    field("order_number", {"ar":"رقم أمر الإنتاج","fr":"N° ordre","en":"Production order number"}, required=True),
+                    field("operation_number", {"ar":"رقم العملية","fr":"N° opération","en":"Operation number"}, required=True),
+                    field("operation_name", {"ar":"اسم العملية","fr":"Nom de l'opération","en":"Operation name"}, required=True),
+                    field("work_center", {"ar":"مركز العمل","fr":"Poste de charge","en":"Work center"}),
+                    field("planned_start", {"ar":"البداية المخططة","fr":"Début prévu","en":"Planned start"}, "date"),
+                    field("actual_start", {"ar":"البداية الفعلية","fr":"Début réel","en":"Actual start"}, "date"),
+                    field("actual_end", {"ar":"النهاية الفعلية","fr":"Fin réelle","en":"Actual end"}, "date"),
+                    field("planned_quantity", {"ar":"الكمية المخططة","fr":"Quantité prévue","en":"Planned quantity"}, "number"),
+                    field("completed_quantity", {"ar":"الكمية المنجزة","fr":"Quantité terminée","en":"Completed quantity"}, "number"),
+                    field("operator", {"ar":"المشغل","fr":"Opérateur","en":"Operator"}),
+                    field("status", {"ar":"الحالة","fr":"Statut","en":"Status"}, "select", True, ["Planned","Ready","In progress","Blocked","Completed"]),
+                ],
+            },
+            {
+                "name": {"ar":"استهلاك مواد الإنتاج","fr":"Consommation des matières","en":"Production Material Consumption"}[language],
+                "description": {"ar":"تسجيل المواد والكميات المصروفة لأوامر الإنتاج","fr":"Enregistrement des matières consommées par ordre","en":"Record materials and quantities consumed by production orders"}[language],
+                "fields": [
+                    field("order_number", {"ar":"رقم أمر الإنتاج","fr":"N° ordre","en":"Production order number"}, required=True),
+                    field("item_code", {"ar":"رمز المادة","fr":"Code article","en":"Item code"}, required=True),
+                    field("item_name", {"ar":"اسم المادة","fr":"Nom de l'article","en":"Item name"}, required=True),
+                    field("planned_quantity", {"ar":"الكمية المعيارية","fr":"Quantité prévue","en":"Planned quantity"}, "number"),
+                    field("consumed_quantity", {"ar":"الكمية المستهلكة","fr":"Quantité consommée","en":"Consumed quantity"}, "number", True),
+                    field("unit", {"ar":"الوحدة","fr":"Unité","en":"Unit"}),
+                    field("warehouse", {"ar":"المخزن","fr":"Entrepôt","en":"Warehouse"}),
+                    field("lot_reference", {"ar":"مرجع الدفعة","fr":"Référence du lot","en":"Lot reference"}),
+                    field("consumed_at", {"ar":"تاريخ الصرف","fr":"Date de consommation","en":"Consumption date"}, "date"),
+                ],
+            },
+        ]
+    elif any(term in text_value for term in ("quality", "inspection", "nonconform", "capa", "quality control", "contrôle qualité", "qualité", "réclamation qualité", "جودة", "فحص الجودة", "فحوصات الجودة", "عدم المطابقة", "إجراء تصحيحي")):
+        module_name = {"ar": "فحوصات الجودة", "fr": "Contrôles qualité", "en": "Quality Inspections"}[language]
+        fields = [
+            field("inspection_number", {"ar":"رقم الفحص","fr":"N° inspection","en":"Inspection number"}, required=True),
+            field("inspection_type", {"ar":"نوع الفحص","fr":"Type d'inspection","en":"Inspection type"}, "select", True, ["Incoming","In process","Final","Supplier","Customer return"]),
+            field("source_reference", {"ar":"مرجع المصدر","fr":"Référence source","en":"Source reference"}),
+            field("item_code", {"ar":"رمز المنتج أو المادة","fr":"Code article/produit","en":"Item or product code"}),
+            field("item_name", {"ar":"المنتج أو المادة","fr":"Article ou produit","en":"Item or product"}, required=True),
+            field("lot_reference", {"ar":"رقم الدفعة","fr":"N° lot","en":"Lot reference"}),
+            field("inspector", {"ar":"المفتش","fr":"Inspecteur","en":"Inspector"}),
+            field("inspection_date", {"ar":"تاريخ الفحص","fr":"Date d'inspection","en":"Inspection date"}, "date", True),
+            field("sample_size", {"ar":"حجم العينة","fr":"Taille échantillon","en":"Sample size"}, "number"),
+            field("accepted_quantity", {"ar":"الكمية المقبولة","fr":"Quantité acceptée","en":"Accepted quantity"}, "number"),
+            field("rejected_quantity", {"ar":"الكمية المرفوضة","fr":"Quantité rejetée","en":"Rejected quantity"}, "number"),
+            field("result", {"ar":"النتيجة","fr":"Résultat","en":"Result"}, "select", True, ["Accepted","Rejected","Conditional","Pending"]),
+            field("severity", {"ar":"درجة الخطورة","fr":"Gravité","en":"Severity"}, "select", False, ["Low","Medium","High","Critical"]),
+            field("nonconformance_reference", {"ar":"مرجع عدم المطابقة","fr":"Référence non-conformité","en":"Nonconformance reference"}),
+            field("corrective_action", {"ar":"الإجراء التصحيحي","fr":"Action corrective","en":"Corrective action"}),
+            field("status", {"ar":"حالة المعالجة","fr":"Statut de traitement","en":"Action status"}, "select", False, ["Open","In progress","Verified","Closed"]),
+        ]
+        related_modules = [
+            {
+                "name": {"ar":"سجل حالات عدم المطابقة","fr":"Registre des non-conformités","en":"Nonconformance Register"}[language],
+                "description": {"ar":"تسجيل أسباب عدم المطابقة ومسؤوليات المعالجة","fr":"Suivi des causes et responsables des non-conformités","en":"Track nonconformance causes, ownership and disposition"}[language],
+                "fields": [
+                    field("nc_number", {"ar":"رقم عدم المطابقة","fr":"N° non-conformité","en":"Nonconformance number"}, required=True),
+                    field("source_reference", {"ar":"مرجع المصدر","fr":"Référence source","en":"Source reference"}),
+                    field("description", {"ar":"وصف الحالة","fr":"Description","en":"Description"}, required=True),
+                    field("severity", {"ar":"الخطورة","fr":"Gravité","en":"Severity"}, "select", True, ["Low","Medium","High","Critical"]),
+                    field("root_cause", {"ar":"السبب الجذري","fr":"Cause racine","en":"Root cause"}),
+                    field("owner", {"ar":"المسؤول عن المعالجة","fr":"Responsable","en":"Action owner"}),
+                    field("due_date", {"ar":"موعد الإغلاق","fr":"Échéance","en":"Due date"}, "date"),
+                    field("status", {"ar":"الحالة","fr":"Statut","en":"Status"}, "select", True, ["Open","Containment","Investigation","Corrective action","Verified","Closed"]),
+                ],
+            },
+            {
+                "name": {"ar":"الإجراءات التصحيحية والوقائية","fr":"Actions correctives et préventives","en":"Corrective and Preventive Actions"}[language],
+                "description": {"ar":"متابعة إجراءات CAPA والتحقق من فعاليتها","fr":"Suivi CAPA et vérification de l'efficacité","en":"Track CAPA actions and effectiveness verification"}[language],
+                "fields": [
+                    field("capa_number", {"ar":"رقم الإجراء","fr":"N° action","en":"CAPA number"}, required=True),
+                    field("nc_number", {"ar":"مرجع عدم المطابقة","fr":"Référence NC","en":"Nonconformance reference"}, required=True),
+                    field("action_type", {"ar":"نوع الإجراء","fr":"Type d'action","en":"Action type"}, "select", True, ["Correction","Corrective","Preventive"]),
+                    field("action_description", {"ar":"وصف الإجراء","fr":"Description de l'action","en":"Action description"}, required=True),
+                    field("owner", {"ar":"المسؤول","fr":"Responsable","en":"Owner"}),
+                    field("due_date", {"ar":"تاريخ الاستحقاق","fr":"Échéance","en":"Due date"}, "date"),
+                    field("effectiveness_check", {"ar":"نتيجة التحقق من الفعالية","fr":"Vérification d'efficacité","en":"Effectiveness check"}),
+                    field("status", {"ar":"الحالة","fr":"Statut","en":"Status"}, "select", True, ["Open","In progress","Pending verification","Effective","Ineffective","Closed"]),
+                ],
+            },
+        ]
+    elif any(term in text_value for term in ("customer service", "customer support", "support ticket", "service desk", "service client", "assistance client", "réclamation", "complaint", "ticket client", "خدمة العملاء", "خدمة الزبائن", "دعم العملاء", "شكوى", "شكاوى", "تذكرة دعم")):
+        module_name = {"ar": "تذاكر خدمة العملاء", "fr": "Tickets du service client", "en": "Customer Service Tickets"}[language]
+        fields = [
+            field("ticket_number", {"ar":"رقم التذكرة","fr":"N° ticket","en":"Ticket number"}, required=True),
+            field("customer_reference", {"ar":"مرجع العميل","fr":"Référence client","en":"Customer reference"}),
+            field("customer_name", {"ar":"اسم العميل","fr":"Nom du client","en":"Customer name"}, required=True),
+            field("contact_details", {"ar":"بيانات التواصل","fr":"Coordonnées","en":"Contact details"}),
+            field("channel", {"ar":"قناة التواصل","fr":"Canal","en":"Contact channel"}, "select", False, ["Email","Phone","WhatsApp","Portal","In person"]),
+            field("subject", {"ar":"الموضوع","fr":"Sujet","en":"Subject"}, required=True),
+            field("description", {"ar":"تفاصيل الطلب","fr":"Détails de la demande","en":"Request details"}),
+            field("priority", {"ar":"الأولوية","fr":"Priorité","en":"Priority"}, "select", True, ["Low","Normal","High","Urgent"]),
+            field("status", {"ar":"الحالة","fr":"Statut","en":"Status"}, "select", True, ["New","Open","In progress","Waiting for customer","Escalated","Resolved","Closed"]),
+            field("assigned_to", {"ar":"المسؤول","fr":"Assigné à","en":"Assigned to"}),
+            field("created_date", {"ar":"تاريخ الإنشاء","fr":"Date de création","en":"Created date"}, "date"),
+            field("response_due_date", {"ar":"موعد الرد","fr":"Date limite de réponse","en":"Response due date"}, "date"),
+            field("resolution_due_date", {"ar":"موعد الحل","fr":"Date limite de résolution","en":"Resolution due date"}, "date"),
+            field("resolution", {"ar":"الحل المقدم","fr":"Solution apportée","en":"Resolution"}),
+            field("closed_date", {"ar":"تاريخ الإغلاق","fr":"Date de clôture","en":"Closed date"}, "date"),
+        ]
+        related_modules = [
+            {
+                "name": {"ar":"سجل تواصل العملاء","fr":"Historique des interactions clients","en":"Customer Interactions"}[language],
+                "description": {"ar":"سجل المكالمات والرسائل والتحديثات المرتبطة بالتذاكر","fr":"Historique des appels, messages et mises à jour des tickets","en":"Log calls, messages and updates associated with support tickets"}[language],
+                "fields": [
+                    field("ticket_number", {"ar":"رقم التذكرة","fr":"N° ticket","en":"Ticket number"}, required=True),
+                    field("interaction_date", {"ar":"تاريخ التواصل","fr":"Date d'interaction","en":"Interaction date"}, "date", True),
+                    field("channel", {"ar":"القناة","fr":"Canal","en":"Channel"}, "select", False, ["Email","Phone","WhatsApp","Portal","In person"]),
+                    field("direction", {"ar":"الاتجاه","fr":"Sens","en":"Direction"}, "select", False, ["Inbound","Outbound"]),
+                    field("summary", {"ar":"ملخص التواصل","fr":"Résumé","en":"Interaction summary"}, required=True),
+                    field("agent", {"ar":"الموظف","fr":"Agent","en":"Agent"}),
+                    field("next_action", {"ar":"الإجراء التالي","fr":"Prochaine action","en":"Next action"}),
+                    field("next_action_date", {"ar":"موعد المتابعة","fr":"Date de suivi","en":"Follow-up date"}, "date"),
+                ],
+            },
+            {
+                "name": {"ar":"متابعة اتفاقيات مستوى الخدمة","fr":"Suivi des niveaux de service","en":"Service Level Tracking"}[language],
+                "description": {"ar":"متابعة مواعيد الاستجابة والحل والالتزام بمستوى الخدمة","fr":"Suivi des délais de réponse et de résolution","en":"Track response and resolution deadlines against service targets"}[language],
+                "fields": [
+                    field("ticket_number", {"ar":"رقم التذكرة","fr":"N° ticket","en":"Ticket number"}, required=True),
+                    field("response_target_hours", {"ar":"هدف زمن الرد بالساعات","fr":"Objectif de réponse (heures)","en":"Response target hours"}, "number"),
+                    field("resolution_target_hours", {"ar":"هدف زمن الحل بالساعات","fr":"Objectif de résolution (heures)","en":"Resolution target hours"}, "number"),
+                    field("first_response_date", {"ar":"تاريخ أول رد","fr":"Date première réponse","en":"First response date"}, "date"),
+                    field("resolved_date", {"ar":"تاريخ الحل","fr":"Date de résolution","en":"Resolved date"}, "date"),
+                    field("sla_status", {"ar":"حالة الالتزام","fr":"Statut SLA","en":"SLA status"}, "select", True, ["Within target","At risk","Breached","Paused"]),
+                ],
+            },
+        ]
+    elif any(term in text_value for term in ("sales", "vente", "commercial pipeline", "sales pipeline", "opportunit", "مبيعات", "فرص البيع", "مسار المبيعات", "صفقات البيع", "عروض أسعار العملاء")):
+        module_name = {"ar": "مسار فرص المبيعات", "fr": "Pipeline des ventes", "en": "Sales Pipeline"}[language]
+        fields = [
+            field("opportunity_number", {"ar":"رقم الفرصة","fr":"N° opportunité","en":"Opportunity number"}, required=True),
+            field("customer_reference", {"ar":"مرجع العميل","fr":"Référence client","en":"Customer reference"}),
+            field("customer_name", {"ar":"اسم العميل","fr":"Nom du client","en":"Customer name"}, required=True),
+            field("contact_person", {"ar":"جهة الاتصال","fr":"Contact","en":"Contact person"}),
+            field("lead_source", {"ar":"مصدر الفرصة","fr":"Source du prospect","en":"Lead source"}),
+            field("opportunity_value", {"ar":"قيمة الفرصة","fr":"Valeur de l'opportunité","en":"Opportunity value"}, "number"),
+            field("currency", {"ar":"العملة","fr":"Devise","en":"Currency"}),
+            field("probability", {"ar":"احتمال الإغلاق (%)","fr":"Probabilité (%)","en":"Win probability (%)"}, "number"),
+            field("expected_close_date", {"ar":"تاريخ الإغلاق المتوقع","fr":"Date de clôture prévue","en":"Expected close date"}, "date"),
+            field("owner", {"ar":"مسؤول المبيعات","fr":"Responsable commercial","en":"Sales owner"}),
+            field("stage", {"ar":"مرحلة البيع","fr":"Étape commerciale","en":"Sales stage"}, "select", True, ["Lead","Qualified","Proposal","Negotiation","Won","Lost"]),
+            field("next_action", {"ar":"الإجراء التالي","fr":"Prochaine action","en":"Next action"}),
+            field("next_action_date", {"ar":"تاريخ المتابعة","fr":"Date de suivi","en":"Next action date"}, "date"),
+            field("notes", {"ar":"ملاحظات","fr":"Notes","en":"Notes"}),
+        ]
+        related_modules = [
+            {
+                "name": {"ar":"أنشطة المبيعات والمتابعة","fr":"Activités commerciales","en":"Sales Activities"}[language],
+                "description": {"ar":"تسجيل المكالمات والاجتماعات والمتابعات المرتبطة بفرص البيع","fr":"Suivi des appels, réunions et actions commerciales","en":"Log calls, meetings and follow-ups linked to sales opportunities"}[language],
+                "fields": [
+                    field("opportunity_number", {"ar":"رقم الفرصة","fr":"N° opportunité","en":"Opportunity number"}, required=True),
+                    field("activity_type", {"ar":"نوع النشاط","fr":"Type d'activité","en":"Activity type"}, "select", True, ["Call","Meeting","Email","Visit","Task"]),
+                    field("subject", {"ar":"الموضوع","fr":"Sujet","en":"Subject"}, required=True),
+                    field("activity_date", {"ar":"تاريخ النشاط","fr":"Date de l'activité","en":"Activity date"}, "date", True),
+                    field("assigned_to", {"ar":"المسؤول","fr":"Responsable","en":"Assigned to"}),
+                    field("outcome", {"ar":"النتيجة","fr":"Résultat","en":"Outcome"}),
+                    field("next_action", {"ar":"الإجراء التالي","fr":"Prochaine action","en":"Next action"}),
+                    field("status", {"ar":"الحالة","fr":"Statut","en":"Status"}, "select", True, ["Planned","Completed","Cancelled"]),
+                ],
+            },
+        ]
     elif any(term in text_value for term in ("project", "projects", "مشروع", "مشاريع", "projet")):
         module_name = {"ar":"إدارة المشاريع","fr":"Gestion de projets","en":"Project Management"}.get(language)
         fields = [

@@ -60,6 +60,8 @@ const translations = {
     granted: "منح صلاحية الاعتماد",
     revoked: "سحب صلاحية الاعتماد",
     roleChanged: "تغيير الدور",
+    fullViewGranted: "منح صلاحية مشاهدة جميع أقسام الشركة",
+    fullViewRevoked: "سحب صلاحية مشاهدة جميع أقسام الشركة",
     successAdd: "تمت إضافة الموظف بنجاح.",
     successUpdate: "تم تحديث بيانات الموظف.",
     confirm: "هل تريد تعطيل عضوية هذا الموظف؟",
@@ -122,6 +124,8 @@ const translations = {
     granted: "Autorisation accordée",
     revoked: "Autorisation retirée",
     roleChanged: "Rôle modifié",
+    fullViewGranted: "Accès à tous les modules accordé",
+    fullViewRevoked: "Accès à tous les modules retiré",
     successAdd: "Employé ajouté avec succès.",
     successUpdate: "Informations mises à jour.",
     confirm: "Désactiver l'adhésion de cet employé ?",
@@ -184,6 +188,8 @@ const translations = {
     granted: "Award approval granted",
     revoked: "Award approval revoked",
     roleChanged: "Role changed",
+    fullViewGranted: "Full company module visibility granted",
+    fullViewRevoked: "Full company module visibility revoked",
     successAdd: "Employee added successfully.",
     successUpdate: "Employee information updated.",
     confirm: "Deactivate this employee membership?",
@@ -1142,7 +1148,11 @@ export default function EmployeeManagement({
 
               let actionLabel = action;
 
-              if (action === "award_approval_granted") {
+              if (action === "company_full_view_granted") {
+                actionLabel = t.fullViewGranted;
+              } else if (action === "company_full_view_revoked") {
+                actionLabel = t.fullViewRevoked;
+              } else if (action === "award_approval_granted") {
                 actionLabel = t.granted;
               } else if (
                 action.startsWith("award_approval_revoked")

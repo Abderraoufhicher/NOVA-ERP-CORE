@@ -669,12 +669,23 @@ def deactivate_member(
 
 
 COMPANY_MODULE_KEYS = frozenset({
-    "dashboard", "procurement", "purchase_orders", "supplier_quotations",
-    "vendors", "accounts", "general_ledger", "accounts_receivable",
-    "banking", "payroll", "opening_balances", "financial_close",
-    "tax", "cheque_requests", "email", "agents", "copilot", "developer",
-    "employees", "hr", "inventory", "items", "procurement_reports",
-    "payment_terms", "company_administration", "company_modules", "infrastructure",
+    "procurement",
+    "purchase_orders",
+    "accounts",
+    "general_ledger",
+    "accounts_receivable",
+    "banking",
+    "payroll",
+    "opening_balances",
+    "tax",
+    "email",
+    "agents",
+    "copilot",
+    "developer",
+    "hr",
+    "inventory",
+    "items",
+    "infrastructure",
 })
 
 

@@ -37,6 +37,9 @@ class Company(Base):
         String(36), primary_key=True, default=generate_id
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     legal_name: Mapped[str | None] = mapped_column(String(250))
     country: Mapped[str] = mapped_column(
         String(2), default="AE", nullable=False

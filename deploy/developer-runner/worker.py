@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import selectors
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,89 @@ def _safe_file_path(value: str) -> pathlib.PurePosixPath:
 def _drop_privileges():
     os.setgid(65534)
     os.setuid(65534)
+
+
+def _run_bounded(command, *, cwd, env, timeout, max_output_bytes):
+    """Run one job in its own process group and retain only bounded output.
+
+    Pipes are continuously drained after the retention limit is reached, so a
+    noisy child cannot exhaust supervisor memory or block on a full pipe.
+    On timeout the complete process group is killed and the direct child reaped.
+    """
+    process = subprocess.Popen(
+        command,
+        cwd=str(cwd),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        preexec_fn=_drop_privileges,
+        start_new_session=True,
+        close_fds=True,
+    )
+    selector = selectors.DefaultSelector()
+    captured = {"stdout": bytearray(), "stderr": bytearray()}
+    for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
+        selector.register(stream, selectors.EVENT_READ, name)
+
+    deadline = time.monotonic() + timeout
+    timed_out = False
+    try:
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            for key, _ in selector.select(min(remaining, 0.1)):
+                chunk = os.read(key.fileobj.fileno(), 65536)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                buffer = captured[key.data]
+                room = max(0, max_output_bytes - len(buffer))
+                if room:
+                    buffer.extend(chunk[:room])
+
+        # A child may close both output streams and continue running. Do not
+        # let an empty selector map bypass the wall-clock deadline.
+        if not timed_out:
+            try:
+                process.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                timed_out = True
+        if timed_out:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        return_code = process.wait()
+        # A child may have exited while a descendant still holds a pipe open.
+        # The timeout path kills the group; finish draining EOF without retaining
+        # more than max_output_bytes per stream.
+        while selector.get_map():
+            for key, _ in selector.select(0.1):
+                chunk = os.read(key.fileobj.fileno(), 65536)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                buffer = captured[key.data]
+                room = max(0, max_output_bytes - len(buffer))
+                if room:
+                    buffer.extend(chunk[:room])
+        return return_code, bytes(captured["stdout"]), bytes(captured["stderr"]), timed_out
+    finally:
+        selector.close()
+        for stream in (process.stdout, process.stderr):
+            if stream and not stream.closed:
+                stream.close()
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
 
 
 def execute_job(job: dict) -> dict:
@@ -93,31 +178,26 @@ def execute_job(job: dict) -> dict:
         else:
             command = [sys.executable, "-I", "-S", "-c", "print('Compilation passed; no tests/ directory supplied')"]
             phase = "smoke"
-        try:
-            result = subprocess.run(
-                command, cwd=str(root), stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                timeout=MAX_RUNTIME_SECONDS,
-                env={"PATH": "/usr/local/bin:/usr/bin:/bin", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
-                preexec_fn=_drop_privileges,
-                check=False,
-            )
-            return {
-                "job_id": job_id,
-                "status": "passed" if result.returncode == 0 else "failed",
-                "phase": phase, "exit_code": result.returncode,
-                "stdout": result.stdout.decode("utf-8", "replace")[:MAX_OUTPUT_BYTES],
-                "stderr": result.stderr.decode("utf-8", "replace")[:MAX_OUTPUT_BYTES],
-                "duration_ms": int((time.monotonic() - started) * 1000),
-            }
-        except subprocess.TimeoutExpired as exc:
-            return {
-                "job_id": job_id, "status": "timeout", "phase": phase,
-                "exit_code": None,
-                "stdout": (exc.stdout or b"").decode("utf-8", "replace")[:MAX_OUTPUT_BYTES],
-                "stderr": (exc.stderr or b"").decode("utf-8", "replace")[:MAX_OUTPUT_BYTES],
-                "duration_ms": int((time.monotonic() - started) * 1000),
-            }
+        return_code, stdout, stderr, timed_out = _run_bounded(
+            command,
+            cwd=root,
+            timeout=MAX_RUNTIME_SECONDS,
+            max_output_bytes=MAX_OUTPUT_BYTES,
+            env={
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "PYTHONIOENCODING": "utf-8",
+                "PYTHONDONTWRITEBYTECODE": "1",
+            },
+        )
+        return {
+            "job_id": job_id,
+            "status": "timeout" if timed_out else ("passed" if return_code == 0 else "failed"),
+            "phase": phase,
+            "exit_code": None if timed_out else return_code,
+            "stdout": stdout.decode("utf-8", "replace"),
+            "stderr": stderr.decode("utf-8", "replace"),
+            "duration_ms": int((time.monotonic() - started) * 1000),
+        }
 
 
 def main():

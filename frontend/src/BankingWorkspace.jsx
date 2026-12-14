@@ -93,7 +93,7 @@ export default function BankingWorkspace({company,language="en",userRole="viewer
     <div>{t.fxCarrying}: {fxPreview.carrying_value_before} {fxPreview.base_currency}</div>
     <div>{t.fxTarget}: {fxPreview.target_carrying_value} {fxPreview.base_currency}</div>
     <div>{t.fxDelta}: <strong>{fxPreview.delta_base} {fxPreview.base_currency}</strong> · {fxPreview.result==="gain"?t.fxGain:fxPreview.result==="loss"?t.fxLoss:t.fxNoChange}</div>
-    <button type="button" disabled={!canWrite||busy} onClick={prepareFx>{t.fxPrepare}</button>
+    <button type="button" disabled={!canWrite||busy} onClick={prepareFx}>{t.fxPrepare}</button>
    </div>}
    <h4>{t.fxHistory}</h4>
    <div style={{overflowX:"auto"}}><table style={{width:"100%"}}><thead><tr><th>{t.fxDate}</th><th>{t.fxAccount}</th><th>{t.fxDelta}</th><th>{t.fxSource}</th><th>{t.fxHistory}</th><th></th></tr></thead><tbody>

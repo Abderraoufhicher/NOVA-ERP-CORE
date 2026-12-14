@@ -97,9 +97,10 @@ export default function AgentReportsWorkspace({ company, language = "ar" }) {
         .nar-ref strong{font-size:12px;overflow-wrap:anywhere}
         .nar-suppliers{display:flex;gap:6px;flex-wrap:wrap}.nar-supplier{padding:4px 8px;border-radius:6px;background:var(--surface-2,rgba(130,130,150,.08))}
         .nar-lines{padding-inline-start:20px;line-height:1.8;margin:8px 0}.nar-lines li{margin:3px 0}
+        .nar-quote-table{width:100%;margin:12px 0;border:1px solid var(--border,rgba(130,130,150,.2));border-radius:8px;overflow:hidden}.nar-quote-row{display:grid;grid-template-columns:42px minmax(120px,1.3fr) minmax(95px,1fr) minmax(80px,.8fr) minmax(110px,1fr);gap:9px;align-items:center;padding:9px 10px;border-bottom:1px solid var(--border,rgba(130,130,150,.14));min-width:0}.nar-quote-row:last-child{border-bottom:0}.nar-quote-row>*{min-width:0;overflow-wrap:anywhere}.nar-quote-row small{display:block;color:var(--muted,#888);font-size:10px;margin-top:3px}.nar-quote-header{font-weight:700;background:var(--surface-2,rgba(130,130,150,.07));font-size:10px;color:var(--muted,#888)}
         .nar-empty,.nar-error{padding:18px;border:1px dashed var(--border,rgba(130,130,150,.25));border-radius:9px;color:var(--muted,#888);text-align:center}
         .nar-error{color:var(--danger,#c44);border-style:solid}
-        @media(max-width:600px){.nar-grid{grid-template-columns:1fr}.nar-card{padding:11px}}
+        @media(max-width:700px){.nar-quote-table{overflow-x:auto}.nar-quote-row{min-width:520px}}@media(max-width:600px){.nar-grid{grid-template-columns:1fr}.nar-card{padding:11px}}
       `}</style>
       <div className="nar-head">
         <div><h2 className="nar-section-title"><FileText size={18} style={{display:"inline",verticalAlign:"middle",marginInlineEnd:7}}/>{(NOVA_MODULE_TITLES[language]?.agentReports || t.title)}</h2><p className="nar-section-description">{t.subtitle}</p></div>
@@ -147,6 +148,10 @@ export default function AgentReportsWorkspace({ company, language = "ar" }) {
                 </div>
                 {refs.reference_missing && <div className="nar-date" style={{marginTop:8}}>{t.noRef}</div>}
                 <ul className="nar-lines">{formatted.lines.map((line,index)=><li key={index}>{line}</li>)}</ul>
+                {formatted.quotations.length > 0 && <div className="nar-quote-table" role="table" aria-label={formatted.labels.result}>
+                  <div className="nar-quote-row nar-quote-header" role="row"><span>{formatted.labels.rank}</span><span>{formatted.labels.supplier}</span><span>{formatted.labels.total}</span><span>{formatted.labels.delivery}</span><span>{formatted.labels.payment}</span></div>
+                  {formatted.quotations.map(q=><div className="nar-quote-row" role="row" key={q.rank}><span>{q.rank}</span><strong>{q.supplier}<small>{q.reference}</small></strong><span>{q.total || "—"}</span><span>{q.delivery || "—"}</span><span>{q.payment}</span></div>)}
+                </div>}
                 <div className="nar-date">{formatted.disclaimer}</div>
               </article>
             );

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import set_actor_context, get_db, set_tenant_context
 from app.models import AgentEvent, User
 from app.procurement.models import (
     AgentInstructionProfile,

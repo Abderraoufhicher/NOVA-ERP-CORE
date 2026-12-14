@@ -88,7 +88,7 @@ const translations = {
     memberRole: "الدور الحالي",
     unknown: "غير محدد",
     saveChanges: "حفظ التغييرات",
-    moduleAccess: "صلاحيات الأقسام", view: "مشاهدة", edit: "تعديل", saveAccess: "حفظ صلاحيات الأقسام", delegateModules: "تخويله بإدارة صلاحيات أقسام الموظفين",
+    moduleAccess: "صلاحيات الأقسام", view: "مشاهدة", edit: "تعديل", saveAccess: "حفظ صلاحيات الأقسام", delegateModules: "تخويله بإدارة صلاحيات أقسام الموظفين", limitedAdminReadAll: "لديه صلاحية مشاهدة جميع الأقسام؛ حدّد فقط الأقسام التي يُسمح له بتعديلها.",
   },
 
   fr: {
@@ -152,7 +152,7 @@ const translations = {
     memberRole: "Rôle actuel",
     unknown: "Non défini",
     saveChanges: "Enregistrer les modifications",
-    moduleAccess: "Accès aux départements", view: "Lecture", edit: "Modification", saveAccess: "Enregistrer les accès", delegateModules: "Autoriser la gestion des accès des employés",
+    moduleAccess: "Accès aux départements", view: "Lecture", edit: "Modification", saveAccess: "Enregistrer les accès", delegateModules: "Autoriser la gestion des accès des employés", limitedAdminReadAll: "Lecture sur tous les modules ; sélectionnez uniquement les modules modifiables.",
   },
 
   en: {
@@ -216,7 +216,7 @@ const translations = {
     memberRole: "Current role",
     unknown: "Not specified",
     saveChanges: "Save changes",
-    moduleAccess: "Department access", view: "View", edit: "Edit", saveAccess: "Save access", delegateModules: "May manage employee department access",
+    moduleAccess: "Department access", view: "View", edit: "Edit", saveAccess: "Save access", delegateModules: "May manage employee department access", limitedAdminReadAll: "Read access to all modules; select only the modules this admin may edit.",
   },
 };
 
@@ -729,7 +729,9 @@ export default function EmployeeManagement({
 
   function moduleDraft(member) {
     return moduleDrafts[member.id] || {
-      visible: member.visible_modules || [],
+      visible: member.role === "company_admin_limited"
+        ? moduleOptions.map(([key]) => key)
+        : (member.visible_modules || []),
       editable: member.editable_modules || [],
     };
   }
@@ -1167,22 +1169,26 @@ export default function EmployeeManagement({
                         </label>
                       )}
 
-                      {canManageModuleAssignments && !isSelf && member.role !== "company_admin" && member.is_active && (
+                      {canManageModuleAssignments && !isSelf && member.role !== "company_admin" && (isAdmin || member.role !== "company_admin_limited") && member.is_active && (
                         <div className="nova-emp-module-access">
                           <strong>{t.moduleAccess}</strong>
-                          {member.visible_modules === null && (
+                          {member.role === "company_admin_limited" ? (
+                            <span className="nova-emp-small">{t.limitedAdminReadAll}</span>
+                          ) : member.visible_modules === null ? (
                             <span className="nova-emp-small">Legacy role-based access — choose modules to set explicit access.</span>
-                          )}
+                          ) : null}
                           {assignableModuleOptions.map(([key, label]) => {
                             const draft = moduleDraft(member);
                             return (
                               <div className="nova-emp-module-row" key={key}>
                                 <span>{label}</span>
-                                <label>
-                                  <input type="checkbox" checked={draft.visible.includes(key)} disabled={saving}
-                                    onChange={(event) => changeModuleDraft(member, key, "visible", event.target.checked)} />
-                                  {t.view}
-                                </label>
+                                {member.role !== "company_admin_limited" && (
+                                  <label>
+                                    <input type="checkbox" checked={draft.visible.includes(key)} disabled={saving}
+                                      onChange={(event) => changeModuleDraft(member, key, "visible", event.target.checked)} />
+                                    {t.view}
+                                  </label>
+                                )}
                                 <label>
                                   <input type="checkbox" checked={draft.editable.includes(key)} disabled={saving}
                                     onChange={(event) => changeModuleDraft(member, key, "editable", event.target.checked)} />

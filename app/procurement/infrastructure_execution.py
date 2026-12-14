@@ -19,6 +19,7 @@ from app.models import User
 from app.procurement.infrastructure import _member, ADMIN_ROLES
 from app.procurement.infrastructure_planning import CompanyInfrastructurePlan, _canonical_digest
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Infrastructure Execution"])
 
@@ -283,3 +284,6 @@ def run_infrastructure_preparation(
     db.commit()
     db.refresh(row)
     return _out(row)
+
+
+router.dependencies.append(Depends(require_company_module_access("infrastructure")))

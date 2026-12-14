@@ -18,6 +18,7 @@ from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.infrastructure import CompanyInfrastructureProfile, _member, ADMIN_ROLES
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Infrastructure Planning"])
 
@@ -219,3 +220,6 @@ def get_infrastructure_plan(
     if row is None:
         raise HTTPException(status_code=404, detail="Infrastructure plan not found")
     return _plan_out(row)
+
+
+router.dependencies.append(Depends(require_company_module_access("infrastructure")))

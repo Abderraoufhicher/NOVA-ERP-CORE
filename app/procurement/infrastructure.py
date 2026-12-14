@@ -18,6 +18,7 @@ from app.db import set_actor_context, Base, get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Infrastructure Manager"])
 READ_ROLES = {
@@ -360,3 +361,6 @@ def infrastructure_connector_heartbeat(
     connector.updated_at = _now()
     db.commit()
     return {"accepted": True, "health_status": connector.health_status, "backup_status": connector.backup_status}
+
+
+router.dependencies.append(Depends(require_company_module_access("infrastructure")))

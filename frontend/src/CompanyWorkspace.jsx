@@ -568,7 +568,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const isPlatformOwner = Boolean(user?.is_platform_owner);
   const isFullCompanyAdmin = currentMembershipRole === "company_admin";
   const hasFullCompanyView = isFullCompanyAdmin || currentMembershipRole === "company_admin_limited";
-  const canAdministerCompany = currentMembershipRole === "company_admin";
+  const canAdministerCompany = isFullCompanyAdmin;
+  const canViewEmployees = isFullCompanyAdmin || currentMembershipRole === "procurement_manager" || Boolean(currentMembership?.can_manage_member_modules);
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
@@ -600,14 +601,15 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
             (section.id === "companyAdministration"
               ? canAdministerCompany
               : section.id === "employees"
-                ? (canAdministerCompany || currentMembershipRole === "procurement_manager" || currentMembership?.can_manage_member_modules)
+                ? canViewEmployees
                 : assignedVisibleModules.includes(sectionModuleKeys[section.id]))
           )
         : hasFullCompanyView
-          ? sections.filter((section) => section.id !== "platformAdministration" && (section.id !== "companyAdministration" || canAdministerCompany))
+          ? sections.filter((section) => section.id !== "platformAdministration" && (section.id !== "companyAdministration" || canAdministerCompany) && (section.id !== "employees" || canViewEmployees))
           : sections.filter((section) =>
               section.id !== "platformAdministration" &&
               (section.id !== "companyAdministration" || canAdministerCompany) &&
+              (section.id !== "employees" || canViewEmployees) &&
               (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
             );
 

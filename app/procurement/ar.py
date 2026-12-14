@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import select, func
+from sqlalchemy import select, func, and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -184,6 +184,38 @@ def _posted_receipt_allocations(db, company_id, invoice_id, as_of=None):
     if as_of is not None:
         query = query.where(receipt_journal.entry_date <= as_of)
     return Decimal(str(db.scalar(query.where(~reversal_exists.exists())) or 0))
+
+
+def _reserved_credit_notes(db, company_id, invoice_id, exclude_id=None):
+    """Lock credit notes that still reserve invoice value or returned quantity."""
+    credit_journal = aliased(JournalEntry)
+    reversal_journal = aliased(JournalEntry)
+    reversal_exists = select(reversal_journal.id).where(
+        reversal_journal.company_id == company_id,
+        reversal_journal.reference_type == "reversal",
+        reversal_journal.reference_id == credit_journal.id,
+        reversal_journal.status == "posted",
+    )
+    effective_posted = select(credit_journal.id).where(
+        credit_journal.company_id == company_id,
+        credit_journal.id == ARCreditNote.journal_entry_id,
+        credit_journal.reference_type == "ar_credit_note",
+        credit_journal.reference_id == ARCreditNote.id,
+        credit_journal.status == "posted",
+        ~reversal_exists.exists(),
+    ).exists()
+    stmt = select(ARCreditNote).where(
+        ARCreditNote.company_id == company_id,
+        ARCreditNote.invoice_id == invoice_id,
+        or_(
+            ARCreditNote.status.in_(("draft", "pending_post")),
+            and_(ARCreditNote.status == "posted", effective_posted),
+        ),
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(ARCreditNote.id != exclude_id)
+    return db.scalars(stmt.with_for_update()).all()
+
 
 def _invoice_out(db, row):
     lines = db.scalars(select(ARInvoiceLine).where(
@@ -603,10 +635,7 @@ def create_credit_note(company_id: str, payload: CreditNoteCreate,
         raise HTTPException(422, "Each original invoice line may appear only once in a credit note")
     # Reserve remaining quantity/value against all live credit notes so concurrent
     # drafts cannot over-credit the same source invoice line.
-    existing_notes = db.scalars(select(ARCreditNote).where(
-        ARCreditNote.company_id == company_id, ARCreditNote.invoice_id == invoice.id,
-        ARCreditNote.status.in_(("draft", "pending_post", "posted")),
-    ).with_for_update()).all()
+    existing_notes = _reserved_credit_notes(db, company_id, invoice.id)
     existing_note_ids = [note.id for note in existing_notes]
     prior_lines = db.scalars(select(ARCreditNoteLine).where(
         ARCreditNoteLine.company_id == company_id,
@@ -732,10 +761,7 @@ def issue_credit_note(company_id: str, credit_note_id: str,
     if invoice is None or invoice.status != "posted" or invoice.customer_id != row.customer_id:
         raise HTTPException(409, "The original posted invoice is no longer valid")
     # Revalidate capacity at approval time; draft credit notes reserve quantity and value.
-    other_notes = db.scalars(select(ARCreditNote).where(
-        ARCreditNote.company_id == company_id, ARCreditNote.invoice_id == invoice.id,
-        ARCreditNote.id != row.id, ARCreditNote.status.in_(("draft", "pending_post", "posted")),
-    ).with_for_update()).all()
+    other_notes = _reserved_credit_notes(db, company_id, invoice.id, exclude_id=row.id)
     pending_receipts = Decimal(str(db.scalar(select(func.coalesce(func.sum(ARPaymentAllocation.amount), 0))
         .join(ARPayment, ARPayment.id == ARPaymentAllocation.payment_id)
         .where(ARPaymentAllocation.company_id == company_id,

@@ -328,6 +328,15 @@ export async function deactivateMember(companyId, membershipId) {
     `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/deactivate`
   );
 }
+export async function updateMemberAwardPermission(companyId, membershipId, canApproveAwards) {
+  return patchJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/award-permission`,
+    { can_approve_awards: Boolean(canApproveAwards) },
+  );
+}
+export async function getMemberPermissionAudit(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/members/permission-audit`);
+}
 
 // SUPPLIERS
 

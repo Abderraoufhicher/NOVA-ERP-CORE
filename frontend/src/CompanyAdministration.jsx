@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ShieldCheck, UserPlus, RefreshCw, UserX, Shield } from "lucide-react";
 import { getCompanyMembers, addCompanyMember, updateMemberRole, deactivateMember, updateMemberAwardPermission, getMemberPermissionAudit } from "./services/api";
 
-const ROLE_OPTIONS = ["company_admin_limited","procurement_manager","procurement_user","requester","viewer","accounts_manager","accounts_clerk","hr_manager"];
+const ROLE_OPTIONS = ["company_admin_limited","company_full_viewer","procurement_manager","procurement_user","requester","viewer","accounts_manager","accounts_clerk","hr_manager"];
 
 export default function CompanyAdministration({ company, language = "en", userRole = "viewer", currentUserId = null }) {
   const ar = language === "ar", fr = language === "fr";
@@ -18,7 +18,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
   const [notice,setNotice] = useState("");
   const label = key => ({
     company_admin:tr("مالك/مدير الشركة","Propriétaire / administrateur","Company Owner/Admin"),
-    company_admin_limited:tr("مسؤول شركة بصلاحيات محدودة","Administrateur avec droits limités","Limited Company Admin"),
+    company_admin_limited:tr("مسؤول شركة بصلاحيات محدودة","Administrateur avec droits limités","Limited Company Admin"),\n    company_full_viewer:tr("مشاهدة جميع أقسام الشركة (دون صلاحيات الإدارة)","Accès en lecture à tous les modules de l’entreprise","View all company modules (no administration rights)"),
     procurement_manager:tr("مدير المشتريات","Responsable achats","Procurement Manager"),
     procurement_user:tr("مستخدم المشتريات","Utilisateur achats","Procurement User"),
     requester:tr("مقدم طلبات","Demandeur","Requester"),

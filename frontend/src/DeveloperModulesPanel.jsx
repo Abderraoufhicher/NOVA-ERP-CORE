@@ -122,6 +122,11 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
   async function createStarterModule(){
     if(!company?.id || !categoryFilter || modules.length || busy) return;
     const templates = {
+      sales: {
+        name: ar ? "مسار المبيعات" : fr ? "Pipeline commercial" : "Sales Pipeline",
+        description: ar ? "متابعة فرص البيع ومراحل التفاوض والأنشطة القادمة." : fr ? "Suivi des opportunités, étapes commerciales et prochaines actions." : "Track sales opportunities, pipeline stages and next activities.",
+        fields: [["opportunity_number","رقم الفرصة","Opportunity number","text",true],["customer_name","اسم العميل","Customer name","text",true],["contact_person","جهة الاتصال","Contact person","text",false],["lead_source","مصدر الفرصة","Lead source","text",false],["opportunity_value","قيمة الفرصة","Opportunity value","number",false],["expected_close_date","تاريخ الإغلاق المتوقع","Expected close date","date",false],["owner","مسؤول المبيعات","Sales owner","text",false],["stage","مرحلة البيع","Sales stage","select",true],["next_action","الإجراء التالي","Next action","text",false],["next_action_date","تاريخ المتابعة","Next action date","date",false]]
+      },
       production: {
         name: ar ? "أوامر الإنتاج" : fr ? "Ordres de production" : "Production Orders",
         description: ar ? "متابعة أوامر التصنيع والكميات والمواعيد والحالة." : fr ? "Suivi des ordres, quantités, échéances et statuts de fabrication." : "Track manufacturing orders, quantities, due dates and status.",
@@ -144,7 +149,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     try{
       const fields = template.fields.map(([key,arLabel,enLabel,type,required])=>({
         key, label: ar ? arLabel : fr ? enLabel : enLabel, type, required,
-        options: type === "select" ? (key === "result" ? ["مقبول","مرفوض","قيد المراجعة"] : key === "priority" ? ["منخفضة","متوسطة","عالية","عاجلة"] : ["جديد","قيد التنفيذ","مكتمل","متوقف"]) : []
+        options: type === "select" ? (key === "result" ? ["مقبول","مرفوض","قيد المراجعة"] : key === "priority" ? ["منخفضة","متوسطة","عالية","عاجلة"] : key === "stage" ? ["Lead","Qualified","Proposal","Negotiation","Won","Lost"] : ["جديد","قيد التنفيذ","مكتمل","متوقف"]) : []
       }));
       await createCompanyDeveloperModule(company.id,{name:template.name,description:template.description,fields});
       setMessage(ar ? "تم إنشاء الوحدة الأساسية بنجاح." : fr ? "Le module de base a été créé." : "Starter module created successfully.");

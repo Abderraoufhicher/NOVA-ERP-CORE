@@ -433,12 +433,6 @@ const sections = [
     mobile: false,
   },
   {
-    id: "companyModules",
-    icon: Code2,
-    label: "companyModules",
-    mobile: false,
-  },
-  {
     id: "companyAdministration",
     icon: ShieldCheck,
     label: "companyAdministration",
@@ -458,7 +452,7 @@ const workspaceGroups = [
   { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
-  { id: "platform", label: "platform", sections: ["email", "developer", "companyModules", "companyAdministration", "platformAdministration"] },
+  { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
 ];
 
 const workspaceGroupLabels = {
@@ -693,7 +687,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
-      case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
+
       case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} />;
       default: return null;
     }

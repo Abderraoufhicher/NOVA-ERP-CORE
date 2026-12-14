@@ -180,8 +180,10 @@ def has_company_module_permission(membership: CompanyMembership, module_key: str
     if membership.role == "company_admin":
         return True
     if membership.role == "company_admin_limited" and membership.visible_modules is None:
+        return False
+    if membership.visible_modules is None:
         return True
-    return module_key in (membership.visible_modules or [])
+    return module_key in membership.visible_modules
 
 
 def get_supplier_or_404(

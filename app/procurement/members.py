@@ -360,6 +360,18 @@ def update_member_role(
         membership_id,
     )
 
+    # The account that created the company remains its sole full company admin.
+    # Delegate company-wide module visibility with company_admin_limited instead
+    # of promoting another member to company_admin.
+    if payload.role == "company_admin" and target.role != "company_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "The original company administrator cannot be reassigned. "
+                "Use company_admin_limited to delegate full company module visibility."
+            ),
+        )
+
     if target.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor.role != "company_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can modify administrator, HR or accounting roles")
     if actor.role == "company_admin_limited" and target.role not in ("procurement_user", "requester", "viewer"):

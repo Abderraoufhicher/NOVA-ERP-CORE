@@ -187,7 +187,7 @@ const priorityClass = (priority) => {
   return map[String(priority || "").toLowerCase()] || "normal";
 };
 
-export default function ProcurementWorkspace({ company, language = "ar", requestsOnly = false }) {
+export default function ProcurementWorkspace({ company, language = "ar", requestsOnly = false, readOnly = false }) {
   const t = text[language] || text.ar;
   const rtl = language === "ar";
 
@@ -336,6 +336,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
 
   async function submitSupplier(event) {
     event.preventDefault();
+    if (readOnly) return;
     setError("");
     setNotice("");
 
@@ -360,6 +361,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
 
   async function submitRequest(event) {
     event.preventDefault();
+    if (readOnly) return;
     setError("");
     setNotice("");
 
@@ -501,7 +503,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
     <>
       <style>{styles}</style>
 
-      <section className="nova-proc" dir={rtl ? "rtl" : "ltr"}>
+      <section className={`nova-proc${readOnly ? " read-only" : ""}`} dir={rtl ? "rtl" : "ltr"}>
         <DocumentActionBar language={language} selectedLabel={selectedRequest ? (selectedRequest.request_number || t.requestNumber + " #" + selectedRequest.id) : ""} onView={selectedRequest ? () => setPreviewRecord({ type: "request", data: selectedRequest }) : undefined} onDownload={selectedRequest ? () => printSelectedRequest(true) : undefined} onPrint={selectedRequest ? () => printSelectedRequest(true) : undefined} />
         {!requestsOnly && <div className="nova-proc-head">
           <div>
@@ -569,17 +571,17 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                 {suppliers.length} · {t.suppliers}
               </span>
 
-              <button
+              {!readOnly && <button
                 type="button"
                 className="nova-proc-btn primary"
                 onClick={() => setSupplierFormOpen((value) => !value)}
               >
                 <Plus size={15} />
                 {t.addSupplier}
-              </button>
+              </button>}
             </div>
 
-            {supplierFormOpen && (
+            {!readOnly && supplierFormOpen && (
               <form className="nova-proc-panel" onSubmit={submitSupplier}>
                 <h3>{t.addSupplier}</h3>
 
@@ -666,14 +668,14 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                 {t.showing}: {filteredRequests.length} / {requests.length}
               </span>
 
-              <button
+              {!readOnly && <button
                 type="button"
                 className="nova-proc-btn primary"
                 onClick={() => setRequestFormOpen((value) => !value)}
               >
                 <Plus size={15} />
                 {t.newRequest}
-              </button>
+              </button>}
             </div>
 
             <div className="nova-proc-searchbar">
@@ -702,7 +704,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
               <button type="button" className="nova-proc-clear" onClick={()=>{setSearchTerm("");setStatusFilter("all");setRequestFilters({});}}>{rtl?"مسح":"Clear"}</button>
             </div>}
 
-            {requestFormOpen && (
+            {!readOnly && requestFormOpen && (
               <form className="nova-proc-panel" onSubmit={submitRequest}>
                 <h3>{t.newRequest}</h3>
 
@@ -736,16 +738,16 @@ export default function ProcurementWorkspace({ company, language = "ar", request
 
                 <div className="nova-proc-bar">
                   <strong>{t.items}</strong>
-                  <button type="button" className="nova-proc-btn" onClick={() => setItems((current) => [...current, blankItem()])}>
+                  {!readOnly && <button type="button" className="nova-proc-btn" onClick={() => setItems((current) => [...current, blankItem()])}>
                     <Plus size={14} /> {t.addItem}
-                  </button>
+                  </button>}
                 </div>
 
                 {items.map((item, index) => (
                   <div className="nova-proc-item" key={index}>
                     <div className="nova-proc-item-head">
                       <span>{t.items} #{index + 1}</span>
-                      {items.length > 1 && (
+                      {!readOnly && items.length > 1 && (
                         <button
                           type="button"
                           className="nova-proc-delete"
@@ -841,10 +843,10 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                     <div className="nova-proc-bar">
                       <span className="nova-proc-muted">{t.created}: {formatDate(item.created_at, language)}</span>
                       
-                      {item.status === "submitted" && <button type="button" className="nova-proc-btn primary" disabled={saving} onClick={async () => { setSaving(true); setError(""); try { await approvePurchaseRequest(company.id, item.id); await loadCurrentTab(); setNotice(rtl ? "تمت الموافقة على الطلب." : language === "fr" ? "Demande approuvée." : "Purchase request approved."); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "موافقة المدير" : language === "fr" ? "Approuver" : "Manager approve"}</button>}
-                      {item.status === "submitted" && <button type="button" className="nova-proc-btn" disabled={saving} onClick={async () => { const reason = window.prompt(rtl ? "سبب الرفض (إلزامي)" : language === "fr" ? "Motif du rejet (obligatoire)" : "Rejection reason (required)"); if (!reason || reason.trim().length < 3) return; setSaving(true); setError(""); try { await rejectPurchaseRequest(company.id, item.id, reason); await loadCurrentTab(); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "رفض" : language === "fr" ? "Rejeter" : "Reject"}</button>}
+                      {!readOnly && item.status === "submitted" && <button type="button" className="nova-proc-btn primary" disabled={saving} onClick={async () => { setSaving(true); setError(""); try { await approvePurchaseRequest(company.id, item.id); await loadCurrentTab(); setNotice(rtl ? "تمت الموافقة على الطلب." : language === "fr" ? "Demande approuvée." : "Purchase request approved."); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "موافقة المدير" : language === "fr" ? "Approuver" : "Manager approve"}</button>}
+                      {!readOnly && item.status === "submitted" && <button type="button" className="nova-proc-btn" disabled={saving} onClick={async () => { const reason = window.prompt(rtl ? "سبب الرفض (إلزامي)" : language === "fr" ? "Motif du rejet (obligatoire)" : "Rejection reason (required)"); if (!reason || reason.trim().length < 3) return; setSaving(true); setError(""); try { await rejectPurchaseRequest(company.id, item.id, reason); await loadCurrentTab(); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "رفض" : language === "fr" ? "Rejeter" : "Reject"}</button>}
                     </div>
-                    {item.status === "approved" && <RFQComposer company={company} request={item} language={language} />}
+                    {!readOnly && item.status === "approved" && <RFQComposer company={company} request={item} language={language} />}
                   </article>
                 ))}
               </div>

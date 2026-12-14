@@ -18,6 +18,7 @@ import {
   Factory,
   ClipboardCheck,
   Headset,
+  ShoppingCart,
   Calculator,
   Scale,
   CalendarCheck,
@@ -45,6 +46,7 @@ const PurchaseOrdersDirectory = lazy(() => import("./PurchaseOrdersDirectory"));
 const AccountsWorkspace = lazy(() => import("./AccountsWorkspace"));
 const GeneralLedgerWorkspace = lazy(() => import("./GeneralLedgerWorkspace"));
 const AccountsReceivableWorkspace = lazy(() => import("./AccountsReceivableWorkspace"));
+const SalesWorkspace = lazy(() => import("./SalesWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
 const OpeningBalancesWorkspace = lazy(() => import("./OpeningBalancesWorkspace"));
@@ -307,9 +309,9 @@ const currencies = [
 
 
 const EXTRA_SECTION_LABELS = {
-  ar: { awards: "قرارات الترسية", companyModules: "وحدات الشركة", production: "الإنتاج", quality: "إدارة الجودة", customerService: "خدمة العملاء", accountingAIAudit: "التدقيق المحاسبي بالذكاء الاصطناعي" },
-  fr: { awards: "Décisions d’attribution", companyModules: "Modules de l’entreprise", production: "Production", quality: "Gestion de la qualité", customerService: "Service client", accountingAIAudit: "Audit comptable IA" },
-  en: { awards: "Award Decisions", companyModules: "Company Modules", production: "Production", quality: "Quality Management", customerService: "Customer Service", accountingAIAudit: "AI Accounting Audit" },
+  ar: { sales: "المبيعات", awards: "قرارات الترسية", companyModules: "وحدات الشركة", production: "الإنتاج", quality: "إدارة الجودة", customerService: "خدمة العملاء", accountingAIAudit: "التدقيق المحاسبي بالذكاء الاصطناعي" },
+  fr: { sales: "Ventes", awards: "Décisions d’attribution", companyModules: "Modules de l’entreprise", production: "Production", quality: "Gestion de la qualité", customerService: "Service client", accountingAIAudit: "Audit comptable IA" },
+  en: { sales: "Sales", awards: "Award Decisions", companyModules: "Company Modules", production: "Production", quality: "Quality Management", customerService: "Customer Service", accountingAIAudit: "AI Accounting Audit" },
 };
 
 const sections = [
@@ -350,6 +352,7 @@ const sections = [
   { id: "production", icon: Factory, label: "production", mobile: false },
   { id: "quality", icon: ClipboardCheck, label: "quality", mobile: false },
   { id: "customerService", icon: Headset, label: "customerService", mobile: false },
+  { id: "sales", icon: ShoppingCart, label: "sales", mobile: false },
   {
     id: "purchaseOrders",
     icon: FileCheck,
@@ -455,7 +458,7 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "production", "quality", "customerService", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "production", "quality", "customerService", "sales", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
@@ -566,7 +569,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
     (section.id !== "companyAdministration" || canAdministerCompany) &&
-    (!["accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
   );
 
   async function loadCompanies() {
@@ -677,6 +680,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} />;
       case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} />;
       case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} />;
+      case "sales": return <SalesWorkspace company={selectedCompany} language={language} />;
       case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
       case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

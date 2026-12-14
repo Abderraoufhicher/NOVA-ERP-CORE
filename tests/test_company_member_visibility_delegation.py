@@ -338,7 +338,7 @@ def test_module_guard_enforces_read_only_and_multi_module_access(member_client):
     assert inventory_write.status_code == 200
 
 
-def test_limited_admin_module_visibility_is_limited_when_explicitly_assigned(member_client):
+def test_limited_admin_retains_company_wide_read_visibility_but_not_write(member_client):
     client, engine, actor_state, company_id, delegated_id, _employee_id = member_client
     with Session(engine) as db:
         membership = db.scalar(select(CompanyMembership).where(
@@ -350,8 +350,12 @@ def test_limited_admin_module_visibility_is_limited_when_explicitly_assigned(mem
         db.commit()
 
     actor_state["user"] = load_user(engine, delegated_id)
-    visible = client.get(f"/module-test/{company_id}")
-    assert visible.status_code == 200
+    inventory_read = client.get(f"/module-test/{company_id}")
+    accounts_read = client.get(f"/probe/companies/{company_id}/accounts")
+    accounts_write = client.post(f"/probe/companies/{company_id}/accounts")
+    assert inventory_read.status_code == 200
+    assert accounts_read.status_code == 200
+    assert accounts_write.status_code == 403
 
 
 def test_downgrading_limited_admin_revokes_delegated_module_scope(member_client):

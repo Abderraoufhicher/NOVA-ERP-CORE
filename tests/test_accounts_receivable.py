@@ -103,6 +103,18 @@ def test_sales_invoice_creates_balanced_draft_then_posts_to_customer_subledger(a
     assert sum(Decimal(str(x.base_debit)) for x in journal_lines) == sum(Decimal(str(x.base_credit)) for x in journal_lines)
 
 
+
+
+def test_ar_document_list_rejects_unknown_status_filters(ar_context):
+    ctx = ar_context
+    with pytest.raises(HTTPException) as invoice_status:
+        ar.list_invoices(ctx["company"].id, status="unknown", user=ctx["user"], db=ctx["db"])
+    assert invoice_status.value.status_code == 422
+    with pytest.raises(HTTPException) as credit_status:
+        ar.list_credit_notes(ctx["company"].id, status="unknown", user=ctx["user"], db=ctx["db"])
+    assert credit_status.value.status_code == 422
+
+
 def test_customer_and_invoice_are_company_scoped(ar_context):
     ctx = ar_context
     customer = ar.create_customer(

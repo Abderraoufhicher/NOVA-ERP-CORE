@@ -1017,7 +1017,11 @@ def test_cheque_execution_locks_invoice_journal_before_invoice_and_installment(m
             if query._for_update_arg is not None:
                 locked_models.append(entity)
             if entity is ChequeRequest:
-                return request_probe if query._for_update_arg is None else request_row
+                if query._for_update_arg is not None:
+                    return request_row
+                if len(getattr(query, "_where_criteria", ())) >= 3:
+                    return None
+                return request_probe
             if entity is AccountsInvoice:
                 return invoice
             if entity is AccountsInstallment:

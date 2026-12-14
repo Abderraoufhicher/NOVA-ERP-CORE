@@ -48,6 +48,12 @@ class ManualPurchaseOrder(Base):
     __tablename__ = "procurement_manual_purchase_orders"
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_manual_po_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_manual_po_company_supplier",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -99,6 +105,8 @@ class ManualPurchaseOrder(Base):
 class ManualPurchaseOrderItem(Base):
     __tablename__ = "procurement_manual_purchase_order_items"
     __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_manual_po_item_company_id"),
+        UniqueConstraint("company_id", "purchase_order_id", "id", name="uq_manual_po_item_company_order_id"),
         ForeignKeyConstraint(
             ["company_id", "purchase_order_id"],
             ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
@@ -131,6 +139,14 @@ class ManualPurchaseOrderItem(Base):
 
 class ManualPurchaseOrderAudit(Base):
     __tablename__ = "procurement_manual_purchase_order_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
+            name="fk_manual_po_audit_company_order",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     purchase_order_id: Mapped[str] = mapped_column(

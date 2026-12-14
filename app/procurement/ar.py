@@ -990,7 +990,10 @@ def receivables_aging(company_id: str, as_of: date | None = None,
         bucket = "current" if invoice.due_date >= cutoff else "1_30" if days <= 30 else "31_60" if days <= 60 else "61_90" if days <= 90 else "over_90"
         key = (invoice.currency, bucket)
         buckets[key] = buckets.get(key, Decimal("0")) + outstanding
-        customer = db.get(ARCustomer, invoice.customer_id)
+        customer = db.scalar(select(ARCustomer).where(
+            ARCustomer.id == invoice.customer_id,
+            ARCustomer.company_id == company_id,
+        ))
         details.append({"invoice_id": invoice.id, "invoice_number": invoice.invoice_number,
             "customer_id": invoice.customer_id, "customer_name": customer.name if customer else None,
             "currency": invoice.currency, "due_date": invoice.due_date,

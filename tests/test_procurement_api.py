@@ -10,7 +10,20 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.main import app
 from app.models import User
-from app.procurement.models import CompanyMembership, SupplierContact
+from app.procurement.models import (
+    CompanyMembership,
+    SupplierContact,
+    SupplierCategoryLink,
+    ProcurementRFQItem,
+    ProcurementRFQSupplier,
+    PurchaseRequestItem,
+    EmailSenderProfile,
+    EmailSenderAudit,
+    ProcurementQuotation,
+    ProcurementQuotationItem,
+    RFQCommunicationLog,
+)
+from app.procurement.hr_workflow import EmployeeProfile, LeaveWorkflowRequest
 from app.security import get_current_user
 
 
@@ -995,6 +1008,71 @@ def test_supplier_categories_are_unlimited_and_assignable(procurement_client):
 
 
 
+def test_supplier_category_links_are_tenant_bound(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+
+    supplier_a = create_supplier(client, company_a_id, "TENANT-CATEGORY-A").json()
+    category_a = client.post(
+        f"/procurement/companies/{company_a_id}/supplier-categories",
+        json={"name": "Company A category"},
+    )
+    category_b = client.post(
+        f"/procurement/companies/{company_b_id}/supplier-categories",
+        json={"name": "Company B category"},
+    )
+    assert category_a.status_code == 201
+    assert category_b.status_code == 201
+
+    accepted = client.put(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories",
+        json={"category_ids": [category_a.json()["id"]]},
+    )
+    assert accepted.status_code == 200
+
+    cross_company = client.put(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories",
+        json={"category_ids": [category_b.json()["id"]]},
+    )
+    assert cross_company.status_code == 422
+
+    duplicate_category = client.put(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories",
+        json={"category_ids": [category_a.json()["id"], category_a.json()["id"]]},
+    )
+    assert duplicate_category.status_code == 422
+
+    listed = client.get(
+        f"/procurement/companies/{company_a_id}/suppliers/{supplier_a['id']}/categories"
+    )
+    assert listed.status_code == 200
+    assert listed.json() == [category_a.json()["id"]]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        links = db.scalars(
+            select(SupplierCategoryLink).where(
+                SupplierCategoryLink.supplier_id == supplier_a["id"]
+            )
+        ).all()
+        assert len(links) == 1
+        assert links[0].company_id == company_a_id
+        assert links[0].category_id == category_a.json()["id"]
+
+    constraints = {
+        fk.name: tuple(fk.column_keys)
+        for fk in SupplierCategoryLink.__table__.foreign_key_constraints
+    }
+    assert constraints["fk_supplier_category_link_company_supplier"] == (
+        "company_id", "supplier_id"
+    )
+    assert constraints["fk_supplier_category_link_company_category"] == (
+        "company_id", "category_id"
+    )
+
+
 def test_rfq_expands_all_active_suppliers_from_category_without_supplier_id_list(procurement_client):
     client, active_user, user_one, user_two = procurement_client
     company = create_company(client)
@@ -1239,3 +1317,497 @@ def test_inventory_item_update_rejects_duplicate_sku_and_cross_company_item(
         json={"sku": "ITEM-1", "name": "Cross-tenant attempt", "unit": "pcs"},
     )
     assert foreign.status_code == 404
+
+def test_rfq_response_hides_cross_company_source_items_and_supplier_links(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id = company_a["id"]
+    company_b_id = company_b["id"]
+
+    supplier_a = create_supplier(client, company_a_id, "RFQ-A-001").json()
+    supplier_b = create_supplier(client, company_b_id, "RFQ-B-001").json()
+
+    request_a = client.post(
+        f"/procurement/companies/{company_a_id}/purchase-requests",
+        json=purchase_request_payload("Company A RFQ request"),
+    )
+    request_b = client.post(
+        f"/procurement/companies/{company_b_id}/purchase-requests",
+        json=purchase_request_payload("Company B private request"),
+    )
+    assert request_a.status_code == 201, request_a.text
+    assert request_b.status_code == 201, request_b.text
+
+    for company_id, request in ((company_a_id, request_a), (company_b_id, request_b)):
+        approved = client.post(
+            f"/procurement/companies/{company_id}/purchase-requests/{request.json()['id']}/approve",
+            json={},
+        )
+        assert approved.status_code == 200, approved.text
+
+    created = client.post(
+        f"/procurement/companies/{company_a_id}/rfqs",
+        json={
+            "purchase_request_id": request_a.json()["id"],
+            "title": "Company A RFQ",
+            "supplier_ids": [supplier_a["id"]],
+            "currency": "AED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    rfq_id = created.json()["id"]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        foreign_item = db.scalar(
+            select(PurchaseRequestItem).where(
+                PurchaseRequestItem.purchase_request_id == request_b.json()["id"]
+            )
+        )
+        rfq_item = db.scalar(
+            select(ProcurementRFQItem).where(ProcurementRFQItem.rfq_id == rfq_id)
+        )
+        rfq_supplier = db.scalar(
+            select(ProcurementRFQSupplier).where(ProcurementRFQSupplier.rfq_id == rfq_id)
+        )
+        assert foreign_item is not None
+        assert rfq_item is not None
+        assert rfq_supplier is not None
+        # Simulate inconsistent legacy links that must never cross tenant boundaries.
+        rfq_item.source_purchase_request_item_id = foreign_item.id
+        rfq_supplier.supplier_id = supplier_b["id"]
+        db.commit()
+
+    response = client.get(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq_id}"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["items"] == []
+    assert response.json()["suppliers"] == []
+
+def test_email_sender_audit_never_exposes_cross_company_rfq_or_profile(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+
+    rfq_ids = {}
+    for company_id, code in ((company_a_id, "AUDIT-A"), (company_b_id, "AUDIT-B")):
+        supplier = create_supplier(client, company_id, f"{code}-SUP").json()
+        request = client.post(
+            f"/procurement/companies/{company_id}/purchase-requests",
+            json=purchase_request_payload(f"{code} request"),
+        )
+        assert request.status_code == 201, request.text
+        approved = client.post(
+            f"/procurement/companies/{company_id}/purchase-requests/{request.json()['id']}/approve",
+            json={},
+        )
+        assert approved.status_code == 200, approved.text
+        rfq = client.post(
+            f"/procurement/companies/{company_id}/rfqs",
+            json={
+                "purchase_request_id": request.json()["id"],
+                "title": f"{code} RFQ",
+                "supplier_ids": [supplier["id"]],
+                "currency": "AED",
+            },
+        )
+        assert rfq.status_code == 201, rfq.text
+        rfq_ids[company_id] = rfq.json()["id"]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        foreign_profile = EmailSenderProfile(
+            company_id=company_b_id,
+            email="private-b@example.com",
+            sender_name="Private B",
+            verification_status="verified",
+            is_active=True,
+            is_default=False,
+        )
+        db.add(foreign_profile)
+        db.flush()
+        db.add_all([
+            EmailSenderAudit(
+                company_id=company_a_id,
+                rfq_id=rfq_ids[company_b_id],
+                sender_profile_id=None,
+                sender_email="audit-a@example.com",
+                recipient_email="recipient1@example.com",
+                status="sent",
+            ),
+            EmailSenderAudit(
+                company_id=company_a_id,
+                rfq_id=rfq_ids[company_a_id],
+                sender_profile_id=foreign_profile.id,
+                sender_email="audit-a@example.com",
+                recipient_email="recipient2@example.com",
+                status="sent",
+            ),
+        ])
+        db.commit()
+
+    response = client.get(
+        f"/procurement/companies/{company_a_id}/email-sender-audit"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+def test_quotation_reads_exclude_foreign_supplier_links(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+    supplier_a = create_supplier(client, company_a_id, "QUOTE-A").json()
+    supplier_b = create_supplier(client, company_b_id, "QUOTE-B").json()
+
+    request = client.post(
+        f"/procurement/companies/{company_a_id}/purchase-requests",
+        json=purchase_request_payload("Quotation isolation request"),
+    )
+    assert request.status_code == 201, request.text
+    approved = client.post(
+        f"/procurement/companies/{company_a_id}/purchase-requests/{request.json()['id']}/approve",
+        json={},
+    )
+    assert approved.status_code == 200, approved.text
+    rfq = client.post(
+        f"/procurement/companies/{company_a_id}/rfqs",
+        json={
+            "purchase_request_id": request.json()["id"],
+            "title": "Quotation isolation RFQ",
+            "supplier_ids": [supplier_a["id"]],
+            "currency": "AED",
+        },
+    )
+    assert rfq.status_code == 201, rfq.text
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        invitation = db.scalar(
+            select(ProcurementRFQSupplier).where(
+                ProcurementRFQSupplier.rfq_id == rfq.json()["id"]
+            )
+        )
+        assert invitation is not None
+        invitation.supplier_id = supplier_b["id"]
+        quotation = ProcurementQuotation(
+            rfq_supplier_id=invitation.id,
+            rfq_id=rfq.json()["id"],
+            quotation_number="FOREIGN-SUPPLIER-QUOTE",
+            status="submitted",
+            currency="AED",
+            subtotal=100,
+            tax_amount=0,
+            discount_amount=0,
+            total_amount=100,
+        )
+        db.add(quotation)
+        db.commit()
+        quotation_id = quotation.id
+
+    listing = client.get(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq.json()['id']}/quotations"
+    )
+    detail = client.get(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq.json()['id']}/quotations/{quotation_id}"
+    )
+    assert listing.status_code == 200, listing.text
+    assert listing.json() == []
+    assert detail.status_code == 404
+
+    comparison = client.post(
+        f"/procurement/companies/{company_a_id}/rfqs/{rfq.json()['id']}/quotations/compare",
+        json={},
+    )
+    assert comparison.status_code == 409
+
+def test_quotation_response_hides_items_from_another_rfq(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+    supplier = create_supplier(client, company_id, "RFQ-ITEM-SCOPE").json()
+
+    request = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=purchase_request_payload("RFQ item response isolation"),
+    )
+    assert request.status_code == 201, request.text
+    approved = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request.json()['id']}/approve",
+        json={},
+    )
+    assert approved.status_code == 200, approved.text
+
+    rfq_ids = []
+    for title in ("Owning RFQ", "Unrelated RFQ"):
+        response = client.post(
+            f"/procurement/companies/{company_id}/rfqs",
+            json={
+                "purchase_request_id": request.json()["id"],
+                "title": title,
+                "supplier_ids": [supplier["id"]],
+                "currency": "AED",
+            },
+        )
+        assert response.status_code == 201, response.text
+        rfq_ids.append(response.json()["id"])
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        invitation = db.scalar(
+            select(ProcurementRFQSupplier).where(
+                ProcurementRFQSupplier.rfq_id == rfq_ids[0]
+            )
+        )
+        foreign_item = db.scalar(
+            select(ProcurementRFQItem).where(
+                ProcurementRFQItem.rfq_id == rfq_ids[1]
+            )
+        )
+        assert invitation is not None
+        assert foreign_item is not None
+
+        quotation = ProcurementQuotation(
+            rfq_supplier_id=invitation.id,
+            rfq_id=rfq_ids[0],
+            quotation_number="CROSS-RFQ-ITEM",
+            status="submitted",
+            currency="AED",
+            subtotal=100,
+            tax_amount=0,
+            discount_amount=0,
+            total_amount=100,
+        )
+        db.add(quotation)
+        db.flush()
+        db.add(
+            ProcurementQuotationItem(
+                quotation_id=quotation.id,
+                rfq_item_id=foreign_item.id,
+                rfq_id=rfq_ids[0],
+                quantity=1,
+                unit="pcs",
+                unit_price=100,
+                line_total=100,
+                currency="AED",
+            )
+        )
+        db.commit()
+        quotation_id = quotation.id
+
+    detail = client.get(
+        f"/procurement/companies/{company_id}/rfqs/{rfq_ids[0]}/quotations/{quotation_id}"
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["items"] == []
+
+
+def test_rfq_communications_require_matching_invitation_rfq(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+    supplier = create_supplier(client, company_id, "COMM-RFQ-SCOPE").json()
+
+    request = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=purchase_request_payload("RFQ communication relation isolation"),
+    )
+    assert request.status_code == 201, request.text
+    approved = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request.json()['id']}/approve",
+        json={},
+    )
+    assert approved.status_code == 200, approved.text
+
+    rfq_ids = []
+    for title in ("Communication owner RFQ", "Invitation owner RFQ"):
+        response = client.post(
+            f"/procurement/companies/{company_id}/rfqs",
+            json={
+                "purchase_request_id": request.json()["id"],
+                "title": title,
+                "supplier_ids": [supplier["id"]],
+                "currency": "AED",
+            },
+        )
+        assert response.status_code == 201, response.text
+        rfq_ids.append(response.json()["id"])
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        foreign_invitation = db.scalar(
+            select(ProcurementRFQSupplier).where(
+                ProcurementRFQSupplier.rfq_id == rfq_ids[1]
+            )
+        )
+        assert foreign_invitation is not None
+        db.add(
+            RFQCommunicationLog(
+                rfq_id=rfq_ids[0],
+                rfq_supplier_id=foreign_invitation.id,
+                channel="email",
+                recipient="private@example.com",
+                status="sent",
+                idempotency_key="mismatched-rfq-invitation",
+            )
+        )
+        db.commit()
+
+    response = client.get(
+        f"/procurement/companies/{company_id}/rfqs/{rfq_ids[0]}/communications"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+
+def test_hr_directory_and_leave_responses_hide_foreign_company_memberships(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_a = create_company(client)
+    company_b = create_company(client)
+    company_a_id, company_b_id = company_a["id"], company_b["id"]
+
+    SessionFactory = active_user["session_factory"]
+    with SessionFactory() as db:
+        employee_membership = CompanyMembership(
+            company_id=company_a_id, user_id=user_two.id,
+            role="procurement_user", is_active=True,
+        )
+        foreign_membership = CompanyMembership(
+            company_id=company_b_id, user_id=user_two.id,
+            role="company_admin", is_active=True,
+        )
+        db.add_all([employee_membership, foreign_membership])
+        db.flush()
+        db.add(EmployeeProfile(
+            company_id=company_a_id,
+            membership_id=employee_membership.id,
+            direct_manager_membership_id=foreign_membership.id,
+            department="Operations",
+        ))
+        db.add(LeaveWorkflowRequest(
+            company_id=company_a_id,
+            requester_membership_id=foreign_membership.id,
+            manager_membership_id=foreign_membership.id,
+            leave_type="Annual",
+            start_date=__import__("datetime").date(2026, 12, 20),
+            end_date=__import__("datetime").date(2026, 12, 21),
+            days=2,
+            status="pending_manager",
+        ))
+        db.commit()
+
+    directory = client.get(
+        f"/procurement/companies/{company_a_id}/hr/employees"
+    )
+    assert directory.status_code == 200, directory.text
+    employee = next(row for row in directory.json() if row["user_id"] == user_two.id)
+    assert employee["direct_manager_name"] is None
+
+    leave = client.get(
+        f"/procurement/companies/{company_a_id}/hr/leave-requests"
+    )
+    assert leave.status_code == 200, leave.text
+    assert len(leave.json()) == 1
+    assert leave.json()[0]["requester_name"] is None
+    assert leave.json()[0]["manager_name"] is None
+
+def test_rfq_model_enforces_same_company_purchase_request_reference():
+    from app.procurement.models import ProcurementRFQ, PurchaseRequest
+
+    purchase_request = PurchaseRequest.__table__
+    rfq = ProcurementRFQ.__table__
+    assert ("company_id", "id") in {
+        tuple(constraint.columns.keys())
+        for constraint in purchase_request.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    scoped_fk = next(
+        constraint for constraint in rfq.foreign_key_constraints
+        if constraint.name == "fk_procurement_rfq_company_purchase_request"
+    )
+    assert tuple(element.parent.name for element in scoped_fk.elements) == (
+        "company_id", "purchase_request_id",
+    )
+    assert tuple(element.column.name for element in scoped_fk.elements) == (
+        "company_id", "id",
+    )
+
+def test_purchase_order_model_binds_every_source_field_to_award_decision():
+    from app.procurement.award_models import ProcurementAwardDecision
+    from app.procurement.purchase_orders import PurchaseOrder
+
+    award = ProcurementAwardDecision.__table__
+    order = PurchaseOrder.__table__
+    assert (
+        "company_id", "id", "rfq_id", "quotation_id", "supplier_id",
+    ) in {
+        tuple(constraint.columns.keys())
+        for constraint in award.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    source_fk = next(
+        constraint for constraint in order.foreign_key_constraints
+        if constraint.name == "fk_po_company_award_source_chain"
+    )
+    assert tuple(element.parent.name for element in source_fk.elements) == (
+        "company_id", "award_decision_id", "rfq_id", "quotation_id", "supplier_id",
+    )
+    assert tuple(element.column.name for element in source_fk.elements) == (
+        "company_id", "id", "rfq_id", "quotation_id", "supplier_id",
+    )
+
+def test_read_only_member_cannot_submit_external_agent_task(
+    procurement_client, monkeypatch,
+):
+    from fastapi import HTTPException
+    from app.procurement import agent_control
+
+    client, active_user, user_one, _ = procurement_client
+    company = create_company(client)
+    set_membership_role(
+        active_user, company["id"], user_one.id, "procurement_user",
+    )
+    monkeypatch.setenv("NOVA_AGENT_BRIDGE_URL", "https://bridge.invalid")
+    monkeypatch.setenv("NOVA_AGENT_BRIDGE_TOKEN", "x" * 48)
+
+    with active_user["session_factory"]() as db:
+        with pytest.raises(HTTPException) as denied:
+            agent_control.submit_agent_task(
+                company["id"],
+                "rfq_team_start",
+                agent_control.AgentTaskRequest(
+                    payload={"request_id": "READ-ONLY-AGENT-TASK"},
+                ),
+                db,
+                user_one,
+            )
+    assert denied.value.status_code == 403
+
+def test_rfq_item_source_is_bound_to_the_same_purchase_request():
+    from app.procurement.models import ProcurementRFQItem
+
+    table = ProcurementRFQItem.__table__
+    fk_targets = {
+        constraint.name: (
+            tuple(element.parent.name for element in constraint.elements),
+            tuple(element.column.name for element in constraint.elements),
+        )
+        for constraint in table.foreign_key_constraints
+    }
+    assert fk_targets["fk_rfq_item_source_request_matches_rfq"] == (
+        ("rfq_id", "source_purchase_request_id"),
+        ("id", "purchase_request_id"),
+    )
+    assert fk_targets["fk_rfq_item_source_item_matches_request"] == (
+        ("source_purchase_request_item_id", "source_purchase_request_id"),
+        ("id", "purchase_request_id"),
+    )
+    assert any(
+        constraint.name == "ck_rfq_item_source_request_required"
+        for constraint in table.constraints
+    )
+

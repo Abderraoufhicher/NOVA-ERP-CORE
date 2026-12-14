@@ -59,14 +59,15 @@ def mfa_required_for_user(db: Session, user: User) -> bool:
 def issue_login_challenge(db: Session, user: User) -> dict:
     row = _security_row(db, user.id)
     if not row.totp_enabled:
-        return {"access_token": create_access_token(str(user.id)), "token_type": "bearer"}
+        return {"access_token": create_access_token(str(user.id), auth_version=user.auth_version), "token_type": "bearer"}
     jti = secrets.token_hex(24)
     row.last_challenge_jti = jti
     db.commit()
     now = datetime.now(timezone.utc)
     token = jwt.encode({
         "sub": str(user.id), "iat": now, "exp": now + timedelta(minutes=5),
-        "type": "mfa_enroll" if not row.totp_enabled else "mfa_challenge", "jti": jti,
+        "type": "mfa_enroll" if not row.totp_enabled else "mfa_challenge",
+        "ver": user.auth_version, "jti": jti,
     }, settings.secret_key, algorithm=JWT_ALGORITHM)
     return {"mfa_required": True, "enrollment_required": not row.totp_enabled,
             "challenge_token": token, "token_type": "mfa_challenge"}
@@ -86,7 +87,8 @@ def _challenge_user(authorization: str | None, db: Session, expected: set[str]):
             .where(UserSecurity.user_id == user.id)
             .with_for_update()
         ) if user else None
-        if user is None or row is None or not payload.get("jti") or row.last_challenge_jti != payload.get("jti"):
+        if (user is None or row is None or payload.get("ver", 0) != user.auth_version
+                or not payload.get("jti") or row.last_challenge_jti != payload.get("jti")):
             raise ValueError("challenge already used")
         return user, row
     except (JWTError, ValueError, TypeError, KeyError):
@@ -241,7 +243,7 @@ def verify_self_setup(data: CodeInput, user: User = Depends(get_current_user), d
     row.backup_code_hashes = [hashlib.sha256(code.encode()).hexdigest() for code in codes]
     row.last_totp_counter = int(datetime.now(timezone.utc).timestamp() // 30)
     db.commit()
-    return {"access_token": create_access_token(str(user.id), mfa_verified=True),
+    return {"access_token": create_access_token(str(user.id), mfa_verified=True, auth_version=user.auth_version),
             "token_type": "bearer", "backup_codes": codes}
 
 
@@ -273,7 +275,7 @@ def verify_setup(data: CodeInput, authorization: str | None = Header(default=Non
     row.last_challenge_jti = None
     row.last_totp_counter = int(datetime.now(timezone.utc).timestamp() // 30)
     db.commit()
-    return {"access_token": create_access_token(str(user.id), mfa_verified=True),
+    return {"access_token": create_access_token(str(user.id), mfa_verified=True, auth_version=user.auth_version),
             "token_type": "bearer", "backup_codes": codes}
 
 
@@ -302,4 +304,4 @@ def verify_login(data: CodeInput, authorization: str | None = Header(default=Non
     clear_login_failures(rate_key)
     row.last_challenge_jti = None
     db.commit()
-    return {"access_token": create_access_token(str(user.id), mfa_verified=True), "token_type": "bearer"}
+    return {"access_token": create_access_token(str(user.id), mfa_verified=True, auth_version=user.auth_version), "token_type": "bearer"}

@@ -743,7 +743,20 @@ def create_supplier_category(company_id: str, payload: SupplierCategoryCreate, d
 def get_supplier_category_assignments(company_id: str, supplier_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_membership(company_id, db, user)
     get_supplier_or_404(db, company_id, supplier_id)
-    return list(db.scalars(select(SupplierCategoryLink.category_id).join(SupplierCategory, SupplierCategory.id == SupplierCategoryLink.category_id).where(SupplierCategoryLink.supplier_id == supplier_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True))).all())
+    return list(db.scalars(
+        select(SupplierCategoryLink.category_id)
+        .join(
+            SupplierCategory,
+            (SupplierCategory.id == SupplierCategoryLink.category_id)
+            & (SupplierCategory.company_id == SupplierCategoryLink.company_id),
+        )
+        .where(
+            SupplierCategoryLink.company_id == company_id,
+            SupplierCategoryLink.supplier_id == supplier_id,
+            SupplierCategory.company_id == company_id,
+            SupplierCategory.is_active.is_(True),
+        )
+    ).all())
 
 
 @router.put("/companies/{company_id}/suppliers/{supplier_id}/categories")
@@ -755,10 +768,22 @@ def assign_supplier_categories(company_id: str, supplier_id: str, payload: Suppl
         SupplierCategory.id.in_(payload.category_ids),
         SupplierCategory.is_active.is_(True),
     )).all()) if payload.category_ids else []
-    if len(categories) != len(set(payload.category_ids)):
+    if len(payload.category_ids) != len(set(payload.category_ids)):
+        raise HTTPException(status_code=422, detail="Duplicate category identifiers are not allowed")
+    if len(categories) != len(payload.category_ids):
         raise HTTPException(status_code=422, detail="One or more categories are invalid")
-    db.query(SupplierCategoryLink).filter(SupplierCategoryLink.supplier_id == supplier.id).delete(synchronize_session=False)
-    db.add_all([SupplierCategoryLink(supplier_id=supplier.id, category_id=item.id) for item in categories])
+    db.query(SupplierCategoryLink).filter(
+        SupplierCategoryLink.company_id == company_id,
+        SupplierCategoryLink.supplier_id == supplier.id,
+    ).delete(synchronize_session=False)
+    db.add_all([
+        SupplierCategoryLink(
+            company_id=company_id,
+            supplier_id=supplier.id,
+            category_id=item.id,
+        )
+        for item in categories
+    ])
     db.commit()
     return {"supplier_id": supplier.id, "category_ids": [item.id for item in categories]}
 
@@ -769,11 +794,21 @@ def suppliers_in_category(company_id: str, category_id: str, db: Session = Depen
     category = db.scalar(select(SupplierCategory).where(SupplierCategory.id == category_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True)))
     if category is None:
         raise HTTPException(status_code=404, detail="Supplier category not found")
-    return list(db.scalars(select(ProcurementSupplier).join(SupplierCategoryLink, SupplierCategoryLink.supplier_id == ProcurementSupplier.id).where(
-        SupplierCategoryLink.category_id == category_id,
-        ProcurementSupplier.company_id == company_id,
-        ProcurementSupplier.is_active.is_(True),
-    ).order_by(ProcurementSupplier.name)).all())
+    return list(db.scalars(
+        select(ProcurementSupplier)
+        .join(
+            SupplierCategoryLink,
+            (SupplierCategoryLink.supplier_id == ProcurementSupplier.id)
+            & (SupplierCategoryLink.company_id == ProcurementSupplier.company_id),
+        )
+        .where(
+            SupplierCategoryLink.company_id == company_id,
+            SupplierCategoryLink.category_id == category_id,
+            ProcurementSupplier.company_id == company_id,
+            ProcurementSupplier.is_active.is_(True),
+        )
+        .order_by(ProcurementSupplier.name)
+    ).all())
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/submit", response_model=PurchaseRequestOut)

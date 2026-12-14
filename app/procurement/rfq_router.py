@@ -142,7 +142,25 @@ def build_rfq_response(
     items = list(
         db.scalars(
             select(ProcurementRFQItem)
-            .where(ProcurementRFQItem.rfq_id == rfq.id)
+            .outerjoin(
+                PurchaseRequestItem,
+                PurchaseRequestItem.id == ProcurementRFQItem.source_purchase_request_item_id,
+            )
+            .outerjoin(
+                PurchaseRequest,
+                PurchaseRequest.id == PurchaseRequestItem.purchase_request_id,
+            )
+            .where(
+                ProcurementRFQItem.rfq_id == rfq.id,
+                (
+                    ProcurementRFQItem.source_purchase_request_item_id.is_(None)
+                    | (
+                        (PurchaseRequestItem.purchase_request_id == rfq.purchase_request_id)
+                        & (PurchaseRequest.id == rfq.purchase_request_id)
+                        & (PurchaseRequest.company_id == rfq.company_id)
+                    )
+                ),
+            )
             .order_by(ProcurementRFQItem.id)
         ).all()
     )
@@ -150,7 +168,15 @@ def build_rfq_response(
     suppliers = list(
         db.scalars(
             select(ProcurementRFQSupplier)
-            .where(ProcurementRFQSupplier.rfq_id == rfq.id)
+            .join(
+                ProcurementSupplier,
+                ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+            )
+            .where(
+                ProcurementRFQSupplier.rfq_id == rfq.id,
+                ProcurementRFQSupplier.company_id == rfq.company_id,
+                ProcurementSupplier.company_id == rfq.company_id,
+            )
             .order_by(ProcurementRFQSupplier.created_at)
         ).all()
     )
@@ -245,8 +271,13 @@ def create_rfq(
         suppliers = list(
             db.scalars(
                 select(ProcurementSupplier)
-                .join(SupplierCategoryLink, SupplierCategoryLink.supplier_id == ProcurementSupplier.id)
+                .join(
+                    SupplierCategoryLink,
+                    (SupplierCategoryLink.supplier_id == ProcurementSupplier.id)
+                    & (SupplierCategoryLink.company_id == ProcurementSupplier.company_id),
+                )
                 .where(
+                    SupplierCategoryLink.company_id == company_id,
                     SupplierCategoryLink.category_id == category.id,
                     ProcurementSupplier.company_id == company_id,
                     ProcurementSupplier.is_active.is_(True),
@@ -306,6 +337,7 @@ def create_rfq(
             ProcurementRFQItem(
                 rfq_id=rfq.id,
                 source_purchase_request_item_id=item.id,
+                source_purchase_request_id=purchase_request.id,
                 item_description=item.item_description,
                 specification=item.specification,
                 category=item.category,
@@ -318,7 +350,7 @@ def create_rfq(
         ]
 
         invitations = [
-            ProcurementRFQSupplier(rfq_id=rfq.id, supplier_id=supplier.id, invitation_status="pending", communication_channel=channel)
+            ProcurementRFQSupplier(company_id=company_id, rfq_id=rfq.id, supplier_id=supplier.id, invitation_status="pending", communication_channel=channel)
             for supplier in suppliers for channel in payload.channels
         ]
         db.add_all(rfq_items)
@@ -416,8 +448,37 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
     require_company_access(db, company_id, user, write=True)
     rfq = get_rfq_or_404(db, company_id, rfq_id, for_update=True)
     if rfq.status not in ("draft", "partially_issued"): raise HTTPException(status_code=409, detail="Only draft or partially issued RFQs can be issued or retried")
-    items = list(db.scalars(select(ProcurementRFQItem).where(ProcurementRFQItem.rfq_id == rfq.id)).all())
-    invitations = list(db.scalars(select(ProcurementRFQSupplier).where(ProcurementRFQSupplier.rfq_id == rfq.id)).all())
+    items = list(db.scalars(
+        select(ProcurementRFQItem)
+        .outerjoin(
+            PurchaseRequestItem,
+            PurchaseRequestItem.id == ProcurementRFQItem.source_purchase_request_item_id,
+        )
+        .outerjoin(
+            PurchaseRequest,
+            PurchaseRequest.id == PurchaseRequestItem.purchase_request_id,
+        )
+        .where(
+            ProcurementRFQItem.rfq_id == rfq.id,
+            (
+                ProcurementRFQItem.source_purchase_request_item_id.is_(None)
+                | (
+                    (PurchaseRequestItem.purchase_request_id == rfq.purchase_request_id)
+                    & (PurchaseRequest.id == rfq.purchase_request_id)
+                    & (PurchaseRequest.company_id == company_id)
+                )
+            ),
+        )
+    ).all())
+    invitations = list(db.scalars(
+        select(ProcurementRFQSupplier)
+        .join(ProcurementSupplier, ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id)
+        .where(
+            ProcurementRFQSupplier.rfq_id == rfq.id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementSupplier.company_id == company_id,
+        )
+    ).all())
     if not items or not invitations: raise HTTPException(status_code=409, detail="RFQ must contain at least one item and one supplier")
     validate_closing_date(rfq.closing_at)
     failures = []
@@ -432,7 +493,11 @@ def issue_rfq(company_id: str, rfq_id: str, db: Session = Depends(get_db), user:
     effective_sender_email = selected_sender.email if selected_sender else (settings.ms_graph_sender_email or settings.smtp_from_email or "unconfigured")
     for invitation in invitations:
         key = "rfq:{}:supplier:{}:channel:{}".format(rfq.id, invitation.supplier_id, invitation.communication_channel)
-        log = db.scalar(select(RFQCommunicationLog).where(RFQCommunicationLog.idempotency_key == key))
+        log = db.scalar(select(RFQCommunicationLog).where(
+            RFQCommunicationLog.idempotency_key == key,
+            RFQCommunicationLog.rfq_id == rfq.id,
+            RFQCommunicationLog.rfq_supplier_id == invitation.id,
+        ))
         if log and log.status == "sent": continue
         if log and log.status == "sending":
             failures.append("Delivery status is still being reconciled for supplier {}".format(invitation.supplier_id))
@@ -487,8 +552,42 @@ def get_rfq_agent_status(company_id: str, rfq_id: str, db: Session = Depends(get
 @router.get("/companies/{company_id}/rfqs/{rfq_id}/communications")
 def get_rfq_communications(company_id: str, rfq_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_company_access(db, company_id, user); rfq = get_rfq_or_404(db, company_id, rfq_id)
-    logs = list(db.scalars(select(RFQCommunicationLog).where(RFQCommunicationLog.rfq_id == rfq.id).order_by(RFQCommunicationLog.created_at.desc())).all())
-    audits = list(db.scalars(select(EmailSenderAudit).where(EmailSenderAudit.rfq_id == rfq.id).order_by(EmailSenderAudit.created_at.desc())).all())
+    logs = list(db.scalars(
+        select(RFQCommunicationLog)
+        .join(
+            ProcurementRFQSupplier,
+            (
+                (ProcurementRFQSupplier.id == RFQCommunicationLog.rfq_supplier_id)
+                & (ProcurementRFQSupplier.rfq_id == RFQCommunicationLog.rfq_id)
+            ),
+        )
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
+        .where(
+            RFQCommunicationLog.rfq_id == rfq.id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementSupplier.company_id == company_id,
+        )
+        .order_by(RFQCommunicationLog.created_at.desc())
+    ).all())
+    audits = list(db.scalars(
+        select(EmailSenderAudit)
+        .outerjoin(
+            EmailSenderProfile,
+            EmailSenderProfile.id == EmailSenderAudit.sender_profile_id,
+        )
+        .where(
+            EmailSenderAudit.rfq_id == rfq.id,
+            EmailSenderAudit.company_id == company_id,
+            (
+                EmailSenderAudit.sender_profile_id.is_(None)
+                | (EmailSenderProfile.company_id == company_id)
+            ),
+        )
+        .order_by(EmailSenderAudit.created_at.desc())
+    ).all())
     sender_by_recipient = {}
     for audit in audits:
         sender_by_recipient.setdefault(audit.recipient_email, {

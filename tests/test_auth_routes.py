@@ -11,6 +11,7 @@ from app import auth_router
 from app.auth_2fa import router as auth_2fa_router
 from app.auth_router import router
 from app.db import Base, get_db
+from app.security import create_access_token
 
 
 TEST_PASSWORD = "StrongPass123"
@@ -32,6 +33,7 @@ def client(monkeypatch):
             yield db
 
     application = FastAPI()
+    application.state.test_engine = engine
     application.include_router(router)
     application.include_router(auth_2fa_router)
     application.dependency_overrides[get_db] = override_get_db
@@ -96,6 +98,7 @@ def verify_registered_user(client, monkeypatch):
     )
 
     assert verification.status_code == 200
+    return response.json()
 
 
 
@@ -117,6 +120,22 @@ def test_logout_revokes_the_current_access_token(client, monkeypatch):
 
     protected = client.get("/auth/me", headers=headers)
     assert protected.status_code == 401
+
+
+def test_mfa_challenge_token_cannot_authenticate_regular_api_routes(client, monkeypatch):
+    registration = verify_registered_user(client, monkeypatch)
+
+    challenge_token = create_access_token(
+        str(registration["id"]),
+        expires_minutes=5,
+        token_type="mfa_challenge",
+    )
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {challenge_token}"},
+    )
+
+    assert response.status_code == 401
 
 
 def test_registration_creates_unverified_account(client, monkeypatch):
@@ -375,6 +394,13 @@ def test_password_reset_changes_password(client, monkeypatch):
     )
     assert verify_response.status_code == 200
 
+    login_before_reset = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+    assert login_before_reset.status_code == 200
+    old_access_token = login_before_reset.json()["access_token"]
+
     forgot_response = client.post(
         "/auth/forgot-password",
         json={"email": "test@example.com"},
@@ -392,6 +418,12 @@ def test_password_reset_changes_password(client, monkeypatch):
     )
 
     assert reset_response.status_code == 200
+
+    old_session = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {old_access_token}"},
+    )
+    assert old_session.status_code == 401
 
     old_login = client.post(
         "/auth/login",
@@ -411,6 +443,11 @@ def test_password_reset_changes_password(client, monkeypatch):
 
     assert old_login.status_code == 401
     assert new_login.status_code == 200
+    new_session = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {new_login.json()['access_token']}"},
+    )
+    assert new_session.status_code == 200
 
 
 def test_invalid_verification_token_is_rejected(client):
@@ -655,3 +692,72 @@ def test_user_can_opt_out_of_mfa_with_password_and_recovery_code(client, monkeyp
     assert next_login.status_code == 200
     assert "access_token" in next_login.json()
     assert "challenge_token" not in next_login.json()
+
+
+def test_platform_owner_can_sign_in_with_only_inactive_company_memberships(client, monkeypatch):
+    from sqlalchemy.orm import Session
+    from app.procurement.models import Company, CompanyMembership
+
+    registration = verify_registered_user(client, monkeypatch)
+    monkeypatch.setattr(
+        auth_router.settings,
+        "nova_platform_owner_email",
+        "test@example.com",
+    )
+
+    with Session(client.app.state.test_engine) as db:
+        company = Company(name="Inactive membership test")
+        db.add(company)
+        db.flush()
+        db.add(
+            CompanyMembership(
+                company_id=company.id,
+                user_id=registration["id"],
+                is_active=False,
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    assert "access_token" in response.json()
+    assert "challenge_token" not in response.json()
+
+
+def test_non_owner_with_only_inactive_company_memberships_cannot_sign_in(client, monkeypatch):
+    from sqlalchemy.orm import Session
+    from app.procurement.models import Company, CompanyMembership
+
+    registration = verify_registered_user(client, monkeypatch)
+    monkeypatch.setattr(
+        auth_router.settings,
+        "nova_platform_owner_email",
+        "different-owner@example.com",
+    )
+
+    with Session(client.app.state.test_engine) as db:
+        company = Company(name="Inactive membership test")
+        db.add(company)
+        db.flush()
+        db.add(
+            CompanyMembership(
+                company_id=company.id,
+                user_id=registration["id"],
+                is_active=False,
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "Your company registration is awaiting NOVA platform approval."
+    )

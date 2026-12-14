@@ -245,8 +245,8 @@ def test_grni_cannot_be_cleared_until_receipt_valuation_journal_is_posted(ap_tax
         purchase_order_id=c["po"].id,receipt_number="GRNI-R-001",
         status="posted",received_by=maker.id)
     db.add(receipt);db.flush()
-    receipt_line=ManualInventoryReceiptLine(receipt_id=receipt.id,
-        purchase_order_item_id=c["po_line"].id,item_id=item.id,
+    receipt_line=ManualInventoryReceiptLine(company_id=company.id,receipt_id=receipt.id,
+        purchase_order_id=c["po"].id,purchase_order_item_id=c["po_line"].id,item_id=item.id,
         quantity=Decimal("2"),unit="hour")
     db.add(receipt_line);db.flush()
     period=FiscalPeriod(company_id=company.id,name="FY-GRNI-POSTING",
@@ -362,7 +362,10 @@ def test_supplier_invoice_posting_rejects_reversed_receipt_grni_journal(ap_tax_c
     ])
     db.add(InventoryInvoiceCostSettlement(company_id=company.id,
         invoice_id=c["invoice"].id,invoice_line_id=invoice_line.id,
-        po_line_id=c["po_line"].id,item_id=item.id,quantity=Decimal("2"),
+        po_line_id=c["po_line"].id,
+        manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id,
+        item_id=item.id,quantity=Decimal("2"),
         currency="AED",exchange_rate=Decimal("1"),
         receipt_cost_allocations=[{"cost_transaction_id":cost_tx.id,
             "quantity":"2","amount_base":"100"}],
@@ -1014,6 +1017,34 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
         )
     assert error.value.status_code==409
     assert "capitalized nonrecoverable tax" in str(error.value.detail)
+
+
+def test_inventory_settlement_source_fields_use_the_matching_invoice_line():
+    invoice = SimpleNamespace(
+        id="invoice-1", purchase_order_id=None, manual_purchase_order_id="manual-po-1",
+    )
+    first_line = SimpleNamespace(
+        id="line-1", invoice_id="invoice-1", purchase_order_id=None,
+        purchase_order_item_id=None, manual_purchase_order_id="manual-po-1",
+        manual_purchase_order_item_id="manual-item-1",
+    )
+    second_line = SimpleNamespace(
+        id="line-2", invoice_id="invoice-1", purchase_order_id=None,
+        purchase_order_item_id=None, manual_purchase_order_id="manual-po-1",
+        manual_purchase_order_item_id="manual-item-2",
+    )
+    first_settlement = {"po_line_id": "manual-item-1", "item_id": "stock-1"}
+    second_settlement = {"po_line_id": "manual-item-2", "item_id": "stock-2"}
+
+    first = accounts._inventory_settlement_source_fields(invoice, first_line, first_settlement)
+    second = accounts._inventory_settlement_source_fields(invoice, second_line, second_settlement)
+
+    assert first["manual_purchase_order_item_id"] == "manual-item-1"
+    assert second["manual_purchase_order_item_id"] == "manual-item-2"
+    assert first["manual_purchase_order_item_id"] != second["manual_purchase_order_item_id"]
+    with pytest.raises(HTTPException) as error:
+        accounts._inventory_settlement_source_fields(invoice, first_line, second_settlement)
+    assert error.value.status_code == 409
 
 
 def test_ap_base_currency_balancing_preserves_existing_credit_components():
@@ -1727,7 +1758,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
     assert Decimal(first["amount"]) == Decimal("30.0000")
     assert first["status"] == "recorded_external"
     assert installment.status == "planned"
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
     retry = accounts.record_installment_partial_payment(
         c["company"].id, invoice.id, installment.id,
@@ -1738,7 +1769,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
         db, c["maker"],
     )
     assert retry["id"] == first["id"]
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
     with pytest.raises(HTTPException) as overpayment:
         accounts.record_installment_partial_payment(
@@ -1750,7 +1781,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
             db, c["maker"],
         )
     assert overpayment.value.status_code == 422
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
 
 
@@ -1991,7 +2022,7 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
             db, c["maker"],
         )
     assert legacy.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("0")
 
 
 def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_context):
@@ -2075,7 +2106,7 @@ def test_partial_payment_rejects_legacy_reference_on_another_installment(ap_tax_
             db, c["maker"],
         )
     assert ambiguous.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, target.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, target.id) == Decimal("0")
 
 def test_partial_supplier_payment_posts_realized_fx_and_reversal_reopens_only_that_payment(ap_tax_context, monkeypatch):
     c = ap_tax_context

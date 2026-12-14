@@ -147,13 +147,21 @@ def get_company_historical_prices(
         )
         .join(
             ProcurementRFQItem,
-            ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+            (ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id)
+            & (ProcurementRFQItem.rfq_id == ProcurementRFQ.id),
         )
         .join(
             ProcurementSupplier,
-            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+            (ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id)
+            & (ProcurementSupplier.company_id == ProcurementRFQ.company_id),
         )
-        .where(ProcurementRFQ.company_id == company_id)
+        .where(
+            ProcurementRFQ.company_id == company_id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementRFQSupplier.rfq_id == ProcurementRFQ.id,
+            ProcurementQuotation.rfq_id == ProcurementRFQ.id,
+            ProcurementQuotationItem.rfq_id == ProcurementRFQ.id,
+        )
     )
     if material:
         needle = "%" + material.strip() + "%"
@@ -215,6 +223,20 @@ def ingest_agent_event(
 ) -> AgentEvent:
     """Persist agent output only for a real, active tenant; idempotent per tenant."""
     require_active_company(db, payload.company_id)
+    if payload.rfq_id is not None:
+        # Agent events are tenant records: never attach an event for company A
+        # to an RFQ owned by company B (or to a nonexistent RFQ).
+        rfq_exists = db.scalar(
+            select(ProcurementRFQ.id).where(
+                ProcurementRFQ.id == payload.rfq_id,
+                ProcurementRFQ.company_id == payload.company_id,
+            )
+        )
+        if rfq_exists is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="RFQ not found in the event company.",
+            )
 
     def matches(existing: AgentEvent) -> bool:
         return (

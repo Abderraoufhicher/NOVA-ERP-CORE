@@ -149,3 +149,17 @@ def test_base_currency_bank_account_is_rejected(fx_context):
         bank_fx_revaluation.preview_revaluation(
             c["company"].id, _payload(c, "1.0"), c["user"], c["db"])
     assert exc.value.status_code == 422
+
+def test_fx_journal_lookup_rejects_a_different_company(fx_context):
+    ctx = fx_context
+    journal = ctx["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == ctx["company"].id
+    ))
+    assert journal is not None
+    assert bank_fx_revaluation._company_journal(
+        ctx["db"], ctx["company"].id, journal.id
+    ).id == journal.id
+    assert bank_fx_revaluation._company_journal(
+        ctx["db"], "another-company-id", journal.id
+    ) is None
+

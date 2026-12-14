@@ -312,6 +312,7 @@ def create_access_token(
     expires_minutes: int | None = None,
     token_type: str = "access",
     mfa_verified: bool = False,
+    auth_version: int = 0,
 ) -> str:
     now = datetime.now(timezone.utc)
     lifetime = expires_minutes or settings.access_token_expire_minutes
@@ -322,6 +323,7 @@ def create_access_token(
         "exp": expire,
         "type": token_type,
         "mfa": mfa_verified,
+        "ver": auth_version,
         "jti": uuid4().hex,
     }
     return jwt.encode(payload, settings.secret_key, algorithm=JWT_ALGORITHM)
@@ -332,11 +334,21 @@ def _service_path_allowed(path: str, method: str) -> bool:
     method = method.upper()
     if path == "/agent-service/companies" and method == "GET":
         return True
-    if path.startswith("/agent-service/companies/") and method == "GET":
+    path_parts = path.split("/")
+    if (
+        method == "GET"
+        and len(path_parts) == 5
+        and path_parts[1] == "agent-service"
+        and path_parts[2] == "companies"
+        and bool(path_parts[3])
+        and path_parts[4] == "historical-prices"
+    ):
         return True
     if path == "/agent-service/events" and method == "POST":
         return True
-    return path == "/auth/me" and method == "GET"
+    if path == "/auth/me" and method == "GET":
+        return True
+    return path == "/auth/service-token/revoke" and method == "POST"
 
 
 def get_current_user(
@@ -377,6 +389,10 @@ def get_current_user(
                 settings.secret_key,
                 algorithms=[JWT_ALGORITHM],
             )
+            # MFA enrollment/challenge JWTs are intentionally limited-purpose
+            # credentials and must never authenticate ordinary API requests.
+            if payload.get("type") != "access":
+                raise credentials_error
             user_id = payload.get("sub")
             if not isinstance(user_id, str) or not user_id.isdecimal():
                 raise credentials_error
@@ -389,6 +405,8 @@ def get_current_user(
             ) is not None:
                 raise credentials_error
             user = db.get(User, int(user_id))
+            if user is not None and payload.get("ver", 0) != user.auth_version:
+                raise credentials_error
         except (JWTError, ValueError, TypeError, OverflowError):
             raise credentials_error
     else:

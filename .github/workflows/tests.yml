@@ -9,10 +9,13 @@ on:
       - ci/validate-postgres-migrations
       - fix/central-platform-hardening-20261211
       - fix/accounts-asi-one-audit
+      - security/critical-audit-remediation-20261212-pr43
   pull_request:
     branches:
+      - fix/accounts-asi-one-audit
       - nova-repair
       - feat/bank-fx-revaluation-implementation
+      - security/critical-audit-remediation-20261212-pr43
   workflow_dispatch:
 
 permissions:
@@ -65,6 +68,8 @@ jobs:
           SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
           DATABASE_URL: "postgresql+psycopg://nova_test_user:nova_test_password@localhost:5432/nova_test"
         run: |
+          echo "Alembic migration heads before upgrade:"
+          alembic heads
           alembic upgrade head
           alembic current
           alembic heads

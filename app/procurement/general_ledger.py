@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, aliased
 from app.db import get_db
 from app.models import User
 from app.procurement.accounts_models import AccountsInvoice, AccountsInstallment, AccountsInstallmentPayment
-from app.procurement.bank_models import BankAccount, BankStatement
+from app.procurement.bank_models import BankAccount, BankStatement, BankStatementLine
 from app.procurement.models import Company
 from app.procurement.quotations import require_company_access
 from app.procurement.general_ledger_models import (
@@ -387,7 +387,7 @@ def _count_supplier_installments_awaiting_ledger(db: Session, company_id: str, s
                     or reversal_posted_by_cutoff or reversal_draft_by_cutoff):
                 partial_pending += 1
         elif payment.status == "reversed":
-            reversal = db.get(JournalEntry, payment.reversal_entry_id) if payment.reversal_entry_id else None
+            reversal = db.scalar(select(JournalEntry).where(JournalEntry.id == payment.reversal_entry_id, JournalEntry.company_id == company_id)) if payment.reversal_entry_id else None
             valid_reversal = (
                 valid_source_journal
                 and reversal is not None
@@ -578,6 +578,11 @@ def list_entries(company_id: str, status: str | None = None, user: User = Depend
 
 @router.post("/entries", status_code=201)
 def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Public manual-journal endpoint; controlled bank-transfer references are not accepted here."""
+    return _create_entry(company_id, payload, user, db, allow_bank_transfer=False)
+
+
+def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: Session, *, allow_bank_transfer: bool = False):
     _member(db, company_id, user, write=True)
     _, base_currency = _company(db, company_id)
     currency = payload.currency.strip().upper()
@@ -591,6 +596,8 @@ def create_entry(company_id: str, payload: JournalEntryCreate, user: User = Depe
         "year_end_close", "bank_fx_revaluation",
     ):
         raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
+    if reference_type == "bank_transfer" and not allow_bank_transfer:
+        raise HTTPException(422, "Bank transfer journals must be created through the controlled bank-transfer workflow")
     if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):
         raise HTTPException(422, "This idempotency namespace is reserved for a controlled inventory or bank FX workflow; the inventory_cost idempotency namespace is restricted to the inventory costing workflow")
     rate = Decimal(payload.exchange_rate).quantize(Q8, rounding=ROUND_HALF_UP)
@@ -790,6 +797,74 @@ def _validate_inventory_cost_journal_source(
         raise HTTPException(409, "Inventory cost journal lines do not match the immutable valuation amount and accounts")
 
 
+def _validate_bank_transfer_journal_source(db: Session, company_id: str, journal: JournalEntry):
+    """Fail closed if a bank-transfer draft no longer matches the controlled transfer shape."""
+    if not journal.reference_id or not str(journal.reference_id).strip():
+        raise HTTPException(409, "A bank transfer journal must retain its transfer reference")
+    if not str(journal.idempotency_key or "").startswith("bank-transfer:"):
+        raise HTTPException(409, "A bank transfer journal is missing its controlled idempotency identity")
+    lines = db.scalars(select(JournalLine).where(
+        JournalLine.company_id == company_id,
+        JournalLine.entry_id == journal.id,
+    ).with_for_update()).all()
+    if len(lines) not in (2, 4) or any(line.is_base_only_valuation for line in lines):
+        raise HTTPException(409, "A bank transfer journal must contain exactly two bank lines and an optional fee pair")
+    for line in lines:
+        debit, credit = Decimal(str(line.debit or 0)), Decimal(str(line.credit or 0))
+        if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+            raise HTTPException(409, "A bank transfer journal contains an invalid debit/credit line")
+
+    account_ids = {line.account_id for line in lines}
+    bank_accounts = db.scalars(select(BankAccount).where(
+        BankAccount.company_id == company_id,
+        BankAccount.ledger_account_id.in_(account_ids),
+    ).with_for_update()).all()
+    bank_by_ledger = {item.ledger_account_id: item for item in bank_accounts}
+    if len(bank_by_ledger) != 2 or len(bank_accounts) != 2:
+        raise HTTPException(409, "A bank transfer must reference exactly two distinct bank accounts owned by this company")
+    if any(item.currency != journal.currency for item in bank_accounts):
+        raise HTTPException(409, "A bank transfer journal currency must match both linked bank accounts")
+
+    bank_debits = []
+    bank_credits = []
+    non_bank_lines = []
+    for line in lines:
+        if line.account_id in bank_by_ledger:
+            if Decimal(str(line.debit or 0)) > 0:
+                bank_debits.append(line)
+            else:
+                bank_credits.append(line)
+        else:
+            non_bank_lines.append(line)
+    if len(bank_debits) != 1 or len(bank_credits) != (1 if len(lines) == 2 else 2):
+        raise HTTPException(409, "A bank transfer must debit one destination bank and credit one source bank")
+    destination_line = bank_debits[0]
+    destination_amount = Decimal(str(destination_line.debit))
+    if destination_amount <= 0 or any(line.account_id == destination_line.account_id for line in bank_credits):
+        raise HTTPException(409, "A bank transfer must debit the destination bank and credit a distinct source bank")
+    if len(lines) == 2:
+        source_amount = Decimal(str(bank_credits[0].credit))
+        if source_amount != destination_amount or non_bank_lines:
+            raise HTTPException(409, "A fee-free bank transfer must contain equal source-bank credit and destination-bank debit only")
+    else:
+        if len(non_bank_lines) != 1 or bank_credits[0].account_id != bank_credits[1].account_id:
+            raise HTTPException(409, "A fee-bearing bank transfer must credit one source bank and debit one distinct destination bank")
+        fee_debit = non_bank_lines[0]
+        fee = Decimal(str(fee_debit.debit))
+        source_credit_amounts = sorted(Decimal(str(line.credit)) for line in bank_credits)
+        if (fee <= 0 or Decimal(str(fee_debit.credit)) != 0
+                or fee_debit.account_id in bank_by_ledger
+                or source_credit_amounts != sorted((destination_amount, fee))):
+            raise HTTPException(409, "A fee-bearing transfer must separately credit the source bank for the transfer amount and fee, with one matching expense debit")
+        fee_account = db.scalar(select(LedgerAccount).where(
+            LedgerAccount.company_id == company_id,
+            LedgerAccount.id == fee_debit.account_id,
+            LedgerAccount.account_type == "expense",
+        ))
+        if fee_account is None:
+            raise HTTPException(409, "A bank transfer fee must use an expense account owned by this company")
+
+
 @router.post("/entries/{entry_id}/post")
 def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user, write=True)
@@ -798,31 +873,60 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
     ).with_for_update())
     if row is None:
         raise HTTPException(404, "Journal entry not found")
+    if row.reference_type == "reversal" and row.reference_id:
+        _assert_reversal_not_locked_by_reconciled_bank_statement(
+            db, company_id, row.reference_id,
+        )
     if row.reference_type == "inventory_cost":
         _validate_inventory_cost_journal_source(
             db, company_id=company_id, journal=row,
         )
+    if row.reference_type == "bank_transfer":
+        _validate_bank_transfer_journal_source(db, company_id=company_id, journal=row)
     if row.status == "posted":
         if row.reference_type == "supplier_payment":
             payment = db.scalar(select(AccountsInstallmentPayment).where(
                 AccountsInstallmentPayment.company_id == company_id,
                 AccountsInstallmentPayment.id == row.reference_id,
             ))
-            if payment is not None and (
-                payment.status != "posted" or payment.journal_entry_id != row.id
-            ):
-                raise HTTPException(409, "Posted supplier payment journal and payment record have inconsistent lifecycle states")
+            if payment is not None:
+                if payment.status != "posted" or payment.journal_entry_id != row.id:
+                    raise HTTPException(409, "Posted supplier payment journal and payment record have inconsistent lifecycle states")
+            else:
+                # Preserve the legacy installment-based payment workflow, but
+                # never treat an unknown or foreign-company reference as valid.
+                legacy_installment = db.scalar(select(AccountsInstallment.id).join(
+                    AccountsInvoice, AccountsInvoice.id == AccountsInstallment.invoice_id,
+                ).where(
+                    AccountsInvoice.company_id == company_id,
+                    AccountsInstallment.id == row.reference_id,
+                ))
+                if legacy_installment is None:
+                    raise HTTPException(409, "Posted supplier payment journal has no source payment or company-owned installment")
         elif row.reference_type == "reversal":
-            original = db.get(JournalEntry, row.reference_id)
-            if original is not None and original.reference_type == "supplier_payment":
+            original = db.scalar(select(JournalEntry).where(
+                JournalEntry.id == row.reference_id,
+                JournalEntry.company_id == company_id,
+            ))
+            if original is None or original.status != "posted":
+                raise HTTPException(409, "Posted reversal journal has no posted original entry in this company")
+            if original.reference_type == "supplier_payment":
                 payment = db.scalar(select(AccountsInstallmentPayment).where(
                     AccountsInstallmentPayment.company_id == company_id,
                     AccountsInstallmentPayment.id == original.reference_id,
                 ))
-                if payment is not None and (
-                    payment.status != "reversed" or payment.reversal_entry_id != row.id
-                ):
-                    raise HTTPException(409, "Posted supplier payment reversal and payment record have inconsistent lifecycle states")
+                if payment is not None:
+                    if payment.status != "reversed" or payment.reversal_entry_id != row.id:
+                        raise HTTPException(409, "Posted supplier payment reversal and payment record have inconsistent lifecycle states")
+                else:
+                    legacy_installment = db.scalar(select(AccountsInstallment.id).join(
+                        AccountsInvoice, AccountsInvoice.id == AccountsInstallment.invoice_id,
+                    ).where(
+                        AccountsInvoice.company_id == company_id,
+                        AccountsInstallment.id == original.reference_id,
+                    ))
+                    if legacy_installment is None:
+                        raise HTTPException(409, "Posted supplier payment reversal has no source payment or company-owned installment")
         return _entry_out(db, row)
     # AP/AR control balances must only move through their subledger workflows.
     # Reversals remain allowed so legacy/manual postings can be corrected.
@@ -980,7 +1084,7 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
             ))
             ap_account_model = payment_account_map.get(ap_lines[0].account_id) if len(ap_lines) == 1 else None
             cash_account_model = payment_account_map.get(source_payment.cash_account_id)
-            bank_account_model = db.get(BankAccount, source_payment.bank_account_id) if source_payment.bank_account_id else None
+            bank_account_model = db.scalar(select(BankAccount).where(BankAccount.id == source_payment.bank_account_id, BankAccount.company_id == company_id)) if source_payment.bank_account_id else None
             bank_link_invalid = (
                 ap_account_model is None
                 or ap_account_model.account_type != "liability"
@@ -1304,6 +1408,28 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
         ).with_for_update())
         if original_entry is None:
             raise HTTPException(409, "The original journal must remain posted before its reversal can be posted")
+        original_lines = db.scalars(select(JournalLine).where(
+            JournalLine.company_id == company_id,
+            JournalLine.entry_id == original_entry.id,
+        ).with_for_update()).all()
+        reversal_lines = db.scalars(select(JournalLine).where(
+            JournalLine.company_id == company_id,
+            JournalLine.entry_id == row.id,
+        ).with_for_update()).all()
+        expected_reversal = sorted((
+            line.account_id,
+            Decimal(str(line.credit)), Decimal(str(line.debit)),
+            Decimal(str(line.base_credit)), Decimal(str(line.base_debit)),
+            bool(line.is_base_only_valuation),
+        ) for line in original_lines)
+        actual_reversal = sorted((
+            line.account_id,
+            Decimal(str(line.debit)), Decimal(str(line.credit)),
+            Decimal(str(line.base_debit)), Decimal(str(line.base_credit)),
+            bool(line.is_base_only_valuation),
+        ) for line in reversal_lines)
+        if not original_lines or actual_reversal != expected_reversal:
+            raise HTTPException(409, "Reversal lines must exactly and completely invert the original posted journal")
         another_reversal = db.scalar(select(JournalEntry.id).where(
             JournalEntry.company_id == company_id,
             JournalEntry.reference_type == "reversal",
@@ -1428,8 +1554,11 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                     cash_value = (amount * Decimal(str(payment.exchange_rate))).quantize(Q4, rounding=ROUND_HALF_UP)
                     expected_cash_account_id = payment.cash_account_id
                 else:
-                    installment = db.scalar(select(AccountsInstallment).where(
+                    installment = db.scalar(select(AccountsInstallment).join(
+                        AccountsInvoice, AccountsInvoice.id == AccountsInstallment.invoice_id
+                    ).where(
                         AccountsInstallment.id == row.reference_id,
+                        AccountsInvoice.company_id == company_id,
                     ).with_for_update())
                     invoice = db.scalar(select(AccountsInvoice).where(
                         AccountsInvoice.company_id == company_id,
@@ -1447,11 +1576,11 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                     expected_cash_account_id = None
                 payable_line = next((x for x in normal_lines if Decimal(str(x.debit)) == amount and Decimal(str(x.credit)) == 0), None)
                 cash_line = next((x for x in normal_lines if Decimal(str(x.credit)) == amount and Decimal(str(x.debit)) == 0), None)
-                payable_account = db.get(LedgerAccount, payable_line.account_id) if payable_line else None
-                cash_account = db.get(LedgerAccount, cash_line.account_id) if cash_line else None
+                payable_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == payable_line.account_id, LedgerAccount.company_id == company_id)) if payable_line else None
+                cash_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == cash_line.account_id, LedgerAccount.company_id == company_id)) if cash_line else None
                 delta = cash_value - invoice_value
                 expected_key = "fx_loss" if delta > 0 else "fx_gain"
-                fx_account = db.get(LedgerAccount, fx_line.account_id)
+                fx_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == fx_line.account_id, LedgerAccount.company_id == company_id))
                 if (payable_account is None or payable_account.system_key != "accounts_payable"
                         or payable_account.account_type != "liability" or payable_account.normal_balance != "credit"
                         or cash_account is None or cash_account.system_key not in ("cash", "bank")
@@ -1493,11 +1622,11 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                 cash_value = (Decimal(str(payment.amount)) * Decimal(str(payment.exchange_rate))).quantize(Q4, rounding=ROUND_HALF_UP) if payment else Decimal("0")
                 bank_line = next((x for x in normal_lines if Decimal(str(x.debit)) == Decimal(str(payment.amount)) and Decimal(str(x.credit)) == 0), None) if payment else None
                 ar_line = next((x for x in normal_lines if Decimal(str(x.credit)) == Decimal(str(payment.amount)) and Decimal(str(x.debit)) == 0), None) if payment else None
-                bank_account = db.get(LedgerAccount, bank_line.account_id) if bank_line else None
-                ar_account = db.get(LedgerAccount, ar_line.account_id) if ar_line else None
+                bank_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == bank_line.account_id, LedgerAccount.company_id == company_id)) if bank_line else None
+                ar_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == ar_line.account_id, LedgerAccount.company_id == company_id)) if ar_line else None
                 delta = cash_value - carrying
                 expected_key = "fx_gain" if delta > 0 else "fx_loss"
-                fx_account = db.get(LedgerAccount, fx_line.account_id)
+                fx_account = db.scalar(select(LedgerAccount).where(LedgerAccount.id == fx_line.account_id, LedgerAccount.company_id == company_id))
                 if (payment is None or not allocations or bank_account is None or bank_account.system_key not in ("bank", "cash")
                         or bank_account.account_type != "asset" or bank_account.normal_balance != "debit"
                         or ar_account is None or ar_account.system_key != "accounts_receivable"
@@ -2097,6 +2226,37 @@ def delete_draft_entry(company_id: str, entry_id: str, user: User = Depends(get_
     return None
 
 
+def _assert_reversal_not_locked_by_reconciled_bank_statement(
+    db: Session, company_id: str, original_entry_id: str,
+) -> None:
+    """A reconciled bank statement is an immutable ledger snapshot."""
+    reconciled_match = db.scalar(
+        select(BankStatementLine.id)
+        .join(
+            BankStatement,
+            and_(
+                BankStatement.company_id == BankStatementLine.company_id,
+                BankStatement.id == BankStatementLine.statement_id,
+            ),
+        )
+        .where(
+            BankStatementLine.company_id == company_id,
+            BankStatementLine.matched_journal_line_id.in_(
+                select(JournalLine.id).where(
+                    JournalLine.company_id == company_id,
+                    JournalLine.entry_id == original_entry_id,
+                )
+            ),
+            BankStatement.status == "reconciled",
+        )
+        .limit(1)
+    )
+    if reconciled_match is not None:
+        raise HTTPException(
+            409,
+            "This journal is matched to a reconciled bank statement; use an authorized statement correction workflow before reversing it",
+        )
+
 @router.post("/entries/{entry_id}/reverse", status_code=201)
 def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _member(db, company_id, user, write=True)
@@ -2107,6 +2267,9 @@ def reverse_entry(company_id: str, entry_id: str, payload: ReverseEntryInput, us
         raise HTTPException(404, "Journal entry not found")
     if original.status != "posted":
         raise HTTPException(409, "Only posted entries can be reversed")
+    _assert_reversal_not_locked_by_reconciled_bank_statement(
+        db, company_id, original.id,
+    )
     if payload.entry_date < original.entry_date:
         raise HTTPException(422, "A journal reversal cannot be dated before its original posting")
     if original.reference_type in ("ar_invoice", "payroll_run", "expense_claim", "opening_balance", "opening_balance_batch"):

@@ -425,6 +425,199 @@ def test_inventory_cost_journal_cannot_post_without_valuation_source(bank_contex
     assert "no matching immutable stock movement and valuation record" in error.value.detail
 
 
+
+def test_bank_transfer_is_company_scoped_balanced_and_idempotent(bank_context, monkeypatch):
+    c = bank_context
+    today = date.today()
+    destination_gl = LedgerAccount(
+        company_id=c["company"].id, code="1012", name="Destination Bank",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(destination_gl)
+    c["db"].flush()
+    source = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-SRC", bank_name="Bank A",
+            display_name="Source account", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ), c["user"], c["db"],
+    )
+    destination = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-DST", bank_name="Bank B",
+            display_name="Destination account", currency="AED",
+            ledger_account_id=destination_gl.id,
+        ), c["user"], c["db"],
+    )
+    payload = banking.BankTransferInput(
+        source_bank_account_id=source["id"],
+        destination_bank_account_id=destination["id"],
+        period_id=c["period"].id, transfer_date=today,
+        reference="TRANSFER-UNIQUE-01", amount=Decimal("25.00"),
+        fee=Decimal("2.50"), fee_account_id=c["expense"].id,
+        exchange_rate=Decimal("1"),
+    )
+
+    result = banking.prepare_bank_transfer(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    journal = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.id == result["journal_entry_id"],
+    ))
+    lines = c["db"].scalars(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.entry_id == journal.id,
+    )).all()
+    assert journal.reference_type == "bank_transfer"
+    assert journal.status == "draft"
+    assert sum((Decimal(str(line.debit)) for line in lines), Decimal("0")) == Decimal("27.50")
+    assert sum((Decimal(str(line.credit)) for line in lines), Decimal("0")) == Decimal("27.50")
+    assert {line.account_id for line in lines} == {
+        c["bank_gl"].id, destination_gl.id, c["expense"].id,
+    }
+
+    repeated = banking.prepare_bank_transfer(
+        c["company"].id, payload, c["user"], c["db"],
+    )
+    assert repeated["journal_entry_id"] == result["journal_entry_id"]
+    assert c["db"].scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "bank_transfer",
+    )) == 1
+
+    monkeypatch.setattr(general_ledger, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
+    posted = general_ledger.post_entry(
+        c["company"].id, journal.id, c["user"], c["db"],
+    )
+    assert posted["status"] == "posted"
+
+
+
+def test_bank_transfer_posting_rejects_tampered_destination_bank_line(bank_context, monkeypatch):
+    c = bank_context
+    today = date.today()
+    destination_gl = LedgerAccount(
+        company_id=c["company"].id, code="1013", name="Transfer destination",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(destination_gl)
+    c["db"].flush()
+    source = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-POST-SRC", bank_name="Bank A",
+            display_name="Transfer source", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ), c["user"], c["db"],
+    )
+    destination = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="TRANSFER-POST-DST", bank_name="Bank B",
+            display_name="Transfer destination", currency="AED",
+            ledger_account_id=destination_gl.id,
+        ), c["user"], c["db"],
+    )
+    prepared = banking.prepare_bank_transfer(
+        c["company"].id,
+        banking.BankTransferInput(
+            source_bank_account_id=source["id"],
+            destination_bank_account_id=destination["id"],
+            period_id=c["period"].id, transfer_date=today,
+            reference="TRANSFER-TAMPER-01", amount=Decimal("25"),
+            exchange_rate=Decimal("1"),
+        ), c["user"], c["db"],
+    )
+    journal = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.id == prepared["journal_entry_id"],
+    ))
+    destination_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.entry_id == journal.id,
+        JournalLine.account_id == destination_gl.id,
+    ))
+    destination_line.account_id = c["revenue"].id
+    c["db"].commit()
+    monkeypatch.setattr(general_ledger, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, journal.id, c["user"], c["db"])
+
+    assert error.value.status_code == 409
+    assert "exactly two distinct bank accounts" in error.value.detail
+    assert c["db"].get(JournalEntry, journal.id).status == "draft"
+
+
+def test_manual_general_ledger_cannot_forge_bank_transfer_reference(bank_context):
+    c = bank_context
+    payload = general_ledger.JournalEntryCreate(
+        period_id=c["period"].id, entry_date=date.today(),
+        description="Forged bank transfer reference", currency="AED",
+        exchange_rate=Decimal("1"), reference_type="bank_transfer",
+        reference_id="FORGED-TRANSFER",
+        lines=[
+            general_ledger.JournalLineInput(
+                account_id=c["bank_gl"].id, description="Debit", debit=Decimal("10"), credit=Decimal("0"),
+            ),
+            general_ledger.JournalLineInput(
+                account_id=c["revenue"].id, description="Credit", debit=Decimal("0"), credit=Decimal("10"),
+            ),
+        ],
+    )
+    with pytest.raises(HTTPException) as error:
+        general_ledger.create_entry(c["company"].id, payload, c["user"], c["db"])
+    assert error.value.status_code == 422
+    assert "controlled bank-transfer workflow" in error.value.detail
+
+
+def test_bank_transfer_rejects_foreign_company_destination_account(bank_context):
+    c = bank_context
+    today = date.today()
+    foreign_gl = LedgerAccount(
+        company_id=c["other"].id, code="1011", name="Foreign Bank",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(foreign_gl)
+    c["db"].flush()
+    foreign_bank = BankAccount(
+        company_id=c["other"].id, account_code="FOREIGN-BANK",
+        bank_name="Foreign Bank", display_name="Other tenant account",
+        currency="AED", ledger_account_id=foreign_gl.id, status="active",
+    )
+    c["db"].add(foreign_bank)
+    source = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="OWN-TRANSFER-SRC", bank_name="Own Bank",
+            display_name="Own source", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ), c["user"], c["db"],
+    )
+    c["db"].commit()
+    payload = banking.BankTransferInput(
+        source_bank_account_id=source["id"],
+        destination_bank_account_id=foreign_bank.id,
+        period_id=c["period"].id, transfer_date=today,
+        reference="CROSS-TENANT-TRANSFER", amount=Decimal("10"),
+        exchange_rate=Decimal("1"),
+    )
+    with pytest.raises(HTTPException) as error:
+        banking.prepare_bank_transfer(
+            c["company"].id, payload, c["user"], c["db"],
+        )
+    assert error.value.status_code == 404
+    assert c["db"].scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "bank_transfer",
+    )) == 0
+
+
 def test_bank_statement_matches_posted_gl_and_reconciles(bank_context):
     c=bank_context; today=date.today()
     account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
@@ -470,6 +663,31 @@ def test_bank_matching_rejects_amount_mismatch_and_cross_company(bank_context):
     assert missing.value.status_code==404
 
 
+def test_manual_bank_match_rejects_journal_line_with_both_sides_positive(bank_context):
+    c=bank_context
+    today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-MALFORMED",bank_name="Example Bank",display_name="Malformed posting account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-MALFORMED",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Deposit",
+            direction="inflow",amount=Decimal("100"))]),c["user"],c["db"])
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=ON")
+    journal_line.debit=Decimal("100")
+    journal_line.credit=Decimal("1")
+    c["db"].flush()
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=OFF")
+    with pytest.raises(HTTPException) as exc:
+        banking.match_statement_line(c["company"].id,statement["id"],statement["lines"][0]["id"],
+            banking.MatchInput(journal_line_id=journal_line.id),c["user"],c["db"])
+    assert exc.value.status_code==422
+    assert "exactly one positive debit or credit" in exc.value.detail
+
+
 def test_bank_reconciliation_cannot_close_with_unmatched_transactions(bank_context):
     c=bank_context;today=date.today()
     account=BankAccount(company_id=c["company"].id,account_code="BANK-03",bank_name="Bank",
@@ -503,6 +721,57 @@ def test_bank_auto_match_only_matches_unique_exact_pairs(bank_context):
     assert result["unmatched_count"]==0
     assert result["statement"]["lines"][0]["status"]=="matched"
 
+
+
+
+def test_reconciliation_candidates_exclude_negative_sided_journal_lines(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-CAND-NEG",bank_name="Example Bank",display_name="Candidate negative-side account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-CAND-NEG",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("-100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Malformed debit",
+            direction="outflow",amount=Decimal("100"))]),c["user"],c["db"])
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=ON")
+    journal_line.debit=Decimal("-1")
+    journal_line.credit=Decimal("100")
+    c["db"].flush()
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=OFF")
+
+    candidates=banking.reconciliation_candidates(
+        c["company"].id,statement["id"],c["user"],c["db"],
+    )
+
+    assert all(candidate["journal_line_id"] != journal_line.id for candidate in candidates)
+
+
+def test_bank_auto_match_ignores_journal_lines_with_negative_side(bank_context):
+    c=bank_context; today=date.today()
+    account=banking.create_bank_account(c["company"].id,banking.BankAccountCreate(
+        account_code="BANK-AUTO-NEG",bank_name="Example Bank",display_name="Negative-side account",
+        currency="AED",ledger_account_id=c["bank_gl"].id),c["user"],c["db"])
+    statement=banking.create_statement(c["company"].id,banking.BankStatementCreate(
+        bank_account_id=account["id"],statement_number="ST-AUTO-NEG",period_start=today,
+        period_end=today,opening_balance=Decimal("0"),closing_balance=Decimal("-100"),
+        lines=[banking.StatementLineInput(transaction_date=today,description="Malformed debit",
+            direction="outflow",amount=Decimal("100"))]),c["user"],c["db"])
+    journal_line=c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id==c["company"].id,JournalLine.account_id==c["bank_gl"].id))
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=ON")
+    journal_line.debit=Decimal("-1")
+    journal_line.credit=Decimal("100")
+    c["db"].flush()
+    c["db"].connection().exec_driver_sql("PRAGMA ignore_check_constraints=OFF")
+
+    result=banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
+
+    assert result["matched_count"]==0
+    assert result["unmatched_count"]==1
+    assert result["statement"]["lines"][0]["status"]=="unmatched"
 
 def test_bank_auto_match_leaves_ambiguous_statement_rows_unmatched(bank_context):
     c=bank_context; today=date.today()
@@ -607,6 +876,40 @@ def test_bank_csv_import_parser_accepts_debit_credit_columns_and_rejects_ambiguo
     assert error.value.status_code == 422
 
 
+def test_bank_csv_import_rejects_duplicate_and_ragged_headers():
+    duplicate = """date,description,amount,amount,direction
+2026-12-01,Deposit,100,200,credit
+""".encode("utf-8")
+    with pytest.raises(HTTPException) as duplicate_error:
+        banking._parse_statement_csv(duplicate)
+    assert duplicate_error.value.status_code == 422
+    assert "duplicate column headers" in duplicate_error.value.detail
+
+    extra = """date,description,direction,amount
+2026-12-01,Deposit,credit,100,unexpected
+""".encode("utf-8")
+    with pytest.raises(HTTPException) as extra_error:
+        banking._parse_statement_csv(extra)
+    assert extra_error.value.status_code == 422
+    assert "more values than its header" in extra_error.value.detail
+
+    missing = """date,description,direction,amount
+2026-12-01,Deposit,credit
+""".encode("utf-8")
+    with pytest.raises(HTTPException) as missing_error:
+        banking._parse_statement_csv(missing)
+    assert missing_error.value.status_code == 422
+    assert "fewer values than its header" in missing_error.value.detail
+
+
+def test_mt940_parser_rejects_invalid_utf8_instead_of_silently_replacing():
+    raw = b":61:261201C100,00NTRFNONREF\xff\n"
+    with pytest.raises(HTTPException) as error:
+        banking._parse_statement_mt940(raw)
+    assert error.value.status_code == 422
+    assert "UTF-8 encoding" in error.value.detail
+
+
 def test_ofx_statement_parser_reads_signed_transactions_and_references():
     raw = b"""<OFX>
 <BANKTRANLIST>
@@ -631,6 +934,25 @@ def test_ofx_statement_parser_reads_signed_transactions_and_references():
     assert [line.amount for line in lines] == [Decimal("100.50"), Decimal("25.25")]
     assert lines[0].external_reference == "OFX-1"
     assert lines[1].description.startswith("Supplier payment")
+
+
+def test_ofx_parser_rejects_duplicate_fitid_and_conflicting_transaction_sign():
+    duplicate = b"""<OFX><BANKTRANLIST>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261201000000<TRNAMT>10.00<FITID>DUP-1</STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261202000000<TRNAMT>20.00<FITID>DUP-1</STMTTRN>
+</BANKTRANLIST></OFX>"""
+    with pytest.raises(HTTPException) as duplicate_error:
+        banking._parse_statement_ofx(duplicate)
+    assert duplicate_error.value.status_code == 422
+    assert "Duplicate OFX FITID" in duplicate_error.value.detail
+
+    conflicting = b"""<OFX><BANKTRANLIST>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261201000000<TRNAMT>-10.00<FITID>NEG-CREDIT</STMTTRN>
+</BANKTRANLIST></OFX>"""
+    with pytest.raises(HTTPException) as sign_error:
+        banking._parse_statement_ofx(conflicting)
+    assert sign_error.value.status_code == 422
+    assert "sign conflicts with TRNTYPE" in sign_error.value.detail
 
 
 def test_mt940_statement_parser_reads_credit_and_debit_lines():
@@ -805,3 +1127,509 @@ def test_auto_match_concurrency_conflict_returns_409(bank_context, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         banking.auto_match_statement(c["company"].id,statement["id"],c["user"],c["db"])
     assert exc.value.status_code==409
+
+
+def test_bank_statement_line_rejects_inconsistent_match_state(bank_context):
+    c=bank_context; today=date.today(); db=c["db"]
+    account=BankAccount(company_id=c["company"].id,account_code="BANK-STATE",
+        bank_name="State Bank",display_name="State account",currency="AED",
+        ledger_account_id=c["bank_gl"].id,status="active")
+    db.add(account); db.flush()
+    statement=BankStatement(company_id=c["company"].id,bank_account_id=account.id,
+        statement_number="ST-STATE",period_start=today,period_end=today,
+        opening_balance=Decimal("0"),closing_balance=Decimal("0"),status="open")
+    db.add(statement); db.flush()
+    db.add(BankStatementLine(company_id=c["company"].id,statement_id=statement.id,
+        transaction_date=today,description="Invalid matched state",direction="inflow",
+        amount=Decimal("1"),status="matched",matched_journal_line_id=None))
+    with pytest.raises(banking.IntegrityError):
+        db.flush()
+    db.rollback()
+
+
+def test_posting_reversal_rejects_balanced_but_non_inverse_lines(bank_context):
+    c = bank_context
+    db = c["db"]
+    original = db.scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.status == "posted",
+        JournalEntry.entry_number == "JE-BANK-1",
+    ))
+    reversal = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-REV-TAMPER", entry_date=date.today(),
+        description="Tampered reversal", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="draft", reference_type="reversal",
+        reference_id=original.id, idempotency_key=f"reversal:{original.id}",
+        request_hash="b" * 64, created_by=c["user"].id,
+    )
+    db.add(reversal)
+    db.flush()
+    # Balanced, but it repeats the original direction instead of inverting it.
+    db.add_all([
+        JournalLine(company_id=c["company"].id, entry_id=reversal.id,
+            account_id=c["bank_gl"].id, description="Wrong bank side",
+            debit=100, credit=0, base_debit=100, base_credit=0),
+        JournalLine(company_id=c["company"].id, entry_id=reversal.id,
+            account_id=c["revenue"].id, description="Wrong revenue side",
+            debit=0, credit=100, base_debit=0, base_credit=100),
+    ])
+    db.commit()
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, reversal.id, c["user"], db)
+    assert error.value.status_code == 409
+    assert "exactly and completely invert" in error.value.detail
+    assert db.get(JournalEntry, reversal.id).status == "draft"
+
+
+def test_fee_transfer_rejects_credit_split_across_two_bank_accounts(bank_context, monkeypatch):
+    c = bank_context
+    today = date.today()
+    destination_gl = LedgerAccount(
+        company_id=c["company"].id, code="1014", name="Fee transfer destination",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    c["db"].add(destination_gl)
+    c["db"].flush()
+    source = banking.create_bank_account(c["company"].id, banking.BankAccountCreate(
+        account_code="FEE-TRANSFER-SRC", bank_name="Bank A",
+        display_name="Fee transfer source", currency="AED", ledger_account_id=c["bank_gl"].id,
+    ), c["user"], c["db"])
+    destination = banking.create_bank_account(c["company"].id, banking.BankAccountCreate(
+        account_code="FEE-TRANSFER-DST", bank_name="Bank B",
+        display_name="Fee transfer destination", currency="AED", ledger_account_id=destination_gl.id,
+    ), c["user"], c["db"])
+    prepared = banking.prepare_bank_transfer(c["company"].id, banking.BankTransferInput(
+        source_bank_account_id=source["id"], destination_bank_account_id=destination["id"],
+        period_id=c["period"].id, transfer_date=today, reference="FEE-TRANSFER-TAMPER",
+        amount=Decimal("25"), fee=Decimal("2"), fee_account_id=c["expense"].id,
+        exchange_rate=Decimal("1"),
+    ), c["user"], c["db"])
+    journal = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id, JournalEntry.id == prepared["journal_entry_id"],
+    ))
+    fee_credit = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id, JournalLine.entry_id == journal.id,
+        JournalLine.account_id == c["bank_gl"].id, JournalLine.credit == Decimal("2"),
+    ))
+    assert fee_credit is not None
+    # A forged journal splits source-bank credits between the source and destination banks.
+    fee_credit.account_id = destination_gl.id
+    c["db"].commit()
+    monkeypatch.setattr(general_ledger, "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, journal.id, c["user"], c["db"])
+    assert error.value.status_code == 409
+    assert "distinct source bank" in error.value.detail
+    assert c["db"].get(JournalEntry, journal.id).status == "draft"
+
+
+
+
+def test_reversal_cannot_post_after_source_is_locked_by_reconciled_bank_statement(bank_context):
+    c = bank_context
+    today = date.today()
+    original = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.entry_number == "JE-BANK-1",
+        JournalEntry.status == "posted",
+    ))
+    reversal = general_ledger.reverse_entry(
+        c["company"].id,
+        original.id,
+        general_ledger.ReverseEntryInput(
+            period_id=c["period"].id,
+            entry_date=today,
+            description="Pending reversal before bank close",
+        ),
+        c["user"],
+        c["db"],
+    )
+    assert reversal["status"] == "draft"
+
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-REV-LOCK",
+            bank_name="Example Bank",
+            display_name="Reversal lock account",
+            currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"],
+        c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"],
+            statement_number="ST-REV-LOCK",
+            period_start=today,
+            period_end=today,
+            opening_balance=Decimal("0"),
+            closing_balance=Decimal("100"),
+            lines=[
+                banking.StatementLineInput(
+                    transaction_date=today,
+                    description="Deposit later reversed",
+                    external_reference="REV-LOCK-1",
+                    direction="inflow",
+                    amount=Decimal("100"),
+                )
+            ],
+        ),
+        c["user"],
+        c["db"],
+    )
+    journal_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.entry_id == original.id,
+        JournalLine.account_id == c["bank_gl"].id,
+    ))
+    banking.match_statement_line(
+        c["company"].id,
+        statement["id"],
+        statement["lines"][0]["id"],
+        banking.MatchInput(journal_line_id=journal_line.id),
+        c["user"],
+        c["db"],
+    )
+    reconciled = banking.reconcile_statement(
+        c["company"].id, statement["id"], c["user"], c["db"]
+    )
+    assert reconciled["status"] == "reconciled"
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(
+            c["company"].id, reversal["id"], c["user"], c["db"]
+        )
+    assert error.value.status_code == 409
+    assert "reconciled bank statement" in error.value.detail
+    assert c["db"].get(JournalEntry, reversal["id"]).status == "draft"
+
+
+def test_bank_statement_unmatch_clears_match_metadata_and_reconciled_statement_is_immutable(bank_context):
+    c = bank_context
+    today = date.today()
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-UNMATCH",
+            bank_name="Example Bank",
+            display_name="Unmatch lifecycle account",
+            currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"],
+        c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"],
+            statement_number="ST-UNMATCH",
+            period_start=today,
+            period_end=today,
+            opening_balance=Decimal("0"),
+            closing_balance=Decimal("100"),
+            lines=[
+                banking.StatementLineInput(
+                    transaction_date=today,
+                    description="Lifecycle deposit",
+                    external_reference="UNMATCH-1",
+                    direction="inflow",
+                    amount=Decimal("100"),
+                )
+            ],
+        ),
+        c["user"],
+        c["db"],
+    )
+    line_id = statement["lines"][0]["id"]
+    journal_line = c["db"].scalar(
+        select(JournalLine).where(
+            JournalLine.company_id == c["company"].id,
+            JournalLine.account_id == c["bank_gl"].id,
+        )
+    )
+
+    matched = banking.match_statement_line(
+        c["company"].id,
+        statement["id"],
+        line_id,
+        banking.MatchInput(journal_line_id=journal_line.id),
+        c["user"],
+        c["db"],
+    )
+    assert matched["status"] == "matched"
+    assert matched["matched_journal_line_id"] == journal_line.id
+
+    unmatched = banking.unmatch_statement_line(
+        c["company"].id, statement["id"], line_id, c["user"], c["db"]
+    )
+    assert unmatched["status"] == "unmatched"
+    assert unmatched["matched_journal_line_id"] is None
+    persisted = c["db"].get(BankStatementLine, line_id)
+    assert persisted.matched_at is None
+    assert persisted.matched_by is None
+
+    rematched = banking.match_statement_line(
+        c["company"].id,
+        statement["id"],
+        line_id,
+        banking.MatchInput(journal_line_id=journal_line.id),
+        c["user"],
+        c["db"],
+    )
+    assert rematched["status"] == "matched"
+    reconciled = banking.reconcile_statement(
+        c["company"].id, statement["id"], c["user"], c["db"]
+    )
+    assert reconciled["status"] == "reconciled"
+
+    with pytest.raises(HTTPException) as error:
+        banking.unmatch_statement_line(
+            c["company"].id, statement["id"], line_id, c["user"], c["db"]
+        )
+    assert error.value.status_code == 409
+    assert c["db"].get(BankStatementLine, line_id).status == "matched"
+
+def test_bank_statement_cannot_match_journal_already_reversed(bank_context):
+    c = bank_context
+    today = date.today()
+    original = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.entry_number == "JE-BANK-1",
+        JournalEntry.status == "posted",
+    ))
+    reversal = general_ledger.reverse_entry(
+        c["company"].id,
+        original.id,
+        general_ledger.ReverseEntryInput(
+            period_id=c["period"].id,
+            entry_date=today,
+            description="Reverse before statement matching",
+        ),
+        c["user"],
+        c["db"],
+    )
+    posted_reversal = general_ledger.post_entry(
+        c["company"].id, reversal["id"], c["user"], c["db"]
+    )
+    assert posted_reversal["status"] == "posted"
+
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-ALREADY-REVERSED",
+            bank_name="Example Bank",
+            display_name="Already reversed source account",
+            currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"],
+        c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"],
+            statement_number="ST-REVERSED-SOURCE",
+            period_start=today,
+            period_end=today,
+            opening_balance=Decimal("0"),
+            closing_balance=Decimal("100"),
+            lines=[
+                banking.StatementLineInput(
+                    transaction_date=today,
+                    description="Original transaction already reversed",
+                    external_reference="REVERSED-SOURCE-1",
+                    direction="inflow",
+                    amount=Decimal("100"),
+                )
+            ],
+        ),
+        c["user"],
+        c["db"],
+    )
+    original_bank_line = c["db"].scalar(select(JournalLine).where(
+        JournalLine.company_id == c["company"].id,
+        JournalLine.entry_id == original.id,
+        JournalLine.account_id == c["bank_gl"].id,
+    ))
+    with pytest.raises(HTTPException) as error:
+        banking.match_statement_line(
+            c["company"].id,
+            statement["id"],
+            statement["lines"][0]["id"],
+            banking.MatchInput(journal_line_id=original_bank_line.id),
+            c["user"],
+            c["db"],
+        )
+    assert error.value.status_code == 409
+    assert "already been reversed" in error.value.detail
+    persisted = c["db"].get(BankStatementLine, statement["lines"][0]["id"])
+    assert persisted.status == "unmatched"
+    assert persisted.matched_journal_line_id is None
+
+def test_posted_supplier_payment_idempotency_rejects_missing_or_foreign_source(bank_context):
+    c = bank_context
+    orphan = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-ORPHAN-AP-PAYMENT", entry_date=date.today(),
+        description="Orphan supplier payment", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="posted",
+        reference_type="supplier_payment", reference_id="not-a-company-installment",
+        request_hash="b" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(orphan)
+    c["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, orphan.id, c["user"], c["db"])
+    assert error.value.status_code == 409
+    assert "no source payment" in error.value.detail
+
+
+def test_posted_reversal_idempotency_requires_company_owned_posted_original(bank_context):
+    c = bank_context
+    orphan = JournalEntry(
+        company_id=c["company"].id, period_id=c["period"].id,
+        entry_number="JE-ORPHAN-REVERSAL", entry_date=date.today(),
+        description="Orphan reversal", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="posted",
+        reference_type="reversal", reference_id="missing-original-entry",
+        request_hash="c" * 64, created_by=c["user"].id,
+    )
+    c["db"].add(orphan)
+    c["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        general_ledger.post_entry(c["company"].id, orphan.id, c["user"], c["db"])
+    assert error.value.status_code == 409
+    assert "no posted original entry" in error.value.detail
+
+def test_auto_match_and_candidates_exclude_journals_with_posted_reversals(bank_context):
+    c = bank_context
+    today = date.today()
+    original = c["db"].scalar(select(JournalEntry).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.entry_number == "JE-BANK-1",
+    ))
+    reversal = general_ledger.reverse_entry(
+        c["company"].id, original.id,
+        general_ledger.ReverseEntryInput(
+            period_id=c["period"].id, entry_date=today,
+            description="Reverse before auto-match",
+        ),
+        c["user"], c["db"],
+    )
+    posted = general_ledger.post_entry(
+        c["company"].id, reversal["id"], c["user"], c["db"]
+    )
+    assert posted["status"] == "posted"
+
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-AUTO-REV", bank_name="Example Bank",
+            display_name="Auto-match reversed source", currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"], c["db"],
+    )
+    statement = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"], statement_number="ST-AUTO-REV",
+            period_start=today, period_end=today,
+            opening_balance=Decimal("0"), closing_balance=Decimal("100"),
+            lines=[banking.StatementLineInput(
+                transaction_date=today, description="Reversed deposit",
+                external_reference="AUTO-REV-1", direction="inflow",
+                amount=Decimal("100"),
+            )],
+        ),
+        c["user"], c["db"],
+    )
+    candidates = banking.reconciliation_candidates(
+        c["company"].id, statement["id"], c["user"], c["db"]
+    )
+    assert all(item["entry_id"] != original.id for item in candidates)
+    result = banking.auto_match_statement(
+        c["company"].id, statement["id"], c["user"], c["db"]
+    )
+    assert result["matched_count"] == 0
+    persisted = c["db"].get(BankStatementLine, statement["lines"][0]["id"])
+    assert persisted.status == "unmatched"
+    assert persisted.matched_journal_line_id is None
+
+
+
+def test_bank_statement_rejects_duplicate_external_reference_across_periods(bank_context):
+    from datetime import timedelta
+
+    c = bank_context
+    today = date.today()
+    account = banking.create_bank_account(
+        c["company"].id,
+        banking.BankAccountCreate(
+            account_code="BANK-DUP-FITID",
+            bank_name="Example Bank",
+            display_name="Duplicate reference guard",
+            currency="AED",
+            ledger_account_id=c["bank_gl"].id,
+        ),
+        c["user"],
+        c["db"],
+    )
+    first = banking.create_statement(
+        c["company"].id,
+        banking.BankStatementCreate(
+            bank_account_id=account["id"],
+            statement_number="ST-DUP-1",
+            period_start=today,
+            period_end=today,
+            opening_balance=Decimal("0"),
+            closing_balance=Decimal("10"),
+            lines=[
+                banking.StatementLineInput(
+                    transaction_date=today,
+                    description="First import",
+                    external_reference="FITID-DUP-001",
+                    direction="inflow",
+                    amount=Decimal("10"),
+                )
+            ],
+        ),
+        c["user"],
+        c["db"],
+    )
+    assert first["lines"][0]["external_reference"] == "FITID-DUP-001"
+
+    with pytest.raises(HTTPException) as exc:
+        banking.create_statement(
+            c["company"].id,
+            banking.BankStatementCreate(
+                bank_account_id=account["id"],
+                statement_number="ST-DUP-2",
+                period_start=today + timedelta(days=1),
+                period_end=today + timedelta(days=1),
+                opening_balance=Decimal("10"),
+                closing_balance=Decimal("20"),
+                lines=[
+                    banking.StatementLineInput(
+                        transaction_date=today + timedelta(days=1),
+                        description="Repeated import",
+                        external_reference="FITID-DUP-001",
+                        direction="inflow",
+                        amount=Decimal("10"),
+                    )
+                ],
+            ),
+            c["user"],
+            c["db"],
+        )
+    assert exc.value.status_code == 409
+    assert "already been imported" in exc.value.detail

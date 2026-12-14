@@ -157,13 +157,27 @@ def get_rfq_or_404(db, company_id, rfq_id, lock=False):
 
 
 def quotation_response(db, quotation):
-    items = list(
-        db.scalars(
-            select(ProcurementQuotationItem)
-            .where(ProcurementQuotationItem.quotation_id == quotation.id)
-            .order_by(ProcurementQuotationItem.id)
-        ).all()
-    )
+    # Fail closed if the quotation's invitation cannot be resolved. A
+    # quotation item must belong to the exact RFQ that owns its invitation;
+    # an otherwise valid item ID from another RFQ must never be serialized.
+    quotation_rfq_id = quotation.rfq_id
+    items = []
+    if quotation_rfq_id is not None:
+        items = list(
+            db.scalars(
+                select(ProcurementQuotationItem)
+                .join(
+                    ProcurementRFQItem,
+                    ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+                )
+                .where(
+                    ProcurementQuotationItem.quotation_id == quotation.id,
+                    ProcurementQuotationItem.rfq_id == quotation_rfq_id,
+                    ProcurementRFQItem.rfq_id == quotation_rfq_id,
+                )
+                .order_by(ProcurementQuotationItem.id)
+            ).all()
+        )
 
     return ProcurementQuotationOut(
         id=quotation.id,
@@ -228,6 +242,7 @@ def create_quotation(
         .where(
             ProcurementRFQSupplier.id == rfq_supplier_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
         )
         .with_for_update()
     )
@@ -254,7 +269,8 @@ def create_quotation(
 
     existing = db.scalar(
         select(ProcurementQuotation).where(
-            ProcurementQuotation.rfq_supplier_id == rfq_supplier_id
+            ProcurementQuotation.rfq_supplier_id == rfq_supplier_id,
+            ProcurementQuotation.rfq_id == rfq_id,
         )
     )
     if existing is not None:
@@ -331,6 +347,7 @@ def create_quotation(
 
     quotation = ProcurementQuotation(
         rfq_supplier_id=rfq_supplier_id,
+        rfq_id=rfq_id,
         quotation_number=payload.quotation_number,
         status="submitted",
         currency=payload.currency,
@@ -355,6 +372,7 @@ def create_quotation(
                 ProcurementQuotationItem(
                     quotation_id=quotation.id,
                     rfq_item_id=item.rfq_item_id,
+                    rfq_id=rfq_id,
                     quoted_description=item.quoted_description,
                     quoted_specification=item.quoted_specification,
                     quantity=item.quantity,
@@ -409,7 +427,16 @@ def list_quotations(
             ProcurementRFQSupplier.id
             == ProcurementQuotation.rfq_supplier_id,
         )
-        .where(ProcurementRFQSupplier.rfq_id == rfq_id)
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
+        .where(
+            ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementQuotation.rfq_id == rfq_id,
+            ProcurementSupplier.company_id == company_id,
+        )
         .order_by(ProcurementQuotation.received_at.asc())
     )
 
@@ -441,9 +468,16 @@ def get_quotation(
             ProcurementRFQSupplier.id
             == ProcurementQuotation.rfq_supplier_id,
         )
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
         .where(
             ProcurementQuotation.id == quotation_id,
+            ProcurementQuotation.rfq_id == rfq_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementSupplier.company_id == company_id,
         )
     )
 
@@ -503,6 +537,9 @@ def compare_quotations(
         )
         .where(
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementQuotation.rfq_id == rfq_id,
+            ProcurementSupplier.company_id == company_id,
             ProcurementQuotation.status == "submitted",
         )
         .order_by(ProcurementQuotation.received_at.asc())

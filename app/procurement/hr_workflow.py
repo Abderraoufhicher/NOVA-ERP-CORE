@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, Float, ForeignKey, String, Text, select
+from sqlalchemy import DateTime, Float, ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db import Base, get_db
@@ -22,6 +22,18 @@ def utcnow():
 
 class EmployeeProfile(Base):
     __tablename__ = "company_employee_profiles"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_employee_profile_company_membership",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "direct_manager_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_employee_profile_company_manager",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
@@ -34,6 +46,19 @@ class EmployeeProfile(Base):
 
 class LeaveWorkflowRequest(Base):
     __tablename__ = "company_hr_leave_requests"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_hr_leave_request_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "requester_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_leave_request_company_requester",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manager_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_leave_request_company_manager",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     requester_membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id"), nullable=False, index=True)
@@ -58,6 +83,13 @@ class LeaveWorkflowRequest(Base):
 
 class LeaveWorkflowAudit(Base):
     __tablename__ = "company_hr_leave_audit"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "request_id"],
+            ["company_hr_leave_requests.company_id", "company_hr_leave_requests.id"],
+            name="fk_hr_leave_audit_company_request",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     request_id: Mapped[str] = mapped_column(ForeignKey("company_hr_leave_requests.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -69,6 +101,18 @@ class LeaveWorkflowAudit(Base):
 
 class CompanyHRNotification(Base):
     __tablename__ = "company_hr_notifications"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "recipient_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_notification_company_recipient",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "request_id"],
+            ["company_hr_leave_requests.company_id", "company_hr_leave_requests.id"],
+            name="fk_hr_notification_company_request",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     recipient_membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -117,8 +161,14 @@ def manager_only(member: CompanyMembership):
 
 
 def out(row: LeaveWorkflowRequest, db: Session):
-    requester = db.get(CompanyMembership, row.requester_membership_id)
-    manager = db.get(CompanyMembership, row.manager_membership_id)
+    requester = db.scalar(select(CompanyMembership).where(
+        CompanyMembership.id == row.requester_membership_id,
+        CompanyMembership.company_id == row.company_id,
+    ))
+    manager = db.scalar(select(CompanyMembership).where(
+        CompanyMembership.id == row.manager_membership_id,
+        CompanyMembership.company_id == row.company_id,
+    ))
     requester_user = db.get(User, requester.user_id) if requester else None
     manager_user = db.get(User, manager.user_id) if manager else None
     hr = db.scalar(select(CompanyMembership).where(
@@ -154,9 +204,15 @@ def list_employee_profiles(company_id: str, db: Session = Depends(get_db), user:
     ).order_by(CompanyMembership.created_at)).all()
     result = []
     for employee in rows:
-        profile = db.scalar(select(EmployeeProfile).where(EmployeeProfile.membership_id == employee.id))
+        profile = db.scalar(select(EmployeeProfile).where(
+            EmployeeProfile.company_id == company_id,
+            EmployeeProfile.membership_id == employee.id,
+        ))
         person = db.get(User, employee.user_id)
-        manager = db.get(CompanyMembership, profile.direct_manager_membership_id) if profile and profile.direct_manager_membership_id else None
+        manager = db.scalar(select(CompanyMembership).where(
+            CompanyMembership.id == profile.direct_manager_membership_id,
+            CompanyMembership.company_id == company_id,
+        )) if profile and profile.direct_manager_membership_id else None
         manager_user = db.get(User, manager.user_id) if manager else None
         result.append({"membership_id": employee.id, "user_id": employee.user_id,
             "full_name": person.full_name if person else None, "email": person.email if person else None,
@@ -188,7 +244,10 @@ def set_employee_profile(company_id: str, membership_id: str, payload: ProfileUp
             raise HTTPException(422, "An employee cannot be their own manager")
         if manager.role == "hr_manager":
             raise HTTPException(422, "The HR manager is the final approver and cannot be assigned as the direct manager")
-    profile = db.scalar(select(EmployeeProfile).where(EmployeeProfile.membership_id == membership_id))
+    profile = db.scalar(select(EmployeeProfile).where(
+        EmployeeProfile.company_id == company_id,
+        EmployeeProfile.membership_id == membership_id,
+    ))
     if profile is None:
         profile = EmployeeProfile(company_id=company_id, membership_id=membership_id)
         db.add(profile)
@@ -329,7 +388,10 @@ def hr_decision(company_id: str, request_id: str, payload: Decision,
         employee_profile.updated_at = utcnow()
         # Keep the generated HR employee register in sync when its employee
         # record is linked by the authenticated company email address.
-        requester_membership = db.get(CompanyMembership, row.requester_membership_id)
+        requester_membership = db.scalar(select(CompanyMembership).where(
+            CompanyMembership.id == row.requester_membership_id,
+            CompanyMembership.company_id == company_id,
+        ))
         requester_user = db.get(User, requester_membership.user_id) if requester_membership else None
         if requester_user and requester_user.email:
             employee_modules = db.scalars(select(CompanyCustomModule).where(

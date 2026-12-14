@@ -244,12 +244,18 @@ def login(
 
     from app.procurement.models import Company, CompanyMembership
 
+    # Platform ownership is configured independently of company memberships.
+    # Never lock the owner out of platform administration because a company
+    # membership is pending, suspended, or inactive.
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    is_platform_owner = bool(owner_email) and user.email.strip().lower() == owner_email
+
     memberships = db.scalars(
         select(CompanyMembership)
         .join(Company, Company.id == CompanyMembership.company_id)
         .where(CompanyMembership.user_id == user.id)
     ).all()
-    if memberships and not any(
+    if not is_platform_owner and memberships and not any(
         membership.is_active
         and (company := db.get(Company, membership.company_id)) is not None
         and company.is_active
@@ -307,6 +313,35 @@ def issue_service_token(
         token_type="api_key",
         expires_in=90 * 24 * 60 * 60,
     )
+
+
+@router.post("/service-token/revoke")
+def revoke_service_token(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Revoke the service API key presented with this request."""
+    if user.role != "service":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Service account required")
+
+    raw_key = (request.headers.get("X-API-Key") or "").strip()
+    if not raw_key:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Present the API key to revoke it")
+
+    key_hash = sha256(raw_key.encode("utf-8")).hexdigest()
+    record = db.scalar(
+        select(APIKey).where(
+            APIKey.user_id == user.id,
+            APIKey.key_hash == key_hash,
+        ).with_for_update()
+    )
+    if record is None or record.revoked_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="API key is invalid or already revoked")
+
+    record.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"revoked": True}
 
 
 @router.post("/logout")
@@ -584,6 +619,17 @@ def reset_password(
         )
 
     user.hashed_password = hash_password(data.new_password)
+    # Invalidate all JWT sessions and service API keys after credential recovery.
+    user.auth_version += 1
+    now = datetime.now(timezone.utc)
+    active_api_keys = db.scalars(
+        select(APIKey).where(
+            APIKey.user_id == user.id,
+            APIKey.revoked_at.is_(None),
+        ).with_for_update()
+    ).all()
+    for api_key in active_api_keys:
+        api_key.revoked_at = now
 
     outstanding_tokens = db.scalars(
         select(AuthActionToken).where(

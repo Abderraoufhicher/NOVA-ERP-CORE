@@ -7,8 +7,10 @@ from uuid import uuid4
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Numeric,
     String,
     Text,
@@ -126,6 +128,7 @@ class ProcurementSupplier(Base):
             "supplier_code",
             name="uq_supplier_company_code",
         ),
+        UniqueConstraint("company_id", "id", name="uq_supplier_company_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -153,6 +156,13 @@ class ProcurementSupplier(Base):
 
 class SupplierContact(Base):
     __tablename__ = "supplier_contacts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "supplier_id",
+            name="uq_supplier_contact_id_supplier",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
@@ -182,6 +192,7 @@ class PurchaseRequest(Base):
             "request_number",
             name="uq_purchase_request_company_number",
         ),
+        UniqueConstraint("company_id", "id", name="uq_purchase_request_company_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -214,6 +225,10 @@ class PurchaseRequest(Base):
 class PurchaseRequestItem(Base):
     __tablename__ = "purchase_request_items"
 
+    __table_args__ = (
+        UniqueConstraint("id", "purchase_request_id", name="uq_purchase_request_item_id_request"),
+    )
+
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
     )
@@ -244,6 +259,14 @@ class ProcurementRFQ(Base):
             "company_id",
             "rfq_number",
             name="uq_procurement_rfq_company_number",
+        ),
+        UniqueConstraint("company_id", "id", name="uq_procurement_rfq_company_id"),
+        UniqueConstraint("id", "purchase_request_id", name="uq_procurement_rfq_id_purchase_request"),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_request_id"],
+            ["purchase_requests.company_id", "purchase_requests.id"],
+            name="fk_procurement_rfq_company_purchase_request",
+            ondelete="RESTRICT",
         ),
     )
 
@@ -292,6 +315,28 @@ class ProcurementRFQ(Base):
 
 class ProcurementRFQItem(Base):
     __tablename__ = "procurement_rfq_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "rfq_id",
+            name="uq_procurement_rfq_item_id_rfq",
+        ),
+        CheckConstraint(
+            "source_purchase_request_item_id IS NULL OR source_purchase_request_id IS NOT NULL",
+            name="ck_rfq_item_source_request_required",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "source_purchase_request_id"],
+            ["procurement_rfqs.id", "procurement_rfqs.purchase_request_id"],
+            name="fk_rfq_item_source_request_matches_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["source_purchase_request_item_id", "source_purchase_request_id"],
+            ["purchase_request_items.id", "purchase_request_items.purchase_request_id"],
+            name="fk_rfq_item_source_item_matches_request",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
@@ -302,6 +347,7 @@ class ProcurementRFQItem(Base):
     source_purchase_request_item_id: Mapped[str | None] = mapped_column(
         ForeignKey("purchase_request_items.id"), nullable=True
     )
+    source_purchase_request_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     item_description: Mapped[str] = mapped_column(Text, nullable=False)
     specification: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(120))
@@ -323,10 +369,35 @@ class ProcurementRFQSupplier(Base):
             "rfq_id", "supplier_id", "communication_channel",
             name="uq_procurement_rfq_supplier_channel",
         ),
+        UniqueConstraint(
+            "rfq_id", "id",
+            name="uq_procurement_rfq_supplier_rfq_id",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_rfq_supplier_company_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_rfq_supplier_company_supplier",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["contact_id", "supplier_id"],
+            ["supplier_contacts.id", "supplier_contacts.supplier_id"],
+            name="fk_rfq_supplier_contact_same_supplier",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
+    )
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
     )
     rfq_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_rfqs.id"), nullable=False, index=True
@@ -363,6 +434,20 @@ class ProcurementQuotation(Base):
             "rfq_supplier_id",
             name="uq_procurement_quotation_rfq_supplier",
         ),
+        UniqueConstraint(
+            "id", "rfq_id",
+            name="uq_procurement_quotation_id_rfq",
+        ),
+        UniqueConstraint(
+            "rfq_id", "id",
+            name="uq_procurement_quotation_rfq_id",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "rfq_supplier_id"],
+            ["procurement_rfq_suppliers.rfq_id", "procurement_rfq_suppliers.id"],
+            name="fk_procurement_quotation_matching_invitation_rfq",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -372,6 +457,9 @@ class ProcurementQuotation(Base):
         ForeignKey("procurement_rfq_suppliers.id"),
         nullable=False,
         index=True,
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
     )
     quotation_number: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(
@@ -403,6 +491,32 @@ class ProcurementQuotation(Base):
 
 class ProcurementQuotationItem(Base):
     __tablename__ = "procurement_quotation_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "rfq_id",
+            name="uq_procurement_quotation_item_id_rfq",
+        ),
+        UniqueConstraint(
+            "rfq_id", "id",
+            name="uq_procurement_quotation_item_rfq_id",
+        ),
+        UniqueConstraint(
+            "rfq_id", "quotation_id", "id",
+            name="uq_procurement_quotation_item_rfq_quotation_id",
+        ),
+        ForeignKeyConstraint(
+            ["quotation_id", "rfq_id"],
+            ["procurement_quotations.id", "procurement_quotations.rfq_id"],
+            name="fk_procurement_quotation_item_matching_quotation_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_item_id", "rfq_id"],
+            ["procurement_rfq_items.id", "procurement_rfq_items.rfq_id"],
+            name="fk_procurement_quotation_item_matching_rfq_item",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_id
@@ -412,6 +526,9 @@ class ProcurementQuotationItem(Base):
     )
     rfq_item_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_rfq_items.id"), nullable=False, index=True
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
     )
     quoted_description: Mapped[str | None] = mapped_column(Text)
     quoted_specification: Mapped[str | None] = mapped_column(Text)
@@ -434,7 +551,10 @@ class ProcurementQuotationItem(Base):
 
 class SupplierCategory(Base):
     __tablename__ = "supplier_categories"
-    __table_args__ = (UniqueConstraint("company_id", "name", name="uq_supplier_category_company_name"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "name", name="uq_supplier_category_company_name"),
+        UniqueConstraint("company_id", "id", name="uq_supplier_category_company_id"),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -445,10 +565,25 @@ class SupplierCategory(Base):
 
 class SupplierCategoryLink(Base):
     __tablename__ = "supplier_category_links"
-    __table_args__ = (UniqueConstraint("supplier_id", "category_id", name="uq_supplier_category_link"),)
+    __table_args__ = (
+        UniqueConstraint("supplier_id", "category_id", name="uq_supplier_category_link"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_supplier_category_link_company_supplier",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "category_id"],
+            ["supplier_categories.company_id", "supplier_categories.id"],
+            name="fk_supplier_category_link_company_category",
+            ondelete="RESTRICT",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
-    supplier_id: Mapped[str] = mapped_column(ForeignKey("procurement_suppliers.id"), nullable=False, index=True)
-    category_id: Mapped[str] = mapped_column(ForeignKey("supplier_categories.id"), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    category_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
 
 
 class RFQAgentRun(Base):
@@ -464,7 +599,18 @@ class RFQAgentRun(Base):
 
 class RFQCommunicationLog(Base):
     __tablename__ = "rfq_communication_logs"
-    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_rfq_communication_idempotency"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "idempotency_key",
+            name="uq_rfq_communication_idempotency",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "rfq_supplier_id"],
+            ["procurement_rfq_suppliers.rfq_id", "procurement_rfq_suppliers.id"],
+            name="fk_rfq_communication_log_matching_invitation",
+            ondelete="RESTRICT",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
     rfq_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfqs.id"), nullable=False, index=True)
     rfq_supplier_id: Mapped[str] = mapped_column(ForeignKey("procurement_rfq_suppliers.id"), nullable=False, index=True)

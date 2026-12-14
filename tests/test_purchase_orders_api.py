@@ -29,7 +29,7 @@ def mock_supplier_rfq_delivery(monkeypatch):
     )
 from app.models import User
 from app.procurement.models import CompanyMembership
-from app.procurement.purchase_orders import PurchaseOrderAudit
+from app.procurement.purchase_orders import PurchaseOrderAudit, PurchaseOrderItem
 from app.security import get_current_user
 
 
@@ -377,6 +377,16 @@ def test_create_purchase_order_from_approved_award(
     assert Decimal(str(item["quantity"])) == Decimal("10")
     assert Decimal(str(item["unit_price"])) == Decimal("25")
     assert Decimal(str(item["line_total"])) == Decimal("250")
+
+    with active_user["session_factory"]() as db:
+        stored_item = db.scalar(
+            select(PurchaseOrderItem).where(
+                PurchaseOrderItem.purchase_order_id == result["id"]
+            )
+        )
+        assert stored_item is not None
+        assert stored_item.source_quotation_id == data["quotation"]["id"]
+        assert stored_item.source_quotation_item_id == data["quotation"]["items"][0]["id"]
 
     assert result["award_snapshot"]["award_decision_id"] == (
         data["award"]["id"]

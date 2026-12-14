@@ -77,7 +77,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
     if membership is None or membership.role not in READ_ROLES:
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
     if write and membership.role not in WRITE_ROLES:
-        raise HTTPException(status_code=403, detail="Only company admins and procurement managers can change agent instructions")
+        raise HTTPException(status_code=403, detail="Only company admins and procurement managers can perform agent write operations")
     return membership
 
 
@@ -314,7 +314,10 @@ def get_agent_reports(
                 row[0] for row in db.execute(
                     select(ProcurementSupplier.name)
                     .join(ProcurementRFQSupplier, ProcurementRFQSupplier.supplier_id == ProcurementSupplier.id)
-                    .where(ProcurementRFQSupplier.rfq_id == rfq.id)
+                    .where(
+                        ProcurementRFQSupplier.rfq_id == rfq.id,
+                        ProcurementSupplier.company_id == company_id,
+                    )
                 ).all() if row[0]
             )
             supplier_names.update(row[1] for row in po_rows if row[1])
@@ -466,7 +469,9 @@ def execute_agent_command(
 
 @router.post("/companies/{company_id}/agent-tasks/{task}")
 def submit_agent_task(company_id: str, task: str, request: AgentTaskRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _membership(db, company_id, user)
+    # Agent tasks can trigger external workflows and downstream writes. Require
+    # the same company write role as the command-execution endpoint.
+    _membership(db, company_id, user, write=True)
     if task not in TASKS:
         raise HTTPException(status_code=404, detail="Unknown or disallowed procurement agent task")
     bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")
@@ -529,9 +534,16 @@ def get_historical_prices(
         .join(ProcurementRFQSupplier, ProcurementRFQSupplier.id == ProcurementQuotation.rfq_supplier_id)
         .join(ProcurementSupplier, ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id)
         .join(ProcurementQuotationItem, ProcurementQuotationItem.quotation_id == ProcurementQuotation.id)
-        .join(ProcurementRFQItem, ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id)
+        .join(
+            ProcurementRFQItem,
+            (ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id)
+            & (ProcurementRFQItem.rfq_id == ProcurementRFQSupplier.rfq_id),
+        )
         .join(ProcurementRFQ, ProcurementRFQ.id == ProcurementRFQSupplier.rfq_id)
-        .where(ProcurementRFQ.company_id == company_id)
+        .where(
+            ProcurementRFQ.company_id == company_id,
+            ProcurementSupplier.company_id == company_id,
+        )
     )
     if material:
         query = query.where(ProcurementRFQItem.item_description.ilike(f"%{material.strip()}%"))

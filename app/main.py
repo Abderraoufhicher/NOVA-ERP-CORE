@@ -68,7 +68,7 @@ from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, Cheq
 from app.config import settings
 from app.db import Base, engine, get_db, SessionLocal
 from app.models import AgentEvent, Order, Product, Store, User
-from app.procurement.models import CompanyMembership
+from app.procurement.models import CompanyMembership, ProcurementRFQ
 from app.order_service import (
     OrderServiceError,
     create_order_transaction,
@@ -80,6 +80,8 @@ from app.schemas import (
     OrderStatusUpdate,
     ProductCreate,
     ProductOut,
+    PublicProductOut,
+    PublicStoreOut,
     StoreCreate,
     StoreOut,
     AgentEventCreate,
@@ -102,6 +104,9 @@ app = FastAPI(
     title="Nova Platform API",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if settings.api_docs_enabled else None,
+    redoc_url="/redoc" if settings.api_docs_enabled else None,
+    openapi_url="/openapi.json" if settings.api_docs_enabled else None,
     # Preserve the legacy API behavior for clients that send JSON without a Content-Type header.
     strict_content_type=False,
 )
@@ -393,7 +398,7 @@ def create_store(
     return store
 
 
-@app.get("/stores", response_model=list[StoreOut])
+@app.get("/stores", response_model=list[PublicStoreOut])
 def list_stores(
     city: str | None = None,
     db: Session = Depends(get_db),
@@ -408,7 +413,7 @@ def list_stores(
     return list(db.scalars(query))
 
 
-@app.get("/stores/{store_id}", response_model=StoreOut)
+@app.get("/stores/{store_id}", response_model=PublicStoreOut)
 def get_store(
     store_id: int,
     db: Session = Depends(get_db),
@@ -468,7 +473,7 @@ def create_product(
 
 @app.get(
     "/stores/{store_id}/products",
-    response_model=list[ProductOut],
+    response_model=list[PublicProductOut],
 )
 def list_products(
     store_id: int,
@@ -491,7 +496,7 @@ def list_products(
     )
 
 
-@app.get("/products", response_model=list[ProductOut])
+@app.get("/products", response_model=list[PublicProductOut])
 def search_products(
     q: str | None = None,
     category: str | None = None,
@@ -742,6 +747,16 @@ def ingest_agent_event(
         "company_admin", "procurement_manager", "procurement_user"
     ):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
+
+    if payload.rfq_id is not None:
+        rfq_exists = db.scalar(
+            select(ProcurementRFQ.id).where(
+                ProcurementRFQ.id == payload.rfq_id,
+                ProcurementRFQ.company_id == payload.company_id,
+            )
+        )
+        if rfq_exists is None:
+            raise HTTPException(status_code=404, detail="RFQ not found in the event company")
 
     existing = db.scalar(
         select(AgentEvent).where(

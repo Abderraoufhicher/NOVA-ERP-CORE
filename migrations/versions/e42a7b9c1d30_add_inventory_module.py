@@ -39,14 +39,27 @@ def upgrade():
     # is created by c6f4a2d8e190. Defer only those foreign keys until their
     # target tables exist; the later migrations add and validate them.
     deferred_constraints = []
+    inspector = inspect(bind)
+    existing_columns = {}
+
     for table in tables:
         for constraint in list(table.foreign_key_constraints):
-            missing_targets = {
-                element.column.table.name
-                for element in constraint.elements
-                if element.column.table.name not in existing_names
-                and element.column.table.name not in selected_names
-            }
+            # Defer FKs whose target table exists but whose composite target
+            # columns are introduced by a later tenant-scope migration.
+            missing_targets = set()
+            for element in constraint.elements:
+                target_table = element.column.table.name
+                target_column = element.column.name
+                if target_table in existing_names:
+                    if target_table not in existing_columns:
+                        existing_columns[target_table] = {
+                            column["name"]
+                            for column in inspector.get_columns(target_table)
+                        }
+                    if target_column not in existing_columns[target_table]:
+                        missing_targets.add(target_table)
+                elif target_table not in selected_names:
+                    missing_targets.add(target_table)
             if missing_targets:
                 table.constraints.remove(constraint)
                 deferred_constraints.append((table, constraint))

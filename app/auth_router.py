@@ -244,12 +244,17 @@ def login(
 
     from app.procurement.models import Company, CompanyMembership
 
+    # Platform ownership is configured independently of company memberships.
+    # A pending or suspended company membership must not lock out platform administration.
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    is_platform_owner = bool(owner_email) and user.email.strip().lower() == owner_email
+
     memberships = db.scalars(
         select(CompanyMembership)
         .join(Company, Company.id == CompanyMembership.company_id)
         .where(CompanyMembership.user_id == user.id)
     ).all()
-    if memberships and not any(
+    if not is_platform_owner and memberships and not any(
         membership.is_active
         and (company := db.get(Company, membership.company_id)) is not None
         and company.is_active
@@ -584,6 +589,17 @@ def reset_password(
         )
 
     user.hashed_password = hash_password(data.new_password)
+    # Invalidate every pre-reset bearer token and revoke all outstanding API keys.
+    user.auth_version += 1
+    now = datetime.now(timezone.utc)
+    active_api_keys = db.scalars(
+        select(APIKey).where(
+            APIKey.user_id == user.id,
+            APIKey.revoked_at.is_(None),
+        ).with_for_update()
+    ).all()
+    for api_key in active_api_keys:
+        api_key.revoked_at = now
 
     outstanding_tokens = db.scalars(
         select(AuthActionToken).where(

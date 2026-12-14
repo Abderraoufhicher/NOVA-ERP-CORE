@@ -228,7 +228,7 @@ const defaults = {
   encryption_mode: "provider_managed",
 };
 
-export default function InfrastructurePreferencesPanel({ company, language = "ar" }) {
+export default function InfrastructurePreferencesPanel({ company, language = "ar", readOnly = false }) {
   const t = translations[language] || translations.en;
   const rtl = language === "ar";
   const [form, setForm] = useState(defaults);
@@ -259,7 +259,7 @@ export default function InfrastructurePreferencesPanel({ company, language = "ar
         getCompanyInfrastructureExecutions(company.id),
       ]);
       setConfigured(Boolean(result?.configured));
-      setCanManage(Boolean(result?.can_manage && connectorResult?.can_manage));
+      setCanManage(!readOnly && Boolean(result?.can_manage && connectorResult?.can_manage));
       setConnector(connectorResult || { configured: false });
       setPlans(Array.isArray(plansResult) ? plansResult : []);
       setExecutions(Array.isArray(executionsResult) ? executionsResult : []);
@@ -275,7 +275,7 @@ export default function InfrastructurePreferencesPanel({ company, language = "ar
     } finally {
       setLoading(false);
     }
-  }, [company?.id, t.error]);
+  }, [company?.id, t.error, readOnly]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -289,7 +289,7 @@ export default function InfrastructurePreferencesPanel({ company, language = "ar
   }
 
   async function manageConnector(action) {
-    if (!company?.id) return;
+    if (readOnly || !company?.id) return;
     setConnectorBusy(true);
     setError("");
     setNotice("");
@@ -314,7 +314,7 @@ export default function InfrastructurePreferencesPanel({ company, language = "ar
 
 
   async function createPlan() {
-    if (!company?.id) return;
+    if (readOnly || !company?.id) return;
     setPlanBusy(true);
     setError("");
     setNotice("");
@@ -330,7 +330,7 @@ export default function InfrastructurePreferencesPanel({ company, language = "ar
   }
 
   async function manageExecution(action, planOrExecution) {
-    if (!company?.id) return;
+    if (readOnly || !company?.id) return;
     setExecutionBusy(true);
     setError("");
     setNotice("");

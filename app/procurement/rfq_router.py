@@ -72,7 +72,6 @@ def validate_closing_date(closing_at: datetime | None) -> None:
 
 
 def require_company_access(
-    set_actor_context(db, user.id)
     db: Session,
     company_id: str,
     user: User,

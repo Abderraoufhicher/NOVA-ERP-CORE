@@ -451,7 +451,27 @@ def update_member_role(
         )
 
     if target.role == "company_admin_limited" and payload.role != "company_admin_limited":
+        before_module_access = {
+            "visible_modules": list(target.visible_modules) if target.visible_modules is not None else None,
+            "editable_modules": list(target.editable_modules) if target.editable_modules is not None else None,
+            "can_manage_member_modules": bool(target.can_manage_member_modules),
+        }
         target.can_manage_member_modules = False
+        target.visible_modules = []
+        target.editable_modules = []
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=target,
+            actor=user,
+            action="delegated_admin_access_revoked_on_role_change",
+            before_state=before_module_access,
+            after_state={
+                "visible_modules": [],
+                "editable_modules": [],
+                "can_manage_member_modules": False,
+            },
+        )
 
     target.role = payload.role
 

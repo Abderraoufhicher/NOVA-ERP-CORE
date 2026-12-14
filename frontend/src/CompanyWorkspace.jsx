@@ -565,20 +565,26 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     (membership) => String(membership.company_id) === String(selectedId) && membership.is_active
   )?.role || "viewer";
   const isPlatformOwner = Boolean(user?.is_platform_owner);
+  const isFullCompanyAdmin = currentMembershipRole === "company_admin";
+  // company_admin_limited is the explicitly delegated company-wide visibility role.
+  // It exposes every company workspace module without granting platform ownership.
+  const hasFullCompanyView = isFullCompanyAdmin || currentMembershipRole === "company_admin_limited";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
 
-  // The platform owner has a global platform-wide view of every workspace module.
-  // Company users remain restricted by their own membership permissions.
-  // This is navigation visibility only; backend authorization and tenant isolation
-  // must continue to enforce access to company data and protected operations.
+  // Platform owner sees every platform and company module. The full company admin
+  // and a delegated company_admin_limited member see every module in this company.
+  // All other memberships retain their role-based navigation. These are UI rules
+  // only: backend authorization and tenant isolation remain authoritative.
   const visibleSections = isPlatformOwner
     ? sections
-    : sections.filter((section) =>
-        (section.id !== "platformAdministration" || isPlatformOwner) &&
-        (section.id !== "companyAdministration" || canAdministerCompany) &&
-        (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
-      );
+    : hasFullCompanyView
+      ? sections.filter((section) => section.id !== "platformAdministration")
+      : sections.filter((section) =>
+          section.id !== "platformAdministration" &&
+          (section.id !== "companyAdministration" || canAdministerCompany) &&
+          (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+        );
 
   async function loadCompanies() {
     setLoading(true);

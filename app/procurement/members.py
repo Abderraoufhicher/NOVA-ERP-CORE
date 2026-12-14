@@ -619,6 +619,11 @@ def deactivate_member(
         user,
         allowed_roles=("company_admin", "company_admin_limited"),
     )
+    if actor.role == "company_admin_limited" and not actor.can_manage_member_modules:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The original company administrator has not delegated employee management to you",
+        )
 
     target = get_membership_or_404(
         db,

@@ -136,6 +136,7 @@ def _asi1_development_plan(request_text: str, language: str, existing_modules: l
 
 
 def _membership(db: Session, company_id: str, user: User):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(status_code=404, detail="Company not found")

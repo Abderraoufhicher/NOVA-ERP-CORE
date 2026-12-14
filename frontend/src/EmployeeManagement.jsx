@@ -1166,7 +1166,7 @@ export default function EmployeeManagement({
                           {member.visible_modules === null && (
                             <span className="nova-emp-small">Legacy role-based access — choose modules to set explicit access.</span>
                           )}
-                          {moduleOptions.map(([key, label]) => {
+                          {(isAdmin ? moduleOptions : moduleOptions.filter(([key]) => (ownMembership?.editable_modules || []).includes(key))).map(([key, label]) => {
                             const draft = moduleDraft(member);
                             return (
                               <div className="nova-emp-module-row" key={key}>
@@ -1184,7 +1184,10 @@ export default function EmployeeManagement({
                               </div>
                             );
                           })}
-                          <button className="nova-emp-btn" type="button" disabled={saving}
+                          {!isAdmin && !(ownMembership?.editable_modules || []).length && (
+                            <span className="nova-emp-small">{t.noAssignableModules}</span>
+                          )}
+                          <button className="nova-emp-btn" type="button" disabled={saving || (!isAdmin && !(ownMembership?.editable_modules || []).length)}
                             onClick={() => handleModuleAccessSave(member)}>{t.saveAccess}</button>
                         </div>
                       )}

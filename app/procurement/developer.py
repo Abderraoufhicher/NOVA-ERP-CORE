@@ -242,19 +242,25 @@ def _offline_development_plan(request_text: str, language: str, existing_modules
     text_value = (request_text or "").casefold()
     patterns = {
         "human_resources": r"hr|human resources|employee|employees|موارد بشرية|الموظف|الموظفين|إجاز|راتب|رواتب|توظيف|عقد|عقود|بصمة|rh|ressources humaines|employé|congé|paie|recrutement|contrat",
+        "production": r"production|manufactur|work.?order|shop.?floor|fabrication|atelier|تصنيع|إنتاج|الإنتاج|أمر إنتاج|أوامر الإنتاج|production order|ordre de fabrication",
+        "quality": r"quality|inspection|non.?conform|capa|quality.?control|contrôle qualité|qualité|inspection qualité|جودة|فحص الجودة|فحوصات الجودة|عدم المطابقة|إجراء تصحيحي",
+        "customer_service": r"customer.?service|customer.?support|support.?ticket|service.?desk|service client|assistance client|réclamation|complaint|ticket client|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى|تذكرة دعم",
         "project_management": r"project|projects|مشروع|مشاريع|projet|budget|ميزانية|تكاليف|cost|task|مهام|weekly report|تقرير أسبوعي",
         "inventory": r"warehouse|inventory|stock|مخزن|مخازن|مخزون|مستودع|entrepôt",
         "finance": r"accounting|finance|invoice|budget|حسابات|مالية|فاتورة|فواتير|ميزانية",
-        "sales": r"sales|customer|crm|مبيعات|عميل|عملاء|زبون|زبائن",
+        "sales": r"sales|vente|commercial pipeline|sales pipeline|opportunit|مبيعات|فرص البيع|مسار المبيعات|صفقات البيع|عروض أسعار العملاء",
     }
     matches = [key for key, pattern in patterns.items() if re.search(pattern, text_value, re.I)]
     domain = matches[0] if matches else "custom_business_workflow"
     suggested = {
         "human_resources": ["Employee Directory", "Leave & Approvals", "Attendance", "Payroll", "Recruitment", "Employee Contracts"],
+        "production": ["Production Orders", "Production Operations", "Material Consumption"],
+        "quality": ["Quality Inspections", "Nonconformance Register", "Corrective and Preventive Actions"],
+        "customer_service": ["Customer Service Tickets", "Customer Interactions", "Service Level Tracking"],
         "project_management": ["Project Portfolio", "Project Tasks", "Project Cost Entries", "Project Resources", "Weekly Project Reports"],
         "inventory": ["Item Catalog", "Stock Movements", "Warehouses", "Reorder Alerts"],
         "finance": ["Accounts Register", "Invoices", "Payment Tracking", "Financial Reports"],
-        "sales": ["Customer Directory", "Sales Pipeline", "Activities", "Sales Reports"],
+        "sales": ["Sales Pipeline", "Sales Activities", "Sales Reports"],
         "custom_business_workflow": ["Custom Register", "Workflow & Approvals", "Reports"],
     }[domain]
     existing_lower = {name.casefold(): name for name in existing_modules}
@@ -265,9 +271,11 @@ def _offline_development_plan(request_text: str, language: str, existing_modules
 
     if language == "ar":
         labels = {
-            "human_resources": "الموارد البشرية", "project_management": "إدارة المشاريع",
-            "inventory": "المخزون والمستودعات", "finance": "المالية والحسابات",
-            "sales": "المبيعات والعملاء", "custom_business_workflow": "سير عمل مخصص",
+            "human_resources": "الموارد البشرية", "production": "الإنتاج والتصنيع",
+            "quality": "إدارة الجودة", "customer_service": "خدمة العملاء",
+            "project_management": "إدارة المشاريع", "inventory": "المخزون والمستودعات",
+            "finance": "المالية والحسابات", "sales": "المبيعات والعملاء",
+            "custom_business_workflow": "سير عمل مخصص",
         }
         steps = ["فحص الأقسام والبيانات الحالية وتحديد ما يمكن إعادة استخدامه",
                  "تصميم الوحدات والحقول والعلاقات والصلاحيات",
@@ -277,18 +285,22 @@ def _offline_development_plan(request_text: str, language: str, existing_modules
                  "النشر داخل الشركة بعد موافقة منفصلة من المالك"]
     elif language == "fr":
         labels = {
-            "human_resources": "Ressources humaines", "project_management": "Gestion de projets",
-            "inventory": "Stocks et entrepôts", "finance": "Finance et comptabilité",
-            "sales": "Ventes et clients", "custom_business_workflow": "Flux métier personnalisé",
+            "human_resources": "Ressources humaines", "production": "Production et fabrication",
+            "quality": "Gestion de la qualité", "customer_service": "Service client",
+            "project_management": "Gestion de projets", "inventory": "Stocks et entrepôts",
+            "finance": "Finance et comptabilité", "sales": "Ventes et clients",
+            "custom_business_workflow": "Flux métier personnalisé",
         }
         steps = ["Examiner les modules et données existants", "Concevoir les modules, champs, relations et permissions",
                  "Créer une version de test modifiable", "Tester la validation, l'isolation et les approbations",
                  "Présenter les résultats au propriétaire", "Publier dans cette entreprise après approbation distincte"]
     else:
         labels = {
-            "human_resources": "Human resources", "project_management": "Project management",
-            "inventory": "Inventory and warehousing", "finance": "Finance and accounting",
-            "sales": "Sales and customers", "custom_business_workflow": "Custom business workflow",
+            "human_resources": "Human resources", "production": "Production and manufacturing",
+            "quality": "Quality management", "customer_service": "Customer service",
+            "project_management": "Project management", "inventory": "Inventory and warehousing",
+            "finance": "Finance and accounting", "sales": "Sales and customers",
+            "custom_business_workflow": "Custom business workflow",
         }
         steps = ["Inspect existing modules and data for reuse", "Design modules, fields, relationships and permissions",
                  "Create an editable sandbox version", "Test validation, tenant isolation and approval workflows",

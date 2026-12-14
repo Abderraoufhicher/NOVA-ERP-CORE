@@ -14,9 +14,9 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import select, func
+from sqlalchemy import select, func, exists
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.db import get_db
 from app.models import User
@@ -131,6 +131,28 @@ def _line_out(row):
             "amount":str(row.amount),"status":row.status,
             "matched_journal_line_id":row.matched_journal_line_id}
 
+def _bank_ledger_line_amounts(debit, credit):
+    """Return the direction and amount for a valid one-sided bank GL line."""
+    debit = Decimal(str(debit or 0))
+    credit = Decimal(str(credit or 0))
+    if (not debit.is_finite() or not credit.is_finite()
+            or (debit > 0 and credit > 0)
+            or (debit <= 0 and credit <= 0)):
+        raise HTTPException(422, "The posted ledger line must contain exactly one positive debit or credit amount")
+    return ("inflow", debit) if debit > 0 else ("outflow", credit)
+
+
+def _bank_journal_not_reversed():
+    reversal = aliased(JournalEntry)
+    return ~exists(select(1).select_from(reversal).where(
+        reversal.company_id == JournalEntry.company_id,
+        reversal.reference_type == "reversal",
+        reversal.reference_id == JournalEntry.id,
+        reversal.status == "posted",
+    ))
+
+
+
 
 def _statement_out(db, row):
     lines = db.scalars(select(BankStatementLine).where(
@@ -213,7 +235,7 @@ def prepare_bank_transfer(company_id: str, payload: BankTransferInput,
         BankAccount.company_id == company_id,
         BankAccount.id.in_((payload.source_bank_account_id, payload.destination_bank_account_id)),
         BankAccount.status == "active",
-    ).with_for_update()).all()
+    ).order_by(BankAccount.id).with_for_update()).all()
     by_id = {item.id: item for item in rows}
     source, destination = by_id.get(payload.source_bank_account_id), by_id.get(payload.destination_bank_account_id)
     if source is None or destination is None:
@@ -350,7 +372,7 @@ def reconciliation_candidates(company_id: str, statement_id: str, user: User = D
         raise HTTPException(404, "Bank statement not found")
     account = db.scalar(select(BankAccount).where(
         BankAccount.company_id == company_id, BankAccount.id == statement.bank_account_id
-    ))
+    ).with_for_update())
     _assert_bank_currency_ledger(db, company_id, account)
     rows = db.execute(
         select(JournalLine, JournalEntry).join(JournalEntry,
@@ -361,6 +383,7 @@ def reconciliation_candidates(company_id: str, statement_id: str, user: User = D
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
+            _bank_journal_not_reversed(),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,
         ).order_by(JournalEntry.entry_date, JournalEntry.entry_number)
@@ -427,6 +450,7 @@ def auto_match_statement(company_id: str, statement_id: str,
             JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
             JournalEntry.status == "posted",
+            _bank_journal_not_reversed(),
             JournalEntry.entry_date >= statement.period_start,
             JournalEntry.entry_date <= statement.period_end,
         ).with_for_update()
@@ -511,6 +535,17 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
         raise HTTPException(404, "Statement transaction not found")
     if bank_line.status == "matched":
         if bank_line.matched_journal_line_id == payload.journal_line_id:
+            still_eligible = db.scalar(select(JournalEntry.id).join(
+                JournalLine, (JournalLine.company_id == JournalEntry.company_id)
+                & (JournalLine.entry_id == JournalEntry.id),
+            ).where(
+                JournalEntry.company_id == company_id,
+                JournalLine.id == bank_line.matched_journal_line_id,
+                JournalEntry.status == "posted",
+                _bank_journal_not_reversed(),
+            ))
+            if still_eligible is None:
+                raise HTTPException(409, "The previously matched ledger journal is no longer eligible; unmatch and select a current posted transaction")
             return _line_out(bank_line)
         raise HTTPException(409, "Statement transaction is already matched")
     account = db.scalar(select(BankAccount).where(
@@ -526,6 +561,7 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
         JournalEntry.currency == account.currency,
             JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
         JournalEntry.status == "posted",
+        _bank_journal_not_reversed(),
         JournalEntry.entry_date >= statement.period_start,
         JournalEntry.entry_date <= statement.period_end,
     ).with_for_update()).first()
@@ -538,10 +574,9 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
     ))
     if existing_match:
         raise HTTPException(409, "This posted journal line is already reconciled to another bank transaction")
-    debit = Decimal(str(journal_line.debit))
-    credit = Decimal(str(journal_line.credit))
-    expected_direction = "inflow" if debit > 0 else "outflow"
-    expected_amount = debit if debit > 0 else credit
+    expected_direction, expected_amount = _bank_ledger_line_amounts(
+        journal_line.debit, journal_line.credit,
+    )
     if expected_direction != bank_line.direction or expected_amount != Decimal(str(bank_line.amount)):
         raise HTTPException(422, "Bank transaction direction or amount does not exactly match the posted ledger line")
     bank_line.matched_journal_line_id = journal_line.id
@@ -941,12 +976,17 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
 
 
 def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
-    source = raw.decode("utf-8-sig", errors="replace")
+    try:
+        source = raw.decode("utf-8-sig", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(422, "MT940 file must use UTF-8 encoding") from exc
     rows = source.splitlines()
     result = []
     pending = None
+    in_narrative = False
     for row in rows:
         if row.startswith(":61:"):
+            in_narrative = False
             if pending:
                 result.append(pending)
             match = re.match(r"^:61:(\d{6})(?:\d{4})?([CD])([A-Z]?)([0-9]+(?:[,.][0-9]+)?)(.*)$", row.strip())
@@ -971,7 +1011,11 @@ def _parse_statement_mt940(raw: bytes) -> list[StatementLineInput]:
                 "amount": amount,
             }
         elif row.startswith(":86:") and pending:
-            pending["description"] = row[4:].strip()[:300] or pending["description"]
+            narrative = row[4:].strip()
+            pending["description"] = (narrative or pending["description"])[:300]
+            in_narrative = True
+        elif in_narrative and pending and row.strip() and not row.startswith(":"):
+            pending["description"] = (pending["description"] + " " + row.strip())[:300]
     if pending:
         result.append(pending)
     if not result:

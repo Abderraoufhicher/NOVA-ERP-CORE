@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 
 import app.main  # noqa: F401
@@ -3143,3 +3145,199 @@ def test_cheque_execution_rejects_blank_cheque_number(ap_tax_context, monkeypatc
     c["db"].refresh(request)
     assert request.status == "approved"
     assert request.cheque_number is None
+
+
+def test_invoice_upload_translates_concurrent_duplicate_constraint_to_conflict(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    monkeypatch.setattr(accounts, "_member", lambda *args, **kwargs: None)
+    original_flush = c["db"].flush
+    def simulate_unique_constraint_race(*args, **kwargs):
+        pending = any(isinstance(row, AccountsInvoice) and row.invoice_number == "SUP-CONCURRENT-001" for row in c["db"].new)
+        if pending:
+            raise IntegrityError("INSERT accounts_invoices", {}, Exception(
+                "UNIQUE constraint failed: accounts_invoices.company_id, accounts_invoices.supplier_id, accounts_invoices.invoice_number"
+            ))
+        return original_flush(*args, **kwargs)
+    monkeypatch.setattr(c["db"], "flush", simulate_unique_constraint_race)
+    with pytest.raises(HTTPException) as conflict:
+        asyncio.run(accounts.upload_invoice(
+            c["company"].id, "SUP-CONCURRENT-001", c["supplier"].id, "AED",
+            Decimal("100.0000"), Decimal("0.0000"), Decimal("100.0000"),
+            c["po"].id, "manual", None, None, PDFUpload(), c["db"], c["maker"],
+        ))
+    assert conflict.value.status_code == 409
+    assert c["db"].scalar(select(AccountsInvoice).where(
+        AccountsInvoice.company_id == c["company"].id,
+        AccountsInvoice.invoice_number == "SUP-CONCURRENT-001",
+    )) is None
+
+
+def test_invoice_upload_does_not_mislabel_other_integrity_errors_as_duplicate(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    monkeypatch.setattr(accounts, "_member", lambda *args, **kwargs: None)
+    original_flush = c["db"].flush
+    def simulate_foreign_key_failure(*args, **kwargs):
+        pending = any(isinstance(row, AccountsInvoice) and row.invoice_number == "SUP-FK-FAIL-001" for row in c["db"].new)
+        if pending:
+            raise IntegrityError("INSERT accounts_invoices", {}, Exception("foreign key constraint failed"))
+        return original_flush(*args, **kwargs)
+    monkeypatch.setattr(c["db"], "flush", simulate_foreign_key_failure)
+    with pytest.raises(IntegrityError):
+        asyncio.run(accounts.upload_invoice(
+            c["company"].id, "SUP-FK-FAIL-001", c["supplier"].id, "AED",
+            Decimal("100.0000"), Decimal("0.0000"), Decimal("100.0000"),
+            c["po"].id, "manual", None, None, PDFUpload(), c["db"], c["maker"],
+        ))
+
+
+def test_cheque_request_rejects_legacy_unreversed_installment_payment_and_hides_it_from_eligible_list(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    invoice.total_amount = Decimal("105.0000")
+    installment = AccountsInstallment(
+        invoice_id=invoice.id, amount=Decimal("105.0000"),
+        due_date=date.today() + timedelta(days=30), status="planned",
+    )
+    period = FiscalPeriod(
+        company_id=c["company"].id, name="FY-CHEQUE-LEGACY-PAYMENT",
+        start_date=date.today() - timedelta(days=5),
+        end_date=date.today() + timedelta(days=5), status="open",
+    )
+    db.add_all([installment, period])
+    db.flush()
+    payment_journal = JournalEntry(
+        company_id=c["company"].id, period_id=period.id,
+        entry_number="JE-CHEQUE-LEGACY-PAYMENT", entry_date=date.today(),
+        description="Legacy supplier payment", currency="AED",
+        base_currency="AED", exchange_rate=Decimal("1"), status="posted",
+        reference_type="supplier_payment", reference_id=installment.id,
+        request_hash="9" * 64, created_by=c["maker"].id,
+    )
+    db.add(payment_journal)
+    db.commit()
+    monkeypatch.setattr(
+        accounts, "require_company_access",
+        lambda *args, **kwargs: type("Member", (), {"role": "company_admin"})(),
+    )
+    eligible = accounts.list_cheque_eligible_invoices(c["company"].id, db, c["maker"])
+    invoice_row = next(row for row in eligible if row["id"] == invoice.id)
+    assert invoice_row["installments"] == []
+    with pytest.raises(HTTPException) as conflict:
+        accounts.create_cheque_request(
+            c["company"].id,
+            accounts.ChequeRequestCreate(
+                invoice_id=invoice.id, installment_id=installment.id,
+                amount=Decimal("105.0000"), reason="Supplier payment by cheque",
+            ),
+            db, c["maker"],
+        )
+    assert conflict.value.status_code == 409
+    assert db.scalar(select(ChequeRequest).where(
+        ChequeRequest.company_id == c["company"].id,
+        ChequeRequest.installment_id == installment.id,
+    )) is None
+
+
+def test_legacy_installment_payment_rejects_whitespace_only_external_reference(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    period = FiscalPeriod(
+        company_id=c["company"].id, name="FY-AP-BLANK-REFERENCE",
+        start_date=date.today() - timedelta(days=5),
+        end_date=date.today() + timedelta(days=5), status="open",
+    )
+    db.add(period)
+    db.flush()
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id, period_id=period.id,
+        entry_number="JE-AP-BLANK-REFERENCE", entry_date=date.today(),
+        description="Supplier invoice", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="posted",
+        reference_type="supplier_invoice", reference_id=invoice.id,
+        request_hash="7" * 64, created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=invoice.id, amount=Decimal(str(invoice.total_amount)),
+        due_date=date.today() + timedelta(days=30), status="planned",
+    )
+    db.add_all([invoice_journal, installment])
+    db.commit()
+    with pytest.raises(HTTPException) as blank:
+        accounts.record_installment_payment(
+            c["company"].id, invoice.id, installment.id,
+            accounts.PaymentRecord(external_payment_reference="   "),
+            db, c["maker"],
+        )
+    assert blank.value.status_code == 422
+    db.refresh(installment)
+    assert installment.status == "planned"
+    assert installment.external_payment_reference is None
+
+
+def test_cheque_request_rejects_whitespace_only_reason(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    invoice.total_amount = Decimal("105.0000")
+    installment = AccountsInstallment(
+        invoice_id=invoice.id, amount=Decimal("105.0000"),
+        due_date=date.today() + timedelta(days=30), status="planned",
+    )
+    c["db"].add(installment)
+    c["db"].commit()
+    monkeypatch.setattr(
+        accounts, "require_company_access",
+        lambda *args, **kwargs: type("Member", (), {"role": "company_admin"})(),
+    )
+    with pytest.raises(HTTPException) as blank:
+        accounts.create_cheque_request(
+            c["company"].id,
+            accounts.ChequeRequestCreate(
+                invoice_id=invoice.id, installment_id=installment.id,
+                amount=Decimal("105.0000"), reason="     ",
+            ),
+            c["db"], c["maker"],
+        )
+    assert blank.value.status_code == 422
+    assert c["db"].scalar(select(ChequeRequest).where(
+        ChequeRequest.company_id == c["company"].id,
+        ChequeRequest.installment_id == installment.id,
+    )) is None
+
+
+def test_invoice_upload_rejects_whitespace_only_invoice_number(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    monkeypatch.setattr(accounts, "_member", lambda *args, **kwargs: None)
+    with pytest.raises(HTTPException) as blank:
+        asyncio.run(accounts.upload_invoice(
+            c["company"].id, "   ", c["supplier"].id, "AED",
+            Decimal("100.0000"), Decimal("0.0000"), Decimal("100.0000"),
+            c["po"].id, "manual", None, None, PDFUpload(), c["db"], c["maker"],
+        ))
+    assert blank.value.status_code == 422
+    assert c["db"].scalar(select(AccountsInvoice).where(
+        AccountsInvoice.company_id == c["company"].id,
+        AccountsInvoice.invoice_number == "",
+    )) is None

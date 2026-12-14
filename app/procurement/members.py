@@ -138,9 +138,9 @@ def require_membership_manager(
     db: Session,
     user: User,
 ) -> CompanyMembership:
-    """Only company admins and procurement managers may manage staff."""
+    """Require explicit delegation before a limited admin can manage staff."""
 
-    return require_membership(
+    actor = require_membership(
         company_id,
         db,
         user,
@@ -150,6 +150,12 @@ def require_membership_manager(
             "procurement_manager",
         ),
     )
+    if actor.role == "company_admin_limited" and not actor.can_manage_member_modules:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The original company administrator has not delegated employee management to you",
+        )
+    return actor
 
 
 def record_permission_change(

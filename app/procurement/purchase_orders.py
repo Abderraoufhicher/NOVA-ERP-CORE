@@ -29,6 +29,7 @@ from app.procurement.models import (
 from app.procurement.po_numbering import generate_purchase_order_number
 from app.procurement.inventory_models import InventoryReceipt
 from app.procurement.quotations import require_company_access
+from app.procurement.router import has_company_module_write_permission
 from app.security import get_current_user
 from app.procurement.router import require_company_module_access
 
@@ -282,7 +283,7 @@ class PurchaseOrderOut(BaseModel):
 
 def _membership(db: Session, company_id: str, user: User, roles: tuple[str, ...]):
     member: CompanyMembership = require_company_access(db, company_id, user, write=False)
-    if member.role not in roles:
+    if member.role not in roles and not has_company_module_write_permission(db, company_id, "purchase_orders"):
         raise HTTPException(403, "You do not have permission to perform this purchase order action")
     return member
 

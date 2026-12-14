@@ -210,7 +210,7 @@ def add_registered_employee(
         user,
     )
 
-    if payload.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor_membership.role != "company_admin":
+    if payload.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited", "company_full_viewer") and actor_membership.role != "company_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can assign administrator, HR or accounting roles")
     if actor_membership.role == "company_admin_limited" and payload.role not in ("procurement_user", "requester", "viewer"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Limited company admins can add procurement users, requesters or viewers only")
@@ -349,7 +349,7 @@ def update_member_role(
         user,
     )
 
-    if payload.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor.role != "company_admin":
+    if payload.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited", "company_full_viewer") and actor.role != "company_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can assign administrator, HR or accounting roles")
     if actor.role == "company_admin_limited" and payload.role not in ("procurement_user", "requester", "viewer"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Limited company admins can assign procurement users, requesters or viewers only")
@@ -360,7 +360,7 @@ def update_member_role(
         membership_id,
     )
 
-    if target.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor.role != "company_admin":
+    if target.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited", "company_full_viewer") and actor.role != "company_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can modify administrator, HR or accounting roles")
     if actor.role == "company_admin_limited" and target.role not in ("procurement_user", "requester", "viewer"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Limited company admins cannot modify privileged company roles")

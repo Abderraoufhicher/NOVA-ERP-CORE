@@ -391,7 +391,6 @@ def downgrade():
             type_="unique",
         )
     for table, columns, name in (
-        ("accounts_installments", ("invoice_id", "id"), "uq_accounts_installment_invoice_id"),
         ("accounts_invoices", ("company_id", "id"), "uq_accounts_invoice_company_id"),
         ("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id"),
         ("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id"),

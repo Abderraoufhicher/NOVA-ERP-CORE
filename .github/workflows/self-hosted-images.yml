@@ -9,6 +9,10 @@ on:
       - "frontend/nginx.selfhost.conf"
       - "frontend/src/services/api.js"
       - "deploy/self-hosted/**"
+      - "migrations/**"
+      - "alembic.ini"
+      - "app/**"
+      - "requirements.txt"
       - ".github/workflows/self-hosted-images.yml"
 
 jobs:

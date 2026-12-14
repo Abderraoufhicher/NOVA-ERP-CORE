@@ -21,7 +21,7 @@ from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit, CompanyDeveloperWorkspace
 from app.procurement.developer_execution import build_workspace, verify_workspace, ENGINE_ID
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_permission, has_company_module_write_permission
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer Modules"])
 READ_ROLES = ("company_admin", "procurement_manager", "procurement_user", "hr_manager")
@@ -174,7 +174,7 @@ def membership(db: Session, company_id: str, user: User):
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
     ))
-    if member is None or member.role not in READ_ROLES:
+    if member is None or (member.role not in READ_ROLES and not has_company_module_permission(member, "developer")):
         raise HTTPException(403, "Active company membership is required")
     # Bind the request Session only after validating active company membership.
     set_tenant_context(db, member.company_id)
@@ -376,7 +376,7 @@ def list_records(company_id: str, module_id: str, db: Session = Depends(get_db),
 @router.post("/companies/{company_id}/developer/modules/{module_id}/records", status_code=201)
 def create_record(company_id: str, module_id: str, payload: RecordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
+    if member.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Not allowed to add records")
     module = module_or_404(db, company_id, module_id)
     raw_data = dict(payload.data)

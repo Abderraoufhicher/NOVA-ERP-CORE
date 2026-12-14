@@ -9,6 +9,7 @@ on:
       - ci/validate-postgres-migrations
       - fix/central-platform-hardening-20261211
       - 'integration/**'
+      - 'fix/**'
       - integration/alembic-startup-20261213
       - fix/tenant-context-reconciliation-20261214
   pull_request:
@@ -17,6 +18,7 @@ on:
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - 'integration/**'
+      - 'fix/**'
       - fix/complete-schema-metadata-registration-20261214
   workflow_dispatch:
 

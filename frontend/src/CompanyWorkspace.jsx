@@ -15,6 +15,10 @@ import {
   MoreHorizontal,
   X,
   FileCheck,
+  Factory,
+  ClipboardCheck,
+  Headset,
+  ShoppingCart,
   Calculator,
   Scale,
   CalendarCheck,
@@ -42,6 +46,7 @@ const PurchaseOrdersDirectory = lazy(() => import("./PurchaseOrdersDirectory"));
 const AccountsWorkspace = lazy(() => import("./AccountsWorkspace"));
 const GeneralLedgerWorkspace = lazy(() => import("./GeneralLedgerWorkspace"));
 const AccountsReceivableWorkspace = lazy(() => import("./AccountsReceivableWorkspace"));
+const SalesWorkspace = lazy(() => import("./SalesWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
 const OpeningBalancesWorkspace = lazy(() => import("./OpeningBalancesWorkspace"));
@@ -61,6 +66,8 @@ const ChequeRequestsWorkspace = lazy(() => import("./ChequeRequestsWorkspace"));
 const PaymentTermsWorkspace = lazy(() => import("./PaymentTermsWorkspace"));
 const ProcurementReports = lazy(() => import("./ProcurementReports"));
 const SupplierQuotationsDirectory = lazy(() => import("./SupplierQuotationsDirectory"));
+const AccountingAIAuditPanel = lazy(() => import("./AccountingAIAuditPanel"));
+const AwardsWorkspace = lazy(() => import("./AwardsWorkspace"));
 import { NOVA_COMMON_TRANSLATIONS, NOVA_WORKSPACE_TITLES } from "./i18n/common";
 
 const translations = {
@@ -105,6 +112,7 @@ const translations = {
     dashboard: "لوحة التحكم",
     employees: "الموظفون",
     humanResources: "الموارد البشرية",
+    companyModules: "وحدات الشركة المخصصة",
     inventory: "المخزون",
     items: "المواد",
     procurementReports: "تقارير المشتريات",
@@ -170,6 +178,7 @@ const translations = {
     dashboard: "Tableau de bord",
     employees: "Employés",
     humanResources: "Ressources humaines",
+    companyModules: "Modules personnalisés de l’entreprise",
     inventory: "Stocks",
     items: "Articles",
     procurementReports: "Rapports des achats",
@@ -235,6 +244,7 @@ const translations = {
     dashboard: "Dashboard",
     employees: "Employees",
     humanResources: "Human Resources",
+    companyModules: "Custom Company Modules",
     inventory: "Inventory",
     items: "Items",
     procurementReports: "Procurement Reports",
@@ -297,6 +307,13 @@ const currencies = [
   ["USD", "USD — US Dollar"],
 ];
 
+
+const EXTRA_SECTION_LABELS = {
+  ar: { sales: "المبيعات", awards: "قرارات الترسية", companyModules: "وحدات الشركة", production: "الإنتاج", quality: "إدارة الجودة", customerService: "خدمة العملاء", accountingAIAudit: "التدقيق المحاسبي بالذكاء الاصطناعي" },
+  fr: { sales: "Ventes", awards: "Décisions d’attribution", companyModules: "Modules de l’entreprise", production: "Production", quality: "Gestion de la qualité", customerService: "Service client", accountingAIAudit: "Audit comptable IA" },
+  en: { sales: "Sales", awards: "Award Decisions", companyModules: "Company Modules", production: "Production", quality: "Quality Management", customerService: "Customer Service", accountingAIAudit: "AI Accounting Audit" },
+};
+
 const sections = [
   { id: "dashboard", icon: LayoutDashboard, label: "dashboard", mobile: true },
   { id: "copilot", icon: Bot, label: "copilot", mobile: true },
@@ -330,6 +347,12 @@ const sections = [
     label: "supplierQuotations",
     mobile: false,
   },
+  { id: "awards", icon: FileCheck, label: "awards", mobile: false },
+  { id: "companyModules", icon: Boxes, label: "companyModules", mobile: false },
+  { id: "production", icon: Factory, label: "production", mobile: false },
+  { id: "quality", icon: ClipboardCheck, label: "quality", mobile: false },
+  { id: "customerService", icon: Headset, label: "customerService", mobile: false },
+  { id: "sales", icon: ShoppingCart, label: "sales", mobile: false },
   {
     id: "purchaseOrders",
     icon: FileCheck,
@@ -344,6 +367,7 @@ const sections = [
   },
   { id: "procurementReports", icon: BarChart3, label: "procurementReports", mobile: false },
   { id: "agentReports", icon: BarChart3, label: "agentReports", mobile: false },
+  { id: "accountingAIAudit", icon: ShieldCheck, label: "accountingAIAudit", mobile: false },
   { id: "paymentTerms", icon: FileText, label: "paymentTerms", mobile: false },
   {
     id: "accounts",
@@ -434,9 +458,9 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "production", "quality", "customerService", "sales", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
-  { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "procurementReports"] },
+  { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
 ];
 
@@ -545,7 +569,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
     (section.id !== "companyAdministration" || canAdministerCompany) &&
-    (!["accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
   );
 
   async function loadCompanies() {
@@ -651,6 +675,13 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "paymentTerms": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="terms" />;
       case "paymentTerm": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="term" />;
       case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} />;
+      case "awards": return <AwardsWorkspace company={selectedCompany} language={language} />;
+      case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
+      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "sales": return <SalesWorkspace company={selectedCompany} language={language} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
       case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "generalLedger": return <GeneralLedgerWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
@@ -664,11 +695,12 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
       case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
       case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;
-      case "companyAdministration": return <CompanyAdministration company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "companyAdministration": return <CompanyAdministration company={selectedCompany} language={language} userRole={currentMembershipRole} currentUserId={user?.id} />;
       case "platformAdministration": return user?.is_platform_owner ? <PlatformAdministration language={language} /> : null;
       case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
+
       case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} />;
       default: return null;
     }
@@ -1592,13 +1624,13 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                           <button
                             type="button"
                             key={section.id}
-                            aria-label={t[section.label]}
-                            title={t[section.label]}
+                            aria-label={(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}
+                            title={(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}
                             className={activeSection === (section.target || section.id) ? "nova-sidebar-item active" : "nova-sidebar-item"}
                             onClick={() => selectSection(section.target || section.id)}
                           >
                             <Icon size={17} />
-                            <span>{t[section.label]}</span>
+                            <span>{(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}</span>
                           </button>
                         );
                       })}
@@ -1651,7 +1683,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                 className={`nova-floating-window${floatingWindowMaximized ? " maximized" : ""}${floatingWindowMinimized ? " minimized" : ""}`}
                 style={!floatingWindowMaximized ? { left: floatingWindowPosition?.x ?? 24, top: floatingWindowPosition?.y ?? 24 } : undefined}
                 role="dialog"
-                aria-label={t[sections.find((item) => item.id === floatingWindowSection)?.label] || t.title}
+                aria-label={(t[sections.find((item) => item.id === floatingWindowSection)?.label] || EXTRA_SECTION_LABELS[language]?.[sections.find((item) => item.id === floatingWindowSection)?.label] || EXTRA_SECTION_LABELS.en[sections.find((item) => item.id === floatingWindowSection)?.label]) || t.title}
               >
                 <header className="nova-floating-window-bar" onPointerDown={startFloatingWindowDrag}>
                   <div className="nova-floating-window-title">
@@ -1721,7 +1753,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                             onClick={() => selectSection(section.id)}
                           >
                             <Icon size={19} />
-                            <span>{t[section.label]}</span>
+                            <span>{(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}</span>
                           </button>
                         );
                       })}

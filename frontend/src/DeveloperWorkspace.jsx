@@ -12,6 +12,8 @@ import {
   buildCompanyDeveloperSandboxModule,
   testCompanyDeveloperSandbox,
   publishCompanyDeveloperSandbox,
+  runCompanyDeveloperSourceTests,
+  getCompanyDeveloperSourceTestResult,
 } from "./services/api";
 
 const copy = {
@@ -32,6 +34,7 @@ const copy = {
     stageTitle: "حالة التنفيذ الحالية",
     stageText: "تتوفر الآن مساحة اختبار داخلية لبناء وحدات وحقول وسجلات خاصة بهذه الشركة فقط. هذه مساحة تخصيص آمنة وليست مشغّلاً لكود عشوائي؛ ولا تنشر تغييرات على نواة NOVA أو الشركات الأخرى.",
     min: "اكتب وصفاً أوضح (10 أحرف على الأقل).",
+    sourceRunnerTitle: "اختبار ملفات المصدر في المشغّل المعزول", sourceRunnerHint: "اختبار اختياري لملفات Python فقط. الحد الأقصى 20 ملفاً و256 كيلوبايت. لا ينشر الملفات ولا يغيّر الإنتاج.", sourceRunnerPlaceholder: `{ "main.py": "print('NOVA isolated test')" }`, sourceRunnerRun: "إرسال للاختبار المعزول", sourceRunnerRefresh: "تحديث نتيجة الاختبار", sourceRunnerQueued: "تم وضع الاختبار في قائمة الانتظار", sourceRunnerPending: "الاختبار قيد الانتظار", sourceRunnerDone: "اكتمل الاختبار", sourceRunnerError: "تعذر اختبار الملفات", sourceRunnerInvalid: "أدخل كائن JSON يربط مسارات ملفات .py بمحتواها.", sourceRunnerExit: "رمز الخروج", sourceRunnerStdout: "المخرجات", sourceRunnerStderr: "الأخطاء",
   },
   fr: {
     title: "NOVA Developer",
@@ -50,6 +53,7 @@ const copy = {
     stageTitle: "État actuel",
     stageText: "Un espace de test interne permet maintenant de créer des modules, champs et enregistrements propres à cette entreprise. Il s’agit d’une personnalisation déclarative sécurisée, sans exécution de code arbitraire ni modification du cœur NOVA ou des autres entreprises.",
     min: "Veuillez décrire la demande (10 caractères minimum).",
+    sourceRunnerTitle: "Tests des fichiers source dans le runner isolé", sourceRunnerHint: "Tests facultatifs de fichiers Python uniquement. Maximum 20 fichiers et 256 Ko. Aucun déploiement ni changement en production.", sourceRunnerPlaceholder: `{ "main.py": "print('NOVA isolated test')" }`, sourceRunnerRun: "Envoyer au test isolé", sourceRunnerRefresh: "Actualiser le résultat", sourceRunnerQueued: "Test ajouté à la file", sourceRunnerPending: "Test en attente", sourceRunnerDone: "Test terminé", sourceRunnerError: "Échec du test des fichiers", sourceRunnerInvalid: "Saisissez un objet JSON associant des chemins .py à leur contenu.", sourceRunnerExit: "Code de sortie", sourceRunnerStdout: "Sortie", sourceRunnerStderr: "Erreurs",
   },
   en: {
     title: "NOVA Developer",
@@ -68,6 +72,7 @@ const copy = {
     stageTitle: "Current implementation stage",
     stageText: "An internal test workspace is available to build company-only modules, fields and records. It uses safe declarative configuration rather than arbitrary code execution and cannot change NOVA Core or other companies.",
     min: "Please describe the request (at least 10 characters).",
+    sourceRunnerTitle: "Isolated source-file tests", sourceRunnerHint: "Optional tests for Python files only. Maximum 20 files and 256 KiB. This does not publish files or change production.", sourceRunnerPlaceholder: `{ "main.py": "print('NOVA isolated test')" }`, sourceRunnerRun: "Queue isolated tests", sourceRunnerRefresh: "Refresh test result", sourceRunnerQueued: "Test job queued", sourceRunnerPending: "Test is queued", sourceRunnerDone: "Test completed", sourceRunnerError: "Source tests failed", sourceRunnerInvalid: "Enter a JSON object mapping .py file paths to their contents.", sourceRunnerExit: "Exit code", sourceRunnerStdout: "Output", sourceRunnerStderr: "Errors",
   },
 };
 
@@ -89,6 +94,8 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   const [decisionNote, setDecisionNote] = useState("");
   const [modulesRefresh, setModulesRefresh] = useState(0);
   const [plans, setPlans] = useState({});
+  const [sourceFilesDrafts, setSourceFilesDrafts] = useState({});
+  const [sourceTestResults, setSourceTestResults] = useState({});
 
   const load = useCallback(async () => {
     if (!company?.id) return;
@@ -185,6 +192,38 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
       await load();
     } catch (err) {
       setError(err.message || t.error);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runSourceTests(item) {
+    setBusy(item.id + "source-test"); setError(""); setNotice("");
+    try {
+      const files = JSON.parse(sourceFilesDrafts[item.id] || "{}");
+      if (!files || typeof files !== "object" || Array.isArray(files) || Object.keys(files).length === 0) {
+        throw new Error(t.sourceRunnerInvalid);
+      }
+      const result = await runCompanyDeveloperSourceTests(company.id, item.id, files);
+      setSourceTestResults(current => ({ ...current, [item.id]: result }));
+      setNotice(t.sourceRunnerQueued);
+      await load();
+    } catch (err) {
+      setError(err.message || t.sourceRunnerError);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function refreshSourceTest(item) {
+    setBusy(item.id + "source-refresh"); setError("");
+    try {
+      const result = await getCompanyDeveloperSourceTestResult(company.id, item.id);
+      setSourceTestResults(current => ({ ...current, [item.id]: result }));
+      setNotice(result.completed ? t.sourceRunnerDone : t.sourceRunnerPending);
+      await load();
+    } catch (err) {
+      setError(err.message || t.sourceRunnerError);
     } finally {
       setBusy("");
     }
@@ -294,6 +333,35 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
                       <button type="button" disabled={Boolean(busy)} onClick={() => testSandbox(item)}>
                         <ShieldCheck size={14}/>{busy === item.id + "test" ? t.testingSandbox : t.testSandbox}
                       </button>
+                    )}
+                  </div>
+                )}
+                {item.status === "approved_for_sandbox" && (
+                  <div className="nova-developer-note" style={{display:"grid",gap:8}}>
+                    <strong>{t.sourceRunnerTitle}</strong>
+                    <p>{t.sourceRunnerHint}</p>
+                    <textarea
+                      aria-label={t.sourceRunnerTitle}
+                      value={sourceFilesDrafts[item.id] || ""}
+                      onChange={event => setSourceFilesDrafts(current => ({...current,[item.id]:event.target.value}))}
+                      placeholder={t.sourceRunnerPlaceholder}
+                      style={{width:"100%",minHeight:100,boxSizing:"border-box",border:"1px solid var(--border,rgba(130,130,150,.25))",borderRadius:8,padding:10,background:"var(--surface-2,transparent)",color:"inherit",font:"inherit"}}
+                    />
+                    <div className="nova-developer-actions">
+                      <button type="button" disabled={Boolean(busy)} onClick={() => runSourceTests(item)}>
+                        <ShieldCheck size={14}/>{busy === item.id + "source-test" ? t.sending : t.sourceRunnerRun}
+                      </button>
+                      {(sourceTestResults[item.id] || item.proposed_plan?.isolated_source_test) && <button type="button" disabled={Boolean(busy)} onClick={() => refreshSourceTest(item)}>
+                        <RefreshCw size={14}/>{busy === item.id + "source-refresh" ? t.sending : t.sourceRunnerRefresh}
+                      </button>}
+                    </div>
+                    {(sourceTestResults[item.id] || item.proposed_plan?.isolated_source_test) && (
+                      <div style={{display:"grid",gap:5}}>
+                        <strong>{(sourceTestResults[item.id] || item.proposed_plan.isolated_source_test).completed ? t.sourceRunnerDone : t.sourceRunnerPending} · {(sourceTestResults[item.id] || item.proposed_plan.isolated_source_test).status}</strong>
+                        {(sourceTestResults[item.id] || {}).exit_code !== undefined && <p>{t.sourceRunnerExit}: {(sourceTestResults[item.id] || {}).exit_code}</p>}
+                        {(sourceTestResults[item.id] || {}).stdout && <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:180,overflow:"auto"}}>{(sourceTestResults[item.id] || {}).stdout}</pre>}
+                        {(sourceTestResults[item.id] || {}).stderr && <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:180,overflow:"auto",color:"var(--danger,#b42318)"}}>{(sourceTestResults[item.id] || {}).stderr}</pre>}
+                      </div>
                     )}
                   </div>
                 )}

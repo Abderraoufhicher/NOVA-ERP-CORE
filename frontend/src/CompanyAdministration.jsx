@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck, UserPlus, RefreshCw, UserX, Shield } from "lucide-react";
-import { getCompanyMembers, addCompanyMember, updateMemberRole, deactivateMember } from "./services/api";
+import { getCompanyMembers, addCompanyMember, updateMemberRole, deactivateMember, updateMemberAwardPermission, getMemberPermissionAudit } from "./services/api";
 
 const ROLE_OPTIONS = ["company_admin_limited","procurement_manager","procurement_user","requester","viewer","accounts_manager","accounts_clerk","hr_manager"];
 
-export default function CompanyAdministration({ company, language = "en", userRole = "viewer" }) {
+export default function CompanyAdministration({ company, language = "en", userRole = "viewer", currentUserId = null }) {
   const ar = language === "ar", fr = language === "fr";
   const tr = (a,f,e) => ar ? a : fr ? f : e;
   const fullAdmin = userRole === "company_admin";
+  const canManageAwards = ["company_admin", "procurement_manager"].includes(userRole);
   const [members,setMembers] = useState([]);
+  const [permissionAudit,setPermissionAudit] = useState([]);
   const [email,setEmail] = useState("");
   const [role,setRole] = useState("requester");
   const [busy,setBusy] = useState(false);
@@ -25,7 +27,14 @@ export default function CompanyAdministration({ company, language = "en", userRo
     accounts_clerk:tr("موظف الحسابات","Comptable","Accounts Clerk"),
     hr_manager:tr("مدير الموارد البشرية","Responsable RH","HR Manager")
   })[key] || key;
-  const refresh = async () => setMembers(await getCompanyMembers(company.id));
+  const refresh = async () => {
+    const rows = await getCompanyMembers(company.id);
+    setMembers(Array.isArray(rows) ? rows : []);
+    if (canManageAwards) {
+      try { const audit = await getMemberPermissionAudit(company.id); setPermissionAudit(Array.isArray(audit) ? audit : []); }
+      catch { setPermissionAudit([]); }
+    }
+  };
   useEffect(() => { if(company?.id) refresh().catch(e=>setError(e.message)); }, [company?.id]);
   const submit = async e => {
     e.preventDefault(); setBusy(true); setError(""); setNotice("");
@@ -40,6 +49,15 @@ export default function CompanyAdministration({ company, language = "en", userRo
     setBusy(true); setError(""); setNotice("");
     try { await updateMemberRole(company.id,member.id,next); await refresh(); }
     catch(e) { setError(e.message); } finally { setBusy(false); }
+  };
+  const changeAwardPermission = async (member, enabled) => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await updateMemberAwardPermission(company.id, member.id, enabled);
+      await refresh();
+      setNotice(tr("تم تحديث صلاحية اعتماد الترسية.", "Autorisation d’approbation mise à jour.", "Award approval permission updated."));
+    } catch(e) { setError(e.message); }
+    finally { setBusy(false); }
   };
   const remove = async member => {
     if(!window.confirm(tr("هل تريد تعطيل وصول هذا المستخدم إلى الشركة؟","Désactiver l’accès de cet utilisateur à l’entreprise ?","Deactivate this user's access to the company?"))) return;
@@ -79,8 +97,24 @@ export default function CompanyAdministration({ company, language = "en", userRo
           </select>
           {member.is_active && member.user_id!==undefined && <button type="button" disabled={busy||member.role==="company_admin"||member.user_id===undefined} className="nova-menu-action" onClick={()=>remove(member)}><UserX size={15}/>{tr("تعطيل الوصول","Désactiver l’accès","Deactivate access")}</button>}
         </div>
+        {canManageAwards && member.is_active && member.role === "procurement_user" && member.user_id !== currentUserId && (
+          <label style={{display:"flex",gap:8,alignItems:"center",fontSize:12,paddingTop:7,borderTop:"1px solid var(--border)"}}>
+            <input type="checkbox" checked={Boolean(member.can_approve_awards)} disabled={busy} onChange={e=>changeAwardPermission(member,e.target.checked)}/>
+            {tr("السماح باعتماد قرارات الترسية", "Autoriser l’approbation des attributions", "Allow award decision approval")}
+          </label>
+        )}
       </article>)}
       {!members.length&&<p style={{color:"var(--muted)",fontSize:13}}>{tr("لا يوجد أعضاء لعرضهم.","Aucun membre à afficher.","No members to display.")}</p>}
     </div>
+  {canManageAwards && permissionAudit.length > 0 && (
+    <section style={{display:"grid",gap:8,padding:14,border:"1px solid var(--border)",borderRadius:10,background:"var(--surface)"}}>
+      <h3 style={{margin:0,fontSize:15}}>{tr("سجل تغييرات الصلاحيات","Historique des autorisations","Permission change audit")}</h3>
+      {permissionAudit.map(row=><div key={row.id} style={{display:"grid",gap:3,padding:"8px 0",borderBottom:"1px solid var(--border)",fontSize:12}}>
+        <strong>{row.action}</strong>
+        <span>{tr("العضوية","Membre","Membership")}: {row.membership_id} · {tr("المنفذ","Acteur","Actor")}: {row.actor_id}</span>
+        <span style={{color:"var(--muted)"}}>{row.created_at ? new Date(row.created_at).toLocaleString() : "—"}</span>
+      </div>)}
+    </section>
+  )}
   </section>;
 }

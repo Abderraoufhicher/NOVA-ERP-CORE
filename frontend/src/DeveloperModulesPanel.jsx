@@ -10,7 +10,14 @@ import {
 
 const emptyField = () => ({ key: "field_" + Math.random().toString(36).slice(2, 8), label: "", type: "text", required: false, options: [] });
 
-export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "" }) {
+const MODULE_CATEGORY_MATCHERS = {
+  sales: /sales|vente|commercial.?pipeline|sales.?pipeline|opportunit|مبيعات|فرص البيع|مسار المبيعات|صفقات البيع/i,
+  production: /production|manufactur|fabrication|atelier|work.?order|shop.?floor|تصنيع|إنتاج|أمر إنتاج/i,
+  quality: /quality|inspection|non.?conform|\bqc\b|\bqa\b|capa|quality.?control|جودة|فحص|مطابقة|عدم المطابقة/i,
+  customerService: /customer.?service|customer.?support|support.?ticket|service.?desk|service client|assistance client|réclamation|complaint|crm|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى/i,
+};
+
+export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "", categoryFilter = "", categoryTitle = "", onRequestDevelopment }) {
   const ar = language === "ar";
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const fr = language === "fr";
@@ -94,11 +101,24 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     if(!company?.id)return;
     try{
       let data=await getCompanyDeveloperModules(company.id);
-      if (titleOverride) data = (Array.isArray(data) ? data : []).filter(module => !module.fields?.some(field => field.key === "leave_type"));
-      setModules(Array.isArray(data)?data:[]);setError("");
+      data = Array.isArray(data) ? data : [];
+      if (titleOverride) data = data.filter(module => !module.fields?.some(field => field.key === "leave_type"));
+      const matcher = MODULE_CATEGORY_MATCHERS[categoryFilter];
+      if (matcher) {
+        data = data.filter(module => matcher.test([
+          module.name || "",
+          module.description || "",
+          module.category || "",
+          module.module_type || "",
+          module.slug || "",
+          ...(module.fields || []).flatMap(field => [field.key || "", field.label || ""]),
+        ].join(" ")));
+      }
+      setModules(data);setError("");
     }catch(e){setError(e.message||t.error);}
-  },[company?.id,t.error,titleOverride]);
+  },[company?.id,t.error,titleOverride,categoryFilter]);
   useEffect(()=>{load();},[load]);
+
 
   function updateField(index,patch){
     setFields(current=>current.map((field,i)=>i===index?{...field,...patch}:field));
@@ -233,14 +253,20 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
       <div className={isHRWorkspace ? "nova-hr-heading" : ""}>
         {isHRWorkspace && <span className="nova-hr-heading-icon"><Users size={22}/></span>}
         <div>
-          <h2>{titleOverride || NOVA_MODULE_TITLES[language]?.companyModules || t.title}</h2>
+          <h2>{titleOverride || categoryTitle || NOVA_MODULE_TITLES[language]?.companyModules || t.title}</h2>
           {isHRWorkspace && <p>{ar ? "إدارة الموظفين والطلبات والإجراءات اليومية من مساحة موحدة." : fr ? "Gérez les employés, les demandes et les opérations quotidiennes depuis un espace unique." : "Manage employees, requests and day-to-day operations in one organized workspace."}</p>}
         </div>
       </div>
       <button type="button" className={isHRWorkspace ? "nova-emp-btn" : undefined} onClick={load} disabled={busy}><RefreshCw size={14}/>{t.refresh}</button>
     </div>
     {!isHRWorkspace && <p className="nova-developer-meta">{t.hint}</p>}
-    {!isHRWorkspace && <form onSubmit={create} style={{display:"grid",gap:10}}>
+    {categoryFilter && modules.length === 0 && (
+      <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",padding:12,border:"1px solid var(--border,rgba(130,130,150,.2))",borderRadius:10}}>
+        <span style={{fontSize:13,flex:1,minWidth:180}}>{ar ? "لم تُنشر وحدة لهذا القسم بعد. أنشئها من مساحة المطوّر عبر طلب معتمد، ثم البناء والاختبار والنشر داخل الشركة." : fr ? "Aucun module n'est encore publié. Créez-le depuis l'espace développeur via une demande approuvée, puis construisez, testez et publiez-le dans l'entreprise." : "No module has been published for this section yet. Create it through the Developer workspace request, approval, build, test and publish flow."}</span>
+        {onRequestDevelopment && <button type="button" className="primary" onClick={onRequestDevelopment}>{ar ? "فتح مساحة المطوّر" : fr ? "Ouvrir l'espace développeur" : "Open Developer workspace"}</button>}
+      </div>
+    )}
+    {!isHRWorkspace && !categoryFilter && <form onSubmit={create} style={{display:"grid",gap:10}}>
       <input required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)} aria-label={t.name} placeholder={t.name}/>
       <input maxLength={1000} value={description} onChange={e=>setDescription(e.target.value)} placeholder={t.desc}/>
       <div style={{display:"grid",gap:9}}>
@@ -259,7 +285,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
         <button className="primary" type="submit" disabled={busy||!company?.id}><Plus size={14}/>{t.create}</button>
       </div>
     </form>}
-    {!isHRWorkspace && <div style={{display:"grid",gap:8}}>
+    {!isHRWorkspace && !categoryFilter && <div style={{display:"grid",gap:8}}>
       <strong>{t.preview}</strong>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
         {fields.map((f,i)=><div key={f.key} style={{padding:9,border:"1px dashed var(--border,rgba(130,130,150,.3))",borderRadius:8}}>

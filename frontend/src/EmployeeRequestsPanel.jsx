@@ -1,11 +1,9 @@
 import { NOVA_COMMON_TRANSLATIONS, NOVA_MODULE_TITLES } from "./i18n/common.js";
 import { useEffect, useState } from "react";
-import { getToken } from "./services/api";
-
-const API = (import.meta.env.VITE_API_BASE_URL || "https://nova-api-xpv0.onrender.com").replace(/\/+$/, "");
+import { API_BASE_URL, getToken } from "./services/api";
 
 async function call(companyId, path, options = {}) {
-  const response = await fetch(`${API}/procurement/companies/${encodeURIComponent(companyId)}/hr${path}`, {
+  const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/hr${path}`, {
     ...options,
     headers: { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}), ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}), ...(options.headers || {}) },
   });

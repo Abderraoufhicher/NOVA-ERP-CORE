@@ -328,6 +328,15 @@ export async function deactivateMember(companyId, membershipId) {
     `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/deactivate`
   );
 }
+export async function updateMemberAwardPermission(companyId, membershipId, canApproveAwards) {
+  return patchJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/award-permission`,
+    { can_approve_awards: Boolean(canApproveAwards) },
+  );
+}
+export async function getMemberPermissionAudit(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/members/permission-audit`);
+}
 
 // SUPPLIERS
 
@@ -906,6 +915,12 @@ export async function testCompanyDeveloperSandbox(companyId, requestId) {
 }
 export async function publishCompanyDeveloperSandbox(companyId, requestId) {
   return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/developer/requests/${encodeURIComponent(requestId)}/publish-sandbox`, {});
+}
+export async function runCompanyDeveloperSourceTests(companyId, requestId, files) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/developer/requests/${encodeURIComponent(requestId)}/run-source-tests`, { files });
+}
+export async function getCompanyDeveloperSourceTestResult(companyId, requestId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/developer/requests/${encodeURIComponent(requestId)}/source-test-result`);
 }
 
 

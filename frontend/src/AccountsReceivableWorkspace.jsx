@@ -49,8 +49,13 @@ const labels = {
   },
 };
 
-export default function AccountsReceivableWorkspace({ company, language = "en" }) {
-  const t = labels[language] || labels.en;
+export default function AccountsReceivableWorkspace({ company, language = "en", salesMode = false }) {
+  const baseLabels = labels[language] || labels.en;
+  const t = salesMode ? {
+    ...baseLabels,
+    title: language === "ar" ? "المبيعات" : language === "fr" ? "Ventes" : "Sales",
+    subtitle: language === "ar" ? "إدارة العملاء وفواتير البيع والتحصيل والمرتجعات وأعمار الديون" : language === "fr" ? "Gestion des clients, factures, encaissements, retours et créances" : "Manage customers, sales invoices, receipts, returns and receivables",
+  } : baseLabels;
   const [customers, setCustomers] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);

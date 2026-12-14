@@ -336,6 +336,7 @@ export default function QuotationsWorkspace({
 
   async function submitQuotation(event) {
     event.preventDefault();
+    if (readOnly) return;
     setError("");
     setNotice("");
 
@@ -412,6 +413,7 @@ export default function QuotationsWorkspace({
   }
 
   async function handleCompare() {
+    if (readOnly) return;
     setError("");
     setNotice("");
     setSaving(true);
@@ -547,7 +549,7 @@ export default function QuotationsWorkspace({
     <>
       <style>{styles}</style>
 
-      <section className="nova-quotes" dir={rtl ? "rtl" : "ltr"}>
+      <section className={`nova-quotes${readOnly ? " read-only" : ""}`} dir={rtl ? "rtl" : "ltr"}>
         <div className="nova-quotes-head">
           <div>
             <h3>
@@ -567,7 +569,7 @@ export default function QuotationsWorkspace({
               <RefreshCw size={13} /> {t.refresh}
             </button>
 
-            {rfq?.status === "issued" && availableInvitations.length > 0 && (
+            {!readOnly && rfq?.status === "issued" && availableInvitations.length > 0 && (
               <button
                 type="button"
                 className="nova-quotes-btn primary"
@@ -593,7 +595,7 @@ export default function QuotationsWorkspace({
           </div>
         )}
 
-        {formOpen && (
+        {!readOnly && formOpen && (
           <form onSubmit={submitQuotation}>
             <div className="nova-quotes-form">
               <div className="nova-quotes-field full">

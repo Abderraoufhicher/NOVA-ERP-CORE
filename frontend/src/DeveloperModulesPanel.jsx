@@ -11,6 +11,7 @@ import {
 const emptyField = () => ({ key: "field_" + Math.random().toString(36).slice(2, 8), label: "", type: "text", required: false, options: [] });
 
 const MODULE_CATEGORY_MATCHERS = {
+  sales: /sales|vente|commercial.?pipeline|sales.?pipeline|opportunit|مبيعات|فرص البيع|مسار المبيعات|صفقات البيع/i,
   production: /production|manufactur|fabrication|atelier|work.?order|shop.?floor|تصنيع|إنتاج|أمر إنتاج/i,
   quality: /quality|inspection|non.?conform|\bqc\b|\bqa\b|capa|quality.?control|جودة|فحص|مطابقة|عدم المطابقة/i,
   customerService: /customer.?service|customer.?support|support.?ticket|service.?desk|service client|assistance client|réclamation|complaint|crm|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى/i,

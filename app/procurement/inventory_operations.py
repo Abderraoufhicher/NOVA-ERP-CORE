@@ -1085,6 +1085,7 @@ def fulfill_inventory_reservation(
     for allocation in allocations:
         db.add(InventoryMovementTracking(
             company_id=company_id,
+            item_id=item.id,
             movement_id=release.id,
             lot_id=allocation.lot_id,
             serial_id=allocation.serial_id,
@@ -1092,6 +1093,7 @@ def fulfill_inventory_reservation(
         ))
         db.add(InventoryMovementTracking(
             company_id=company_id,
+            item_id=item.id,
             movement_id=issue.id,
             lot_id=allocation.lot_id,
             serial_id=allocation.serial_id,

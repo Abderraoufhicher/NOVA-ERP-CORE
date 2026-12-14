@@ -121,8 +121,8 @@ def get_infrastructure_profile(
     ))
     if profile is None:
         return {"company_id": company_id, "configured": False, "status": "not_configured",
-                "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure") or has_company_module_write_permission(db, company_id, "infrastructure")}
-    return {"configured": True, "can_manage": membership.role in ADMIN_ROLES, **_out(profile)}
+                "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure")}
+    return {"configured": True, "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure"), **_out(profile)}
 
 
 @router.put("/companies/{company_id}/infrastructure/profile")
@@ -302,7 +302,7 @@ def get_infrastructure_connector(
     if connector is None:
         return {"configured": False, "status": "not_enrolled",
                 "can_manage": membership.role in ADMIN_ROLES}
-    return {"configured": True, "can_manage": membership.role in ADMIN_ROLES,
+    return {"configured": True, "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure"),
             **_connector_out(connector)}
 
 

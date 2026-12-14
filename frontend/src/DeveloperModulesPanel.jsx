@@ -107,6 +107,9 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
         data = data.filter(module => matcher.test([
           module.name || "",
           module.description || "",
+          module.category || "",
+          module.module_type || "",
+          module.slug || "",
           ...(module.fields || []).flatMap(field => [field.key || "", field.label || ""]),
         ].join(" ")));
       }

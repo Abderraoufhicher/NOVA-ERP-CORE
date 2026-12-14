@@ -618,8 +618,6 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     ? sections.filter((section) => section.id === "platformAdministration")
     : isFullCompanyAdmin
       ? sections.filter((section) => section.id !== "platformAdministration")
-      : hasFullCompanyView
-      ? sections.filter((section) => section.id !== "platformAdministration" && (section.id !== "companyAdministration" || canAdministerCompany) && (section.id !== "employees" || canViewEmployees))
       : hasExplicitModuleScope
         ? sections.filter((section) =>
             section.id !== "platformAdministration" &&
@@ -629,6 +627,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                 ? canViewEmployees
                 : assignedVisibleModules.includes(sectionModuleKeys[section.id]))
           )
+        : hasFullCompanyView
+          ? sections.filter((section) => section.id !== "platformAdministration" && (section.id !== "companyAdministration" || canAdministerCompany) && (section.id !== "employees" || canViewEmployees))
           : sections.filter((section) =>
               section.id !== "platformAdministration" &&
               (section.id !== "companyAdministration" || canAdministerCompany) &&

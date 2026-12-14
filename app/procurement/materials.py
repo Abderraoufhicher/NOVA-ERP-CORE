@@ -12,6 +12,7 @@ from app.db import Base, get_db
 from app.models import User
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 
 def new_id() -> str:
@@ -557,3 +558,6 @@ def update_material_catalog_settings(
     upsert_names(db, MaterialCatalogUnit, company_id, payload.units, 30)
     db.commit()
     return catalog_response(db, company_id)
+
+
+router.dependencies.append(Depends(require_company_module_access("items")))

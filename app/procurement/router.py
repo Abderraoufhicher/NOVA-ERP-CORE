@@ -135,6 +135,13 @@ def require_company_module_access(module_key: str):
     return dependency
 
 
+def has_company_module_permission(membership: CompanyMembership, module_key: str) -> bool:
+    """Whether a member has explicit visibility (or delegated admin read access)."""
+    if membership.role in {"company_admin", "company_admin_limited"}:
+        return True
+    return module_key in (membership.visible_modules or [])
+
+
 def get_supplier_or_404(
     db: Session,
     company_id: str,

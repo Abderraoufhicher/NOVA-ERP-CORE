@@ -277,9 +277,9 @@ def prepare_revaluation(
         raise HTTPException(409, "The bank ledger has an abnormal credit balance; reconcile it before revaluation")
     if foreign_balance == 0 and carrying != 0:
         raise HTTPException(409, "The bank ledger has a base-currency residual with zero foreign balance; reconcile it before revaluation")
-    rate = Decimal(payload.closing_rate).quantize(Q8, rounding=ROUND_HALF_UP)
-    target = (foreign_balance * rate).quantize(Q4, rounding=ROUND_HALF_UP)
-    delta = (target - carrying).quantize(Q4, rounding=ROUND_HALF_UP)
+    rate, target, delta = _calculate_target(
+        foreign_balance, carrying, Decimal(payload.closing_rate),
+    )
     rate_identity = sha256(
         f"{payload.rate_source}|{payload.rate_reference}|{rate}".encode()
     ).hexdigest()

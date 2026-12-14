@@ -13,7 +13,7 @@ const emptyField = () => ({ key: "field_" + Math.random().toString(36).slice(2, 
 const MODULE_CATEGORY_MATCHERS = {
   production: /production|manufactur|work.?order|shop.?floor|تصنيع|إنتاج|أمر إنتاج/i,
   quality: /quality|inspection|non.?conform|\bqc\b|\bqa\b|capa|quality.?control|جودة|فحص|مطابقة|عدم المطابقة/i,
-  customerService: /customer.?service|customer.?support|support.?ticket|service.?desk|complaint|crm|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى/i,
+  customerService: /customer.?service|customer.?support|support.?ticket|service.?desk|service client|assistance client|réclamation|complaint|crm|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى/i,
 };
 
 export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "", categoryFilter = "", categoryTitle = "" }) {

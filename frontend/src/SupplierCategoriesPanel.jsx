@@ -4,7 +4,7 @@ import {
   getSupplierCategoryAssignments, assignSupplierCategories,
 } from "./services/api";
 
-export default function SupplierCategoriesPanel({ company, language = "en" }) {
+export default function SupplierCategoriesPanel({ company, language = "en", readOnly = false }) {
   const ar = language === "ar";
   const fr = language === "fr";
   const words = {
@@ -50,6 +50,7 @@ export default function SupplierCategoriesPanel({ company, language = "en" }) {
   }, [supplierId, company?.id]);
 
   async function addCategory() {
+    if (readOnly) return;
     if (!newName.trim() || busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
@@ -59,6 +60,7 @@ export default function SupplierCategoriesPanel({ company, language = "en" }) {
     finally { setBusy(false); }
   }
   async function save() {
+    if (readOnly) return;
     if (!supplierId || busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
@@ -73,14 +75,14 @@ export default function SupplierCategoriesPanel({ company, language = "en" }) {
     <p className="nv-note">{words.hint}</p>
     <div className="nv-command" style={{ marginTop: 8 }}>
       <input value={newName} onChange={e => setNewName(e.target.value)} placeholder={words.name} maxLength={120}/>
-      <button type="button" onClick={addCategory} disabled={busy || newName.trim().length < 2}>{words.add}</button>
+      {!readOnly && <button type="button" onClick={addCategory} disabled={busy || newName.trim().length < 2}>{words.add}</button>}
     </div>
     <div className="nv-command" style={{ marginTop: 10 }}>
       <select value={supplierId} onChange={e => setSupplierId(e.target.value)} style={{ minWidth: 240, padding: 8, background: "transparent", color: "inherit" }}>
         <option value="">{words.supplier}</option>
         {suppliers.map(v => <option key={v.id} value={v.id}>{v.supplier_code || ""} {v.name}</option>)}
       </select>
-      <button type="button" onClick={save} disabled={busy || !supplierId}>{words.save}</button>
+      {!readOnly && <button type="button" onClick={save} disabled={busy || !supplierId}>{words.save}</button>}
     </div>
     {!categories.length && <p>{words.empty}</p>}
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 8, marginTop: 10 }}>

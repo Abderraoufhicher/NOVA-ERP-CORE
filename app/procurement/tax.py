@@ -23,6 +23,7 @@ from app.procurement.inventory_models import InventoryInvoiceCostSettlement,Inve
 from app.procurement.tax_models import CompanyTaxProfile,CompanyTaxCode,CompanyTaxRuleVersion,CompanyTaxAuditEvent,CompanyTaxReturn,CompanyTaxReturnLine
 from app.procurement.tax_calculator import calculate_tax
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router=APIRouter(prefix="/procurement/companies/{company_id}/tax",tags=["Tax Configuration"])
 READ={"company_admin","accounts_manager","accounts_clerk"}
@@ -1195,3 +1196,6 @@ def update_tax_return_adjustments(company_id: str, return_id: str,
     db.commit()
     db.refresh(row)
     return _tax_return_detail(db, row)
+
+
+router.dependencies.append(Depends(require_company_module_access("tax")))

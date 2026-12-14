@@ -20,6 +20,7 @@ from app.procurement.hr_workflow import EmployeeProfile
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.payroll_models import PayrollCompensation, PayrollRun, PayrollRunLine, ExpenseClaim
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/people-finance", tags=["Payroll & Employee Expenses"])
 Q4 = Decimal("0.0001")
@@ -398,3 +399,6 @@ def prepare_expense_journal(company_id:str,claim_id:str,payload:PrepareJournal,u
     row.status="pending_post";row.journal_entry_id=journal.id
     db.commit();db.refresh(row)
     return {"expense_claim":_claim_out(row),"journal_entry_id":journal.id,"journal_status":journal.status}
+
+
+router.dependencies.append(Depends(require_company_module_access("payroll")))

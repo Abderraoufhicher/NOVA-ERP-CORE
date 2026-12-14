@@ -198,6 +198,61 @@ jobs:
           engine.dispose()
           PY
 
+      - name: Create least-privilege API runtime role
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine
+
+          engine = create_engine(os.environ["DATABASE_URL"])
+          with engine.begin() as connection:
+              connection.exec_driver_sql(
+                  "CREATE ROLE nova_runtime LOGIN PASSWORD 'nova_runtime_ci_password' "
+                  "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
+              )
+              connection.exec_driver_sql(
+                  "GRANT CONNECT ON DATABASE nova_migration_test TO nova_runtime"
+              )
+              connection.exec_driver_sql(
+                  "GRANT USAGE ON SCHEMA public TO nova_runtime"
+              )
+              connection.exec_driver_sql(
+                  "GRANT SELECT ON ALL TABLES IN SCHEMA public TO nova_runtime"
+              )
+          engine.dispose()
+          print("Least-privilege API runtime role created.")
+          PY
+
+      - name: Smoke test API startup and health endpoint
+        run: |
+          set -euo pipefail
+          DATABASE_URL="postgresql+psycopg://nova_runtime:nova_runtime_ci_password@localhost:5432/nova_migration_test" \
+            python -m uvicorn app.main:app --host 127.0.0.1 --port 8765 \
+            > /tmp/nova-api-smoke.log 2>&1 &
+          api_pid=$!
+          cleanup() {
+            kill "$api_pid" 2>/dev/null || true
+            wait "$api_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8765/health; then
+              echo
+              echo "API startup and /health smoke test passed."
+              exit 0
+            fi
+            if ! kill -0 "$api_pid" 2>/dev/null; then
+              cat /tmp/nova-api-smoke.log
+              exit 1
+            fi
+            sleep 2
+          done
+
+          cat /tmp/nova-api-smoke.log
+          echo "API did not become healthy within 80 seconds."
+          exit 1
+
       - name: Test rollback of the new runtime revision
         run: alembic downgrade aib20261211b
 

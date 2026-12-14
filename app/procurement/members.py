@@ -64,8 +64,8 @@ def membership_data(
         "can_approve_awards": bool(
             membership.can_approve_awards
         ),
-        "visible_modules": list(membership.visible_modules or []),
-        "editable_modules": list(membership.editable_modules or []),
+        "visible_modules": list(membership.visible_modules) if membership.visible_modules is not None else None,
+        "editable_modules": list(membership.editable_modules) if membership.editable_modules is not None else None,
         "can_manage_member_modules": bool(membership.can_manage_member_modules),
         "is_active": membership.is_active,
         "created_at": membership.created_at,
@@ -301,6 +301,8 @@ def add_registered_employee(
         user_id=employee.id,
         role=payload.role,
         can_approve_awards=payload.can_approve_awards,
+        visible_modules=[],
+        editable_modules=[],
         is_active=True,
     )
 

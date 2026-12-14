@@ -79,8 +79,8 @@ class CompanyMembership(Base):
     can_approve_awards: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
-    visible_modules: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    editable_modules: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    visible_modules: Mapped[list[str] | None] = mapped_column(JSON, default=None, nullable=True)
+    editable_modules: Mapped[list[str] | None] = mapped_column(JSON, default=None, nullable=True)
     can_manage_member_modules: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False

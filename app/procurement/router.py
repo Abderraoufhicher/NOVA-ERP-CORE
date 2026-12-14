@@ -121,16 +121,15 @@ def require_company_module_access(module_key: str):
                 )
             return
 
-        visible = list(membership.visible_modules or [])
-        editable = list(membership.editable_modules or [])
-        # An empty list means this membership has not yet been migrated to
-        # explicit module assignment; existing role checks remain in force.
-        if visible and module_key not in visible:
+        # NULL preserves legacy role-based access; an explicit empty list denies access.
+        visible = membership.visible_modules
+        editable = membership.editable_modules
+        if visible is not None and module_key not in visible:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is not assigned to this employee",
             )
-        if visible and request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in editable:
+        if visible is not None and request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in (editable or []):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is read-only for this employee",
@@ -143,7 +142,7 @@ def has_company_module_permission(membership: CompanyMembership, module_key: str
     """Whether a member has explicit visibility (or delegated admin read access)."""
     if membership.role in {"company_admin", "company_admin_limited"}:
         return True
-    return module_key in (membership.visible_modules or [])
+    return membership.visible_modules is None or module_key in membership.visible_modules
 
 
 def get_supplier_or_404(

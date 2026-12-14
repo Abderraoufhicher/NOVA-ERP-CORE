@@ -12,9 +12,9 @@ def upgrade() -> None:
     inspector = sa.inspect(op.get_bind())
     columns = {column["name"] for column in inspector.get_columns("company_memberships")}
     if "visible_modules" not in columns:
-        op.add_column("company_memberships", sa.Column("visible_modules", sa.JSON(), nullable=False, server_default=sa.text("'[]'")))
+        op.add_column("company_memberships", sa.Column("visible_modules", sa.JSON(), nullable=True))
     if "editable_modules" not in columns:
-        op.add_column("company_memberships", sa.Column("editable_modules", sa.JSON(), nullable=False, server_default=sa.text("'[]'")))
+        op.add_column("company_memberships", sa.Column("editable_modules", sa.JSON(), nullable=True))
     if "can_manage_member_modules" not in columns:
         op.add_column("company_memberships", sa.Column("can_manage_member_modules", sa.Boolean(), nullable=False, server_default=sa.false()))
 

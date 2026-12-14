@@ -70,6 +70,9 @@ class MembershipOut(BaseModel):
     full_name: str | None = None
     role: MembershipRole
     can_approve_awards: bool = False
+    visible_modules: list[str] | None = None
+    editable_modules: list[str] | None = None
+    can_manage_member_modules: bool = False
     is_active: bool
     created_at: datetime
 

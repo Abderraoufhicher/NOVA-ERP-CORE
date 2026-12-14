@@ -681,7 +681,7 @@ def update_member_module_access(
 ):
     actor = require_module_assignment_manager(company_id, db, user)
     target = get_membership_or_404(db, company_id, membership_id)
-    if target.user_id == actor.user_id or target.role == "company_admin":
+    if target.user_id == actor.user_id or target.role in ("company_admin", "company_admin_limited"):
         raise HTTPException(status_code=403, detail="Cannot change your own access or the original company administrator")
     if not target.is_active:
         raise HTTPException(status_code=409, detail="Cannot assign modules to an inactive employee")

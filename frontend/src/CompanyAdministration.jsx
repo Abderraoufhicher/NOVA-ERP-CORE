@@ -93,7 +93,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
           <Shield size={18} color="var(--muted)"/>
         </div>
         <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
-          <select aria-label={tr("دور العضو","Rôle du membre","Member role")} value={member.role} disabled={busy||member.user_id===undefined||(!fullAdmin&&["company_admin","company_admin_limited"].includes(member.role))} onChange={e=>changeRole(member,e.target.value)} style={{flex:"1 1 220px",padding:9,borderRadius:8,border:"1px solid var(--border)",background:"var(--surface-2)",color:"var(--text)"}}>
+          <select aria-label={tr("دور العضو","Rôle du membre","Member role")} value={member.role} disabled={busy||member.user_id===undefined||(!fullAdmin&&["company_admin","company_admin_limited","company_full_viewer"].includes(member.role))} onChange={e=>changeRole(member,e.target.value)} style={{flex:"1 1 220px",padding:9,borderRadius:8,border:"1px solid var(--border)",background:"var(--surface-2)",color:"var(--text)"}}>
             {[member.role,...(fullAdmin?ROLE_OPTIONS:ROLE_OPTIONS.filter(x=>["procurement_user","requester","viewer"].includes(x)))].filter((x,i,a)=>a.indexOf(x)===i).map(x=><option key={x} value={x}>{label(x)}</option>)}
           </select>
           {member.is_active && member.user_id!==undefined && <button type="button" disabled={busy||member.role==="company_admin"||member.user_id===undefined} className="nova-menu-action" onClick={()=>remove(member)}><UserX size={15}/>{tr("تعطيل الوصول","Désactiver l’accès","Deactivate access")}</button>}

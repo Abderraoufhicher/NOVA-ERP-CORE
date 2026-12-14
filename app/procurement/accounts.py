@@ -6,6 +6,7 @@ import re
 from hashlib import sha256
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from io import BytesIO
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -46,6 +47,19 @@ router = APIRouter(prefix="/procurement/companies/{company_id}/accounts", tags=[
 
 class InventoryTaxReplayPreviewInput(BaseModel):
     exchange_rate: Decimal = Field(gt=0, max_digits=18, decimal_places=8)
+
+def _safe_attachment_filename(value: str | None) -> str:
+    name = (value or "attachment").replace("\\", "/").split("/")[-1]
+    name = "".join(char for char in name if ord(char) >= 32 and ord(char) != 127)
+    name = name.replace('"', "").strip()[:255]
+    return name or "attachment"
+
+
+def _attachment_content_disposition(value: str | None) -> str:
+    name = _safe_attachment_filename(value)
+    fallback = name.encode("ascii", "ignore").decode("ascii")
+    fallback = re.sub(r"[^A-Za-z0-9._ -]", "_", fallback).strip(" .") or "attachment"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 CLERK_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
@@ -785,7 +799,10 @@ def _inventory_receipt_cost_for_po_line(
                 "A received inventory cost is waiting for its fiscal-period journal. Prepare the pending inventory journal before posting this supplier invoice.",
             )
         _assert_cost_transaction_journal_integrity(db, tx)
-        receipt_journal = db.get(JournalEntry, tx.journal_entry_id)
+        receipt_journal = db.scalar(select(JournalEntry).where(
+            JournalEntry.id == tx.journal_entry_id,
+            JournalEntry.company_id == tx.company_id,
+        ))
         if receipt_journal is None:
             raise HTTPException(409, "A receipt valuation journal is missing; GRNI cannot be cleared safely")
         if receipt_journal.status != "posted" or tx.accounting_status != "posted":
@@ -805,6 +822,30 @@ def _inventory_receipt_cost_for_po_line(
             "quantity": Decimal(str(tx.quantity)),
             "total_cost": Decimal(str(tx.total_cost)),
         } for tx, _movement, _line, _receipt in rows],
+    }
+
+
+def _inventory_settlement_source_fields(invoice, invoice_line, settlement):
+    """Resolve settlement source from its own invoice line, never loop state."""
+    if invoice_line is None or invoice_line.invoice_id != invoice.id:
+        raise HTTPException(409, "Inventory settlement invoice line is missing or belongs to another invoice")
+    regular_id = invoice_line.purchase_order_item_id
+    manual_id = invoice_line.manual_purchase_order_item_id
+    if bool(regular_id) == bool(manual_id):
+        raise HTTPException(409, "Inventory settlement invoice line must reference exactly one purchase-order item")
+    expected_line_id = regular_id or manual_id
+    if (
+        expected_line_id != settlement.get("po_line_id")
+        or invoice_line.purchase_order_id != invoice.purchase_order_id
+        or invoice_line.manual_purchase_order_id != invoice.manual_purchase_order_id
+        or not settlement.get("item_id")
+    ):
+        raise HTTPException(409, "Inventory settlement source does not match its invoice line and purchase order")
+    return {
+        "purchase_order_id": invoice.purchase_order_id,
+        "purchase_order_item_id": regular_id,
+        "manual_purchase_order_id": invoice.manual_purchase_order_id,
+        "manual_purchase_order_item_id": manual_id,
     }
 
 
@@ -2826,7 +2867,7 @@ def prepare_partial_supplier_payment_ledger(
                 or (delta < 0 and (Decimal(str(base_only_lines[0].base_credit)) != abs(delta) or Decimal(str(base_only_lines[0].base_debit)) != 0))):
             raise HTTPException(409, "The existing supplier payment journal lines do not match the recorded amount and FX allocation")
         cash_account = existing_account_map.get(payment.cash_account_id)
-        bank_account = db.get(BankAccount, payment.bank_account_id) if payment.bank_account_id else None
+        bank_account = db.scalar(select(BankAccount).where(BankAccount.id == payment.bank_account_id, BankAccount.company_id == company_id)) if payment.bank_account_id else None
         if (cash_account is None or cash_account.system_key not in ("cash", "bank")
                 or cash_account.account_type != "asset" or cash_account.normal_balance != "debit"
                 or (cash_account.system_key == "bank" and (bank_account is None or bank_account.company_id != company_id or bank_account.ledger_account_id != cash_account.id or bank_account.currency != payment.currency or bank_account.status != "active"))
@@ -2987,7 +3028,7 @@ def download_invoice(company_id: str, invoice_id: str, db: Session = Depends(get
     if row is None:
         raise HTTPException(404, "Invoice not found")
     return StreamingResponse(BytesIO(row.file_data), media_type=row.content_type,
-        headers={"Content-Disposition": f'attachment; filename="{row.original_filename}"'})
+        headers={"Content-Disposition": _attachment_content_disposition(row.original_filename)})
 
 
 def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Session, user: User, decision: str):
@@ -3542,11 +3583,16 @@ def prepare_invoice_ledger_posting(
         base_debit=Decimal("0"), base_credit=payable_base_credit,
     ))
     for invoice_line_id, settlement in inventory_line_costs.items():
+        source_invoice_line = invoice_lines_by_id.get(invoice_line_id)
+        source_fields = _inventory_settlement_source_fields(
+            invoice, source_invoice_line, settlement,
+        )
         db.add(InventoryInvoiceCostSettlement(
             company_id=company_id,
             invoice_id=invoice.id,
             invoice_line_id=invoice_line_id,
             po_line_id=settlement["po_line_id"],
+            **source_fields,
             item_id=settlement["item_id"],
             quantity=settlement["quantity"],
             currency=currency,
@@ -3633,8 +3679,11 @@ def _has_unreversed_legacy_supplier_payment(db: Session, company_id: str, instal
 
 
 
-def _cheque_attachment_out(db: Session, request_id: str):
-    attachment = db.scalar(select(ChequeRequestAttachment).where(ChequeRequestAttachment.cheque_request_id == request_id))
+def _cheque_attachment_out(db: Session, company_id: str, request_id: str):
+    attachment = db.scalar(select(ChequeRequestAttachment).where(
+        ChequeRequestAttachment.company_id == company_id,
+        ChequeRequestAttachment.cheque_request_id == request_id,
+    ))
     if attachment is None:
         return None
     return {"filename": attachment.original_filename, "content_type": attachment.content_type, "file_size": attachment.file_size}
@@ -3662,7 +3711,7 @@ def _cheque_out(db: Session, row: ChequeRequest):
         "executed_at": row.executed_at,
         "cheque_number": row.cheque_number,
         "execution_note": row.execution_note,
-        "attachment": _cheque_attachment_out(db, row.id),
+        "attachment": _cheque_attachment_out(db, row.company_id, row.id),
         "created_at": row.created_at,
     }
 
@@ -3677,9 +3726,12 @@ async def upload_cheque_request_attachment(company_id: str, request_id: str, fil
         raise HTTPException(404, "Cheque request not found")
     if row.created_by != user.id or row.status != "pending_procurement_approval":
         raise HTTPException(403, "Only the request creator can attach a file before review")
-    if db.scalar(select(ChequeRequestAttachment).where(ChequeRequestAttachment.cheque_request_id == row.id)) is not None:
+    if db.scalar(select(ChequeRequestAttachment).where(
+        ChequeRequestAttachment.company_id == company_id,
+        ChequeRequestAttachment.cheque_request_id == row.id,
+    )) is not None:
         raise HTTPException(409, "A file is already attached to this cheque request")
-    filename = (file.filename or "attachment").replace(chr(92), "/").split("/")[-1].replace(chr(34), "")[:255]
+    filename = _safe_attachment_filename(file.filename)
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
         raise HTTPException(415, "Upload a PDF, JPG, PNG or WEBP file")
@@ -3689,7 +3741,7 @@ async def upload_cheque_request_attachment(company_id: str, request_id: str, fil
     valid = ((content_type == "application/pdf" and payload.startswith(b"%PDF-")) or (content_type == "image/jpeg" and payload.startswith(bytes([255,216,255]))) or (content_type == "image/png" and payload.startswith(bytes([137,80,78,71,13,10,26,10]))) or (content_type == "image/webp" and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP"))
     if not valid:
         raise HTTPException(415, "File content does not match its declared format")
-    attachment = ChequeRequestAttachment(id=str(uuid4()), cheque_request_id=row.id, original_filename=filename, content_type=content_type, file_size=len(payload), file_data=payload, uploaded_by=user.id)
+    attachment = ChequeRequestAttachment(id=str(uuid4()), company_id=company_id, cheque_request_id=row.id, original_filename=filename, content_type=content_type, file_size=len(payload), file_data=payload, uploaded_by=user.id)
     db.add(attachment)
     db.commit()
     return {"filename": filename, "content_type": content_type, "file_size": len(payload)}
@@ -3701,11 +3753,13 @@ def download_cheque_request_attachment(company_id: str, request_id: str, db: Ses
     row = db.scalar(select(ChequeRequest).where(ChequeRequest.id == request_id, ChequeRequest.company_id == company_id))
     if row is None:
         raise HTTPException(404, "Cheque request not found")
-    attachment = db.scalar(select(ChequeRequestAttachment).where(ChequeRequestAttachment.cheque_request_id == row.id))
+    attachment = db.scalar(select(ChequeRequestAttachment).where(
+        ChequeRequestAttachment.company_id == company_id,
+        ChequeRequestAttachment.cheque_request_id == row.id,
+    ))
     if attachment is None:
         raise HTTPException(404, "No file is attached to this cheque request")
-    safe_name = attachment.original_filename.replace(chr(34), "")
-    return StreamingResponse(BytesIO(attachment.file_data), media_type=attachment.content_type, headers={"Content-Disposition": "attachment; filename=" + chr(34) + safe_name + chr(34)})
+    return StreamingResponse(BytesIO(attachment.file_data), media_type=attachment.content_type, headers={"Content-Disposition": _attachment_content_disposition(attachment.original_filename)})
 
 
 @router.get("/cheque-requests/eligible-invoices")

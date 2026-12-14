@@ -137,7 +137,11 @@ def update_bin(company_id: str, bin_id: str, data: BinUpdate, user: User = Depen
     if record.is_default and not data.is_default: raise HTTPException(409, "Assign another bin as the default before removing this designation")
     if data.is_default and not data.is_active: raise HTTPException(409, "An inactive bin cannot be the default")
     if not data.is_active:
-        count = db.scalar(select(func.count(InventoryBalance.id)).where(InventoryBalance.bin_id == record.id, InventoryBalance.quantity > 0))
+        count = db.scalar(select(func.count(InventoryBalance.id)).where(
+            InventoryBalance.company_id == company_id,
+            InventoryBalance.bin_id == record.id,
+            InventoryBalance.quantity > 0,
+        ))
         if count: raise HTTPException(409, "Move all stock out before deactivating this bin")
     if data.is_default:
         db.query(InventoryBin).filter(InventoryBin.company_id == company_id, InventoryBin.warehouse_id == record.warehouse_id, InventoryBin.id != record.id).update({InventoryBin.is_default: False}, synchronize_session=False)

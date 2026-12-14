@@ -584,12 +584,6 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
   const assignedEditableModules = currentMembership?.editable_modules || [];
-  const activeModuleKey = sectionModuleKeys[activeSection];
-  const activeModuleReadOnly = Boolean(activeModuleKey) && (
-    currentMembershipRole === "company_admin_limited"
-      ? !assignedEditableModules.includes(activeModuleKey)
-      : hasExplicitModuleScope && assignedVisibleModules.includes(activeModuleKey) && !assignedEditableModules.includes(activeModuleKey)
-  );
   const effectiveModuleRole = (moduleKey) => {
     if (isFullCompanyAdmin) return "company_admin";
     if (currentMembershipRole === "company_admin_limited") {
@@ -618,6 +612,13 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     taxConfiguration: "tax", chequeRequests: "accounts",
     email: "email", agents: "agents", developer: "developer", infrastructure: "infrastructure",
   };
+  const activeModuleKey = sectionModuleKeys[activeSection];
+  const activeModuleReadOnly = Boolean(activeModuleKey) && (
+    currentMembershipRole === "company_admin_limited"
+      ? !assignedEditableModules.includes(activeModuleKey)
+      : hasExplicitModuleScope && assignedVisibleModules.includes(activeModuleKey) && !assignedEditableModules.includes(activeModuleKey)
+  );
+
 
   // The platform owner operates the control plane only; company tenant data is not exposed.
   const visibleSections = isPlatformOwner

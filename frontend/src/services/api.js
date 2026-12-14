@@ -82,16 +82,38 @@ async function request(path, options = {}) {
   }
 
   let response;
+  const method = String(options.method || "GET").toUpperCase();
+  // Retry only safe reads and the login handshake after a transport-level
+  // failure. Never replay business writes: the upstream may have committed
+  // them even if the browser lost the response.
+  const retryable = method === "GET" || method === "HEAD" || path === "/auth/login";
+  const maxAttempts = retryable ? 2 : 1;
+  let networkError = null;
 
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch {
-    throw new Error(
-      "Unable to connect to NOVA server. Check your internet connection."
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+        cache: "no-store",
+      });
+      networkError = null;
+      break;
+    } catch (error) {
+      networkError = error;
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+  }
+
+  if (networkError) {
+    const error = new Error(
+      "تعذّر الاتصال بخادم NOVA بعد محاولتين. تحقق من الاتصال ثم أعد المحاولة."
     );
+    error.cause = networkError;
+    error.code = "NOVA_NETWORK_UNAVAILABLE";
+    throw error;
   }
 
   const contentType = response.headers.get("content-type") || "";

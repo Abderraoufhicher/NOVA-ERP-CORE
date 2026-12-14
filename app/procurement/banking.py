@@ -39,6 +39,16 @@ def _member(db: Session, company_id: str, user: User, write: bool = False):
     return member
 
 
+def _posted_reversal_exists(company_id: str, entry_id):
+    reversal = aliased(JournalEntry)
+    return select(reversal.id).where(
+        reversal.company_id == company_id,
+        reversal.reference_type == "reversal",
+        reversal.reference_id == entry_id,
+        reversal.status == "posted",
+    ).exists()
+
+
 def _base_currency(db: Session, company_id: str):
     company = db.get(Company, company_id)
     if company is None:
@@ -276,7 +286,7 @@ def prepare_bank_transfer(company_id: str, payload: BankTransferInput,
         ])
     key = sha256(f"bank-transfer:{company_id}:{source.id}:{destination.id}:{payload.reference.strip()}".encode()).hexdigest()
     from app.procurement import general_ledger
-    journal = general_ledger.create_entry(
+    journal = general_ledger._create_entry(
         company_id,
         general_ledger.JournalEntryCreate(
             period_id=period.id, entry_date=payload.transfer_date,
@@ -284,7 +294,7 @@ def prepare_bank_transfer(company_id: str, payload: BankTransferInput,
             currency=source.currency, exchange_rate=rate, reference_type="bank_transfer",
             reference_id=payload.reference.strip(), idempotency_key=f"bank-transfer:{key}",
             lines=[general_ledger.JournalLineInput(**item) for item in lines],
-        ), user, db,
+        ), user, db, allow_bank_transfer=True,
     )
     return {"journal_entry_id": journal["id"], "entry_number": journal["entry_number"],
             "status": journal["status"], "currency": source.currency,
@@ -326,6 +336,33 @@ def create_statement(company_id: str, payload: BankStatementCreate, user: User =
             409,
             "This bank account already has a statement covering part or all of the selected period",
         )
+    external_references = [
+        item.external_reference.strip()
+        for item in payload.lines
+        if item.external_reference and item.external_reference.strip()
+    ]
+    if len(external_references) != len(set(external_references)):
+        raise HTTPException(409, "A bank statement cannot contain the same external transaction reference more than once")
+    if external_references:
+        previously_imported = db.scalar(
+            select(BankStatementLine.id)
+            .join(
+                BankStatement,
+                (BankStatement.company_id == BankStatementLine.company_id)
+                & (BankStatement.id == BankStatementLine.statement_id),
+            )
+            .where(
+                BankStatementLine.company_id == company_id,
+                BankStatement.bank_account_id == account.id,
+                BankStatementLine.external_reference.in_(external_references),
+            )
+            .limit(1)
+        )
+        if previously_imported:
+            raise HTTPException(
+                409,
+                "One or more external transaction references have already been imported for this bank account",
+            )
     for line in payload.lines:
         if line.direction not in ("inflow", "outflow"):
             raise HTTPException(422, "Each bank statement line direction must be inflow or outflow")
@@ -398,7 +435,9 @@ def reconciliation_candidates(company_id: str, statement_id: str, user: User = D
             continue
         debit = Decimal(str(line.debit or 0))
         credit = Decimal(str(line.credit or 0))
-        if (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+        # Keep the candidate list consistent with manual/automatic matching:
+        # a bank journal line must have exactly one positive, non-negative side.
+        if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
             continue
         amount = debit if debit > 0 else credit
         direction = "inflow" if debit > 0 else "outflow"
@@ -459,7 +498,11 @@ def auto_match_statement(company_id: str, statement_id: str,
     def journal_key(line, entry):
         debit = Decimal(str(line.debit or 0))
         credit = Decimal(str(line.credit or 0))
-        if (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+        # Auto-match must apply the same single-sided positive-amount rule as
+        # manual matching and statement-close validation. Otherwise malformed
+        # negative-sided ledger rows can be matched but never reconciled.
+        if (debit < 0 or credit < 0 or (debit > 0 and credit > 0)
+                or (debit == 0 and credit == 0)):
             return None
         return (
             entry.entry_date,
@@ -842,10 +885,20 @@ def _parse_statement_csv(raw: bytes) -> list[StatementLineInput]:
         source = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise HTTPException(422, "CSV must use UTF-8 encoding") from exc
-    reader = csv.DictReader(io.StringIO(source))
+    reader = csv.DictReader(
+        io.StringIO(source), restkey="__nova_extra_columns__", restval=None, strict=True,
+    )
     if not reader.fieldnames:
         raise HTTPException(422, "CSV file must contain a header row")
-    headers = {str(name or "").strip().lower().replace(" ", "_"): name for name in reader.fieldnames}
+    normalized_headers = [
+        str(name or "").strip().lower().replace(" ", "_")
+        for name in reader.fieldnames
+    ]
+    if any(not name or name == "__nova_extra_columns__" for name in normalized_headers):
+        raise HTTPException(422, "CSV contains an empty or reserved column header")
+    if len(set(normalized_headers)) != len(normalized_headers):
+        raise HTTPException(422, "CSV contains duplicate column headers")
+    headers = dict(zip(normalized_headers, reader.fieldnames))
     date_key = next((headers[x] for x in ("transaction_date", "date", "booking_date") if x in headers), None)
     description_key = next((headers[x] for x in ("description", "narrative", "details", "memo") if x in headers), None)
     direction_key = next((headers[x] for x in ("direction", "type", "debit_credit") if x in headers), None)
@@ -858,53 +911,60 @@ def _parse_statement_csv(raw: bytes) -> list[StatementLineInput]:
             "CSV requires date, description, and either direction plus amount columns or separate debit and credit columns",
         )
     result = []
-    for row_number, row in enumerate(reader, start=2):
-        if not any(str(value or "").strip() for value in row.values()):
-            continue
-        if len(result) >= 2000:
-            raise HTTPException(413, "CSV exceeds the 2,000 transaction limit")
-        raw_date = str(row.get(date_key) or "").strip()
-        try:
+    try:
+        for row_number, row in enumerate(reader, start=2):
+            if "__nova_extra_columns__" in row:
+                raise HTTPException(422, f"CSV row {row_number} has more values than its header")
+            if any(value is None for value in row.values()):
+                raise HTTPException(422, f"CSV row {row_number} has fewer values than its header")
+            if not any(str(value or "").strip() for value in row.values()):
+                continue
+            if len(result) >= 2000:
+                raise HTTPException(413, "CSV exceeds the 2,000 transaction limit")
+            raw_date = str(row.get(date_key) or "").strip()
             try:
-                transaction_date = date.fromisoformat(raw_date)
-            except ValueError:
-                transaction_date = datetime.strptime(raw_date, "%d/%m/%Y").date()
-        except ValueError as exc:
-            raise HTTPException(422, f"Invalid transaction date on CSV row {row_number}; use YYYY-MM-DD or DD/MM/YYYY") from exc
-        description = str(row.get(description_key) or "").strip()
-        if len(description) < 2 or len(description) > 300:
-            raise HTTPException(422, f"Invalid description on CSV row {row_number}")
-        if debit_key and credit_key:
-            try:
-                debit = Decimal(str(row.get(debit_key) or "0").replace(",", "").strip() or "0")
-                credit = Decimal(str(row.get(credit_key) or "0").replace(",", "").strip() or "0")
-            except InvalidOperation as exc:
-                raise HTTPException(422, f"Invalid debit or credit amount on CSV row {row_number}") from exc
-            if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
-                raise HTTPException(422, f"CSV row {row_number} must have exactly one positive debit or credit amount")
-            direction, amount = ("outflow", debit) if debit > 0 else ("inflow", credit)
-        else:
-            try:
-                amount = Decimal(str(row.get(amount_key) or "").replace(",", "").strip())
-            except InvalidOperation as exc:
-                raise HTTPException(422, f"Invalid amount on CSV row {row_number}") from exc
-            raw_direction = str(row.get(direction_key) or "").strip().lower()
-            directions = {
-                "inflow": "inflow", "credit": "inflow", "cr": "inflow", "c": "inflow",
-                "deposit": "inflow", "incoming": "inflow",
-                "outflow": "outflow", "debit": "outflow", "dr": "outflow", "d": "outflow",
-                "withdrawal": "outflow", "outgoing": "outflow",
-            }
-            direction = directions.get(raw_direction)
-            if direction is None:
-                raise HTTPException(422, f"Invalid direction on CSV row {row_number}; use inflow/credit or outflow/debit")
-        if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -4:
-            raise HTTPException(422, f"Amount on CSV row {row_number} must be positive with at most four decimal places")
-        reference = str(row.get(reference_key) or "").strip() if reference_key else ""
-        result.append(StatementLineInput(
-            transaction_date=transaction_date, description=description,
-            external_reference=reference or None, direction=direction, amount=amount,
-        ))
+                try:
+                    transaction_date = date.fromisoformat(raw_date)
+                except ValueError:
+                    transaction_date = datetime.strptime(raw_date, "%d/%m/%Y").date()
+            except ValueError as exc:
+                raise HTTPException(422, f"Invalid transaction date on CSV row {row_number}; use YYYY-MM-DD or DD/MM/YYYY") from exc
+            description = str(row.get(description_key) or "").strip()
+            if len(description) < 2 or len(description) > 300:
+                raise HTTPException(422, f"Invalid description on CSV row {row_number}")
+            if debit_key and credit_key:
+                try:
+                    debit = Decimal(str(row.get(debit_key) or "0").replace(",", "").strip() or "0")
+                    credit = Decimal(str(row.get(credit_key) or "0").replace(",", "").strip() or "0")
+                except InvalidOperation as exc:
+                    raise HTTPException(422, f"Invalid debit or credit amount on CSV row {row_number}") from exc
+                if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+                    raise HTTPException(422, f"CSV row {row_number} must have exactly one positive debit or credit amount")
+                direction, amount = ("outflow", debit) if debit > 0 else ("inflow", credit)
+            else:
+                try:
+                    amount = Decimal(str(row.get(amount_key) or "").replace(",", "").strip())
+                except InvalidOperation as exc:
+                    raise HTTPException(422, f"Invalid amount on CSV row {row_number}") from exc
+                raw_direction = str(row.get(direction_key) or "").strip().lower()
+                directions = {
+                    "inflow": "inflow", "credit": "inflow", "cr": "inflow", "c": "inflow",
+                    "deposit": "inflow", "incoming": "inflow",
+                    "outflow": "outflow", "debit": "outflow", "dr": "outflow", "d": "outflow",
+                    "withdrawal": "outflow", "outgoing": "outflow",
+                }
+                direction = directions.get(raw_direction)
+                if direction is None:
+                    raise HTTPException(422, f"Invalid direction on CSV row {row_number}; use inflow/credit or outflow/debit")
+            if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -4:
+                raise HTTPException(422, f"Amount on CSV row {row_number} must be positive with at most four decimal places")
+            reference = str(row.get(reference_key) or "").strip() if reference_key else ""
+            result.append(StatementLineInput(
+                transaction_date=transaction_date, description=description,
+                external_reference=reference or None, direction=direction, amount=amount,
+            ))
+    except csv.Error as exc:
+        raise HTTPException(422, "CSV contains malformed quoting or row structure") from exc
     if not result:
         raise HTTPException(422, "CSV contains no bank transactions")
     return result
@@ -947,12 +1007,25 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
     if not blocks:
         raise HTTPException(422, "OFX file contains no STMTTRN bank transactions")
     result = []
+    seen_fitids = set()
+    credit_types = {"CREDIT", "INT", "DIV", "DEP", "DIRECTDEP"}
+    debit_types = {"DEBIT", "FEE", "SRVCHG", "ATM", "POS", "CHECK", "PAYMENT",
+                   "CASH", "DIRECTDEBIT", "REPEATPMT"}
+    supported_types = credit_types | debit_types | {"XFER", "OTHER"}
     def value(block, tag):
         match = re.search(r"<" + tag + r">\s*([^<\r\n]+)", block, flags=re.IGNORECASE)
         return match.group(1).strip() if match else ""
     for index, block in enumerate(blocks, start=1):
         posted = value(block, "DTPOSTED")
         amount_text = value(block, "TRNAMT")
+        transaction_type = value(block, "TRNTYPE").upper()
+        fitid = value(block, "FITID")
+        if transaction_type not in supported_types:
+            raise HTTPException(422, f"Unsupported or missing OFX transaction type in transaction {index}")
+        if fitid and fitid in seen_fitids:
+            raise HTTPException(422, f"Duplicate OFX FITID in transaction {index}")
+        if fitid:
+            seen_fitids.add(fitid)
         if len(posted) < 8 or not posted[:8].isdigit():
             raise HTTPException(422, f"Invalid OFX posted date in transaction {index}")
         try:
@@ -962,7 +1035,10 @@ def _parse_statement_ofx(raw: bytes) -> list[StatementLineInput]:
             raise HTTPException(422, f"Invalid OFX date or amount in transaction {index}") from exc
         if not signed_amount.is_finite() or signed_amount == 0 or signed_amount.copy_abs().as_tuple().exponent < -4:
             raise HTTPException(422, f"OFX transaction {index} must have a non-zero amount with at most four decimal places")
-        description = " ".join(x for x in (value(block, "NAME"), value(block, "MEMO"), value(block, "TRNTYPE")) if x)
+        if ((transaction_type in credit_types and signed_amount < 0)
+                or (transaction_type in debit_types and signed_amount > 0)):
+            raise HTTPException(422, f"OFX transaction sign conflicts with TRNTYPE in transaction {index}")
+        description = " ".join(x for x in (value(block, "NAME"), value(block, "MEMO"), transaction_type) if x)
         description = description[:300] or f"OFX transaction {index}"
         result.append(StatementLineInput(
             transaction_date=transaction_date, description=description,

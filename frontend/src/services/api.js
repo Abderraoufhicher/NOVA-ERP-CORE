@@ -907,6 +907,12 @@ export async function testCompanyDeveloperSandbox(companyId, requestId) {
 export async function publishCompanyDeveloperSandbox(companyId, requestId) {
   return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/developer/requests/${encodeURIComponent(requestId)}/publish-sandbox`, {});
 }
+export async function runCompanyDeveloperSourceTests(companyId, requestId, files) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/developer/requests/${encodeURIComponent(requestId)}/run-source-tests`, { files });
+}
+export async function getCompanyDeveloperSourceTestResult(companyId, requestId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/developer/requests/${encodeURIComponent(requestId)}/source-test-result`);
+}
 
 
 // Company-isolated NOVA Developer modules (declarative, no arbitrary code execution).

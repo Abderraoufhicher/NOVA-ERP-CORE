@@ -301,7 +301,7 @@ def get_infrastructure_connector(
     ))
     if connector is None:
         return {"configured": False, "status": "not_enrolled",
-                "can_manage": membership.role in ADMIN_ROLES}
+                "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure")}
     return {"configured": True, "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure"),
             **_connector_out(connector)}
 

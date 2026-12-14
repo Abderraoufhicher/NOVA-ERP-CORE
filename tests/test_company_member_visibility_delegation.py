@@ -8,7 +8,6 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.models import User
 from app.procurement.members import router as members_router
-from app.procurement.router import require_company_module_access
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.router import require_company_module_access, require_membership
 from app.security import get_current_user
@@ -71,7 +70,7 @@ def member_client():
     )
     with Session(engine) as db:
         db.add_all([actor, delegated, employee])
-        company = Company(name="Delegation Test Company", is_active=True)
+        company = Company(name="Delegation Test Company", owner_user_id=actor.id, is_active=True)
         db.add(company)
         db.flush()
         db.add_all([
@@ -368,3 +367,28 @@ def test_downgrading_limited_admin_revokes_delegated_module_scope(member_client)
     assert downgraded.json()["visible_modules"] == []
     assert downgraded.json()["editable_modules"] == []
     assert downgraded.json()["can_manage_member_modules"] is False
+
+
+def test_only_company_creator_can_act_as_primary_company_admin(member_client):
+    client, engine, actor_state, company_id, _delegated_id, _employee_id = member_client
+    secondary = User(
+        id=7004,
+        email="secondary-admin@example.test",
+        full_name="Secondary Admin",
+        hashed_password="unused",
+        role="client",
+        email_verified=True,
+    )
+    with Session(engine) as db:
+        db.add(secondary)
+        db.add(CompanyMembership(
+            company_id=company_id,
+            user_id=secondary.id,
+            role="company_admin",
+            is_active=True,
+        ))
+        db.commit()
+
+    actor_state["user"] = load_user(engine, secondary.id)
+    response = client.get(f"/procurement/companies/{company_id}/members")
+    assert response.status_code == 403

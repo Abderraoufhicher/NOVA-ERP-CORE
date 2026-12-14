@@ -28,6 +28,8 @@ def require_scope(scope: str):
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
         owner_email = (settings.nova_platform_owner_email or "").strip().lower()
         if owner_email and (user.email or "").strip().lower() == owner_email:
+            if scope in {"companies_read", "registrations_read", "users_read"}:
+                raise HTTPException(status_code=403, detail="The platform owner cannot access private company or tenant-user data.")
             return user
         # Resolve only the delegated user's own grant before control-plane access.
         set_actor_context(db, user.id)
@@ -172,16 +174,12 @@ def list_company_registration_requests(user: User = Depends(get_current_user), d
     ).all()
     requests = []
     for company, membership, applicant in rows:
+        # The control-plane decision uses an opaque request reference only.
+        # Applicant identity, contact details and company business information remain private.
         requests.append({
             "company_id": company.id,
-            "company_name": company.name,
-            "legal_name": company.legal_name,
-            "country": company.country,
-            "currency": company.currency,
-            "applicant": applicant.full_name,
-            "email": applicant.email,
-            "phone": applicant.phone,
             "submitted_at": company.created_at.isoformat() if company.created_at else None,
+            "status": "pending",
         })
     return requests
 

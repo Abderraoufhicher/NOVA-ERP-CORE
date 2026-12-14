@@ -22,7 +22,7 @@ from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit
 from app.procurement.developer_ecc import attach_engineering_workflow, build_ecc_context
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer"])
 
@@ -146,7 +146,7 @@ def _membership(db: Session, company_id: str, user: User):
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
     ))
-    if membership is None or membership.role not in READ_ROLES:
+    if membership is None or (membership.role not in READ_ROLES and not has_company_module_permission(membership, "developer")):
         raise HTTPException(status_code=403, detail="Active company membership is required")
     set_tenant_context(db, membership.company_id)
     return membership

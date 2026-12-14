@@ -18,7 +18,7 @@ from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.infrastructure import CompanyInfrastructureProfile, _member, ADMIN_ROLES
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_write_permission
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Infrastructure Planning"])
 
@@ -154,7 +154,7 @@ def create_infrastructure_plan(
     user: User = Depends(get_current_user),
 ):
     membership = _member(db, company_id, user)
-    if membership.role not in ADMIN_ROLES:
+    if membership.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "infrastructure"):
         raise HTTPException(status_code=403, detail="Only the company owner/admin can create infrastructure plans")
     company = db.get(Company, company_id)
     profile = db.scalar(select(CompanyInfrastructureProfile).where(

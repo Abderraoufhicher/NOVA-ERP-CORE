@@ -400,7 +400,7 @@ def test_only_company_creator_can_act_as_primary_company_admin(member_client):
         ))
         db.commit()
 
-    actor_state["user"] = load_user(engine, secondary.id)
+    actor_state["user"] = load_user(engine, 7004)
     response = client.get(f"/procurement/companies/{company_id}/members")
     assert response.status_code == 403
 

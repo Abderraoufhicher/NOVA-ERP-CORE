@@ -215,6 +215,7 @@ class ChequeRequest(Base):
     __tablename__ = "accounts_cheque_requests"
     __table_args__ = (
         UniqueConstraint("company_id", "request_number", name="uq_cheque_request_company_number"),
+        UniqueConstraint("company_id", "cheque_number", name="uq_cheque_request_company_cheque_number"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

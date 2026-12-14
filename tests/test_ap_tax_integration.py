@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+from sqlalchemy.exc import IntegrityError
 
 import app.main  # noqa: F401
 from app.db import Base
@@ -2591,3 +2592,62 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         Decimal("0"),
     )
     assert independently_rounded == Decimal("1.2342")
+
+
+def test_cheque_number_is_unique_within_company(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    base = dict(
+        company_id=c["company"].id,
+        invoice_id=c["invoice"].id,
+        request_number="CHQ-UNIQUE-001",
+        supplier_name_snapshot=c["supplier"].name,
+        invoice_number_snapshot=c["invoice"].invoice_number,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        reason="Supplier payment by cheque",
+        status="executed",
+        created_by=c["maker"].id,
+        cheque_number="CHQ-10001",
+    )
+    db.add(ChequeRequest(**base))
+    db.commit()
+    db.add(ChequeRequest(**{**base, "request_number": "CHQ-UNIQUE-002"}))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+
+
+def test_cheque_execution_rejects_blank_cheque_number(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    request = ChequeRequest(
+        company_id=c["company"].id,
+        invoice_id=c["invoice"].id,
+        request_number="CHQ-BLANK-NUMBER",
+        supplier_name_snapshot=c["supplier"].name,
+        invoice_number_snapshot=c["invoice"].invoice_number,
+        amount=Decimal("25.0000"),
+        currency="AED",
+        reason="Supplier payment by cheque",
+        status="approved",
+        created_by=c["maker"].id,
+    )
+    c["db"].add(request)
+    c["db"].commit()
+    monkeypatch.setattr(
+        accounts,
+        "_cheque_member",
+        lambda *args, **kwargs: None,
+    )
+    with pytest.raises(HTTPException) as blank:
+        accounts.execute_cheque_request(
+            c["company"].id,
+            request.id,
+            accounts.ChequeRequestExecution(cheque_number="   "),
+            c["db"],
+            c["maker"],
+        )
+    assert blank.value.status_code == 422
+    c["db"].refresh(request)
+    assert request.status == "approved"
+    assert request.cheque_number is None

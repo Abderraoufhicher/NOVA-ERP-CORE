@@ -110,7 +110,12 @@ jobs:
           PY
 
       - name: Apply migration to temporary database
-        run: alembic upgrade head
+        run: |
+          echo "Alembic graph heads before upgrade:"
+          alembic heads
+          echo "Alembic branch points before upgrade:"
+          alembic branches
+          alembic upgrade head
 
       - name: Verify all tables after upgrade
         run: |

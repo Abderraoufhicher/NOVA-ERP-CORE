@@ -13,10 +13,11 @@ from sqlalchemy.orm import Session
 
 from app.auth_tokens import create_action_token, consume_action_token
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.email_service import send_email
 from app.models import User
-from app.procurement.models import Company, CompanyMembership, AgentInstructionProfile
+from app.procurement.models import Company, CompanyMembership
+from app.procurement.company_bootstrap import provision_default_agent_profiles
 from app.schemas import validate_email_address, validate_password_strength
 from app.security import hash_password
 
@@ -113,21 +114,6 @@ def submit_company_registration(
             role="company_admin",
             is_active=False,
         ))
-        for agent_key in (
-            "procurement_manager",
-            "quotation_analysis",
-            "negotiation",
-            "purchase_orders",
-            "supplier_follow_up",
-            "inventory_demand_forecasting",
-        ):
-            db.add(AgentInstructionProfile(
-                company_id=company.id,
-                agent_key=agent_key,
-                instructions="",
-                updated_by=user.id,
-            ))
-
         approval_token = create_action_token(
             db=db,
             user_id=user.id,
@@ -239,6 +225,11 @@ def approve_company_registration(
 
     company.is_active = True
     membership.is_active = True
+    # Approval is a trusted control-plane action. Only after activating the
+    # company and its administrator do we enter that tenant's scope and
+    # provision company-owned agent profiles in the same transaction.
+    set_tenant_context(db, company.id)
+    provision_default_agent_profiles(db, company.id, user.id)
     db.commit()
 
     try:

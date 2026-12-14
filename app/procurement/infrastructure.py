@@ -121,7 +121,7 @@ def get_infrastructure_profile(
     ))
     if profile is None:
         return {"company_id": company_id, "configured": False, "status": "not_configured",
-                "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure")}
+                "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure") or has_company_module_write_permission(db, company_id, "infrastructure")}
     return {"configured": True, "can_manage": membership.role in ADMIN_ROLES, **_out(profile)}
 
 

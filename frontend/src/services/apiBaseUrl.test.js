@@ -8,8 +8,8 @@ test("Cloudflare Pages preview and production hosts use the same-origin API prox
 });
 
 test("marketing apex domain is not hijacked; app subdomain is ready for Pages after it is attached", () => {
-  assert.equal(resolveApiBaseUrl("nova-erp.io"), "https://nova-api-xpv0.onrender.com");
-  assert.equal(resolveApiBaseUrl("www.nova-erp.io"), "https://nova-api-xpv0.onrender.com");
+  assert.equal(resolveApiBaseUrl("nova-erp.io"), "");
+  assert.equal(resolveApiBaseUrl("www.nova-erp.io"), "");
   assert.equal(resolveApiBaseUrl("app.nova-erp.io"), "/api");
 });
 
@@ -28,10 +28,10 @@ test("self-hosted deployments can keep a relative API origin", () => {
   assert.equal(resolveApiBaseUrl("localhost", { VITE_SELF_HOSTED: "true" }), "");
 });
 
-test("ordinary local development defaults to the configured NOVA API", () => {
+test("ordinary local development uses the same origin unless an API origin is configured", () => {
   assert.equal(
     resolveApiBaseUrl("localhost", {}),
-    "https://nova-api-xpv0.onrender.com",
+    "",
   );
 });
 

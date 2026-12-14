@@ -18,6 +18,7 @@ from app.db import set_actor_context, Base, get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.security import get_current_user
+from app.procurement.router import has_company_module_permission, has_company_module_write_permission
 from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Infrastructure Manager"])
@@ -87,7 +88,7 @@ def _member(db: Session, company_id: str, user: User):
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
     ))
-    if membership is None or membership.role not in READ_ROLES:
+    if membership is None or (membership.role not in READ_ROLES and not has_company_module_permission(membership, "infrastructure")):
         raise HTTPException(status_code=403, detail="Active company membership is required")
     set_tenant_context(db, membership.company_id)
     return membership
@@ -132,7 +133,7 @@ def save_infrastructure_profile(
     user: User = Depends(get_current_user),
 ):
     membership = _member(db, company_id, user)
-    if membership.role not in ADMIN_ROLES:
+    if membership.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "infrastructure"):
         raise HTTPException(status_code=403, detail="Only the company owner/admin can change infrastructure preferences")
     invalid_classes = sorted(set(payload.data_classes) - DATA_CLASSES)
     if invalid_classes or len(payload.data_classes) != len(set(payload.data_classes)):

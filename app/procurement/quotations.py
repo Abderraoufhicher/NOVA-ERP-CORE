@@ -135,7 +135,13 @@ def require_company_access(db, company_id, user, write=False):
             "You are not an active member of this company",
         )
 
-    if write and membership.role not in WRITE_ROLES:
+    module_guard = db.info.get("nova_module_guard")
+    guarded_module_write = (
+        isinstance(module_guard, dict)
+        and module_guard.get("company_id") == company_id
+        and module_guard.get("method") not in {"GET", "HEAD", "OPTIONS"}
+    )
+    if write and membership.role not in WRITE_ROLES and not guarded_module_write:
         raise HTTPException(
             403,
             "You do not have permission to manage quotations",

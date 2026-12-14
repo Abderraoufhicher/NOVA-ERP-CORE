@@ -17,6 +17,7 @@ from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership, EmailSenderProfile, EmailSenderAudit, ProcurementRFQ
 from app.security import get_current_user
+from app.procurement.router import has_company_module_write_permission
 from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Email Settings"])
@@ -50,7 +51,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
     ))
     if membership is None:
         raise HTTPException(status_code=403, detail="Active company membership is required")
-    if write and membership.role not in WRITE_ROLES:
+    if write and membership.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "email"):
         raise HTTPException(status_code=403, detail="Only company admins and procurement managers can manage sender settings")
     set_tenant_context(db, company_id)
     return membership

@@ -33,7 +33,7 @@ from app.procurement.general_ledger_models import (
 from app.procurement.models import Company
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 
 router = APIRouter(
@@ -144,7 +144,7 @@ class FindingResolution(BaseModel):
 def _member(db: Session, company_id: str, user: User, write: bool = False):
     member = require_company_access(db, company_id, user, write=False)
     allowed = WRITE_ROLES if write else READ_ROLES
-    if member.role not in allowed:
+    if member.role not in allowed and not has_company_module_permission(member, "accounts"):
         raise HTTPException(403, "You do not have permission to access accounting AI audit")
     return member
 

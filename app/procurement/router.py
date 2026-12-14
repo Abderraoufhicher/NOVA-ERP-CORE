@@ -928,3 +928,14 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
 
 
 router.dependencies.append(Depends(require_company_module_access("procurement")))
+
+
+def has_company_module_write_permission(db: Session, company_id: str, module_key: str) -> bool:
+    """Whether the current request passed the matching module write guard."""
+    guard = db.info.get("nova_module_guard")
+    return (
+        isinstance(guard, dict)
+        and guard.get("company_id") == company_id
+        and guard.get("module_key") == module_key
+        and guard.get("method") not in {"GET", "HEAD", "OPTIONS"}
+    )

@@ -241,6 +241,8 @@ def test_limited_admin_can_assign_only_modules_delegated_by_primary_admin(member
     assert scope.status_code == 200
 
     actor_state["user"] = load_user(engine, delegated_id)
+    directory = client.get(f"/procurement/companies/{company_id}/members")
+    assert directory.status_code == 200
     assigned = client.patch(
         f"/procurement/companies/{company_id}/members/{employee_membership_id}/module-access",
         json={"visible_modules": ["inventory", "accounts"], "editable_modules": ["inventory"]},
@@ -254,6 +256,14 @@ def test_limited_admin_can_assign_only_modules_delegated_by_primary_admin(member
         json={"visible_modules": ["banking"], "editable_modules": ["banking"]},
     )
     assert escalation.status_code == 403
+
+
+def test_limited_admin_without_delegation_cannot_access_employee_management(member_client):
+    client, engine, actor_state, company_id, delegated_id, _employee_id = member_client
+    actor_state["user"] = load_user(engine, delegated_id)
+
+    response = client.get(f"/procurement/companies/{company_id}/members")
+    assert response.status_code == 403
 
 
 def test_limited_admin_cannot_grant_module_assignment_delegation(member_client):

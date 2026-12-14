@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import set_actor_context, get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit

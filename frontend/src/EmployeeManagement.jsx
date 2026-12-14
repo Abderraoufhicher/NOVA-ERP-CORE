@@ -37,6 +37,7 @@ const translations = {
     registered: "يجب أن يكون الموظف قد أنشأ حساب NOVA وفعّل بريده الإلكتروني أولاً.",
     roles: {
       company_admin: "مدير الشركة",
+      company_admin_limited: "مدير مفوض — يرى جميع أقسام الشركة",
       procurement_manager: "مدير المشتريات",
       procurement_user: "موظف مشتريات",
       requester: "مقدم طلبات",
@@ -66,6 +67,7 @@ const translations = {
     self: "حسابك الحالي",
     invitation: "لم يتم إرسال بريد دعوة؛ تتم إضافة حساب مسجل ومفعّل فقط.",
     adminOnly: "إدارة الموظفين متاحة لمدير الشركة ومدير المشتريات فقط.",
+    delegatedRoleHint: "يمنح هذا الدور رؤية جميع أقسام الشركة، دون صلاحيات مالك المنصة أو تجاوز صلاحيات الخادم.",
     save: "حفظ",
     permissionNote: "يمكن منح هذه الصلاحية لموظف المشتريات فقط.",
     preview: "معاينة",
@@ -98,6 +100,7 @@ const translations = {
     registered: "L'employé doit d'abord créer un compte NOVA et vérifier son adresse e-mail.",
     roles: {
       company_admin: "Administrateur",
+      company_admin_limited: "Administrateur délégué — accès visuel à tous les modules",
       procurement_manager: "Responsable des achats",
       procurement_user: "Agent des achats",
       requester: "Demandeur",
@@ -127,6 +130,7 @@ const translations = {
     self: "Votre compte",
     invitation: "Aucun e-mail d'invitation n'est envoyé. Seuls les comptes vérifiés peuvent être ajoutés.",
     adminOnly: "Gestion réservée à l'administrateur et au responsable des achats.",
+    delegatedRoleHint: "Ce rôle affiche tous les modules de l’entreprise, sans droits de propriétaire de plateforme ni contournement des contrôles serveur.",
     save: "Enregistrer",
     permissionNote: "Cette autorisation est réservée aux agents des achats.",
     preview: "Aperçu",
@@ -159,6 +163,7 @@ const translations = {
     registered: "The employee must first register a NOVA account and verify their email.",
     roles: {
       company_admin: "Company Admin",
+      company_admin_limited: "Delegated Company Admin — all company modules visible",
       procurement_manager: "Procurement Manager",
       procurement_user: "Procurement User",
       requester: "Requester",
@@ -188,6 +193,7 @@ const translations = {
     self: "Your account",
     invitation: "No invitation email is sent. Only registered and verified accounts can be added.",
     adminOnly: "Only company admins and procurement managers can manage employees.",
+    delegatedRoleHint: "This role shows every company module, but does not grant platform-owner rights or bypass server authorization.",
     save: "Save",
     permissionNote: "This permission is available only to procurement users.",
     preview: "Preview",
@@ -210,6 +216,7 @@ const translations = {
 };
 
 const roleValues = [
+  "company_admin_limited",
   "procurement_manager",
   "procurement_user",
   "requester",
@@ -902,7 +909,7 @@ export default function EmployeeManagement({
                     .filter(
                       (role) =>
                         isAdmin ||
-                        role !== "procurement_manager"
+                        !["procurement_manager", "company_admin_limited"].includes(role)
                     )
                     .map((role) => (
                       <option key={role} value={role}>
@@ -910,6 +917,9 @@ export default function EmployeeManagement({
                       </option>
                     ))}
                 </select>
+                {newRole === "company_admin_limited" && (
+                  <span className="nova-emp-small">{t.delegatedRoleHint}</span>
+                )}
               </div>
 
               <button
@@ -947,7 +957,7 @@ export default function EmployeeManagement({
                     !isSelf &&
                     member.is_active &&
                     (isAdmin ||
-                      member.role !== "company_admin");
+                      ["procurement_user", "requester", "viewer"].includes(member.role));
 
                   const selectedRole =
                     draftRoles[member.id] || member.role;
@@ -1012,7 +1022,7 @@ export default function EmployeeManagement({
                               ...roleValues.filter(
                                 (role) =>
                                   isAdmin ||
-                                  role !== "procurement_manager"
+                                  !["procurement_manager", "company_admin_limited"].includes(role)
                               ),
                             ]),
                           ]
@@ -1023,6 +1033,9 @@ export default function EmployeeManagement({
                               </option>
                             ))}
                         </select>
+                        {selectedRole === "company_admin_limited" && (
+                          <span className="nova-emp-small">{t.delegatedRoleHint}</span>
+                        )}
 
                         {selectedRole !== member.role && (
                           <button

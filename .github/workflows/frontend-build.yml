@@ -8,6 +8,8 @@ on:
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211
+      - "fix/**"
+      - "integration/**"
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"
@@ -18,6 +20,8 @@ on:
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211
+      - "fix/**"
+      - "integration/**"
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-build.yml"

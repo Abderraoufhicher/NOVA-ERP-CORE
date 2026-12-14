@@ -1,5 +1,5 @@
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -9,7 +9,26 @@ from app.db import Base, get_db
 from app.models import User
 from app.procurement.members import router as members_router
 from app.procurement.models import Company, CompanyMembership
+from app.procurement.router import require_company_module_access, require_membership
 from app.security import get_current_user
+
+
+module_probe_router = APIRouter(
+    prefix="/probe/companies/{company_id}/accounts",
+    dependencies=[Depends(require_company_module_access("accounts"))],
+)
+
+
+@module_probe_router.get("")
+def read_module_probe(company_id, db=Depends(get_db), user=Depends(get_current_user)):
+    require_membership(company_id, db, user, allowed_roles=("company_admin",))
+    return {"read": True}
+
+
+@module_probe_router.post("")
+def write_module_probe(company_id, db=Depends(get_db), user=Depends(get_current_user)):
+    require_membership(company_id, db, user, allowed_roles=("company_admin",))
+    return {"write": True}
 
 
 @pytest.fixture
@@ -80,6 +99,7 @@ def member_client():
     actor_state = {"user": load_user(engine, 7001)}
     application = FastAPI()
     application.include_router(members_router)
+    application.include_router(module_probe_router)
     application.dependency_overrides[get_db] = override_get_db
     application.dependency_overrides[get_current_user] = lambda: actor_state["user"]
 
@@ -235,3 +255,45 @@ def test_limited_admin_cannot_grant_module_assignment_delegation(member_client):
     )
 
     assert response.status_code == 403
+
+
+def set_member_module_access(engine, company_id, user_id, visible, editable):
+    with Session(engine) as db:
+        membership = db.scalar(
+            select(CompanyMembership).where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.user_id == user_id,
+            )
+        )
+        membership.visible_modules = visible
+        membership.editable_modules = editable
+        db.commit()
+
+
+def test_module_api_enforces_read_only_and_editable_access(member_client):
+    client, engine, actor_state, company_id, _delegated_id, employee_id = member_client
+    set_member_module_access(engine, company_id, employee_id, ["accounts"], [])
+    actor_state["user"] = load_user(engine, employee_id)
+
+    read_response = client.get(f"/probe/companies/{company_id}/accounts")
+    write_response = client.post(f"/probe/companies/{company_id}/accounts")
+    assert read_response.status_code == 200
+    assert write_response.status_code == 403
+
+    set_member_module_access(engine, company_id, employee_id, ["accounts"], ["accounts"])
+    editable_response = client.post(f"/probe/companies/{company_id}/accounts")
+    assert editable_response.status_code == 200
+
+
+def test_unassigned_module_is_denied_and_limited_admin_is_read_only_by_default(member_client):
+    client, engine, actor_state, company_id, delegated_id, employee_id = member_client
+    set_member_module_access(engine, company_id, employee_id, [], [])
+    actor_state["user"] = load_user(engine, employee_id)
+    hidden_response = client.get(f"/probe/companies/{company_id}/accounts")
+    assert hidden_response.status_code == 403
+
+    actor_state["user"] = load_user(engine, delegated_id)
+    delegated_read = client.get(f"/probe/companies/{company_id}/accounts")
+    delegated_write = client.post(f"/probe/companies/{company_id}/accounts")
+    assert delegated_read.status_code == 200
+    assert delegated_write.status_code == 403

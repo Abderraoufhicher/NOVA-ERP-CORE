@@ -1030,6 +1030,9 @@ async def upload_invoice(
     user: User = Depends(get_current_user),
 ):
     _member(db, company_id, user)
+    invoice_number = invoice_number.strip()
+    if not invoice_number:
+        raise HTTPException(422, "A supplier invoice number is required")
     name = (file.filename or "invoice").replace("\\", "/").split("/")[-1].replace(chr(34), "").replace("\r", "").replace("\n", "")[:255]
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
@@ -1097,6 +1100,16 @@ async def upload_invoice(
             _persist_invoice_lines(db, company_id, row, parsed_lines)
             _refresh_match(db, row)
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        sqlite_duplicate = (
+            "unique constraint failed: accounts_invoices.company_id, accounts_invoices.supplier_id, accounts_invoices.invoice_number"
+            in str(exc.orig).lower()
+        )
+        if constraint_name == "uq_accounts_invoice_company_supplier_number" or sqlite_duplicate:
+            raise HTTPException(409, "This supplier invoice number already exists in this company") from exc
+        raise
     except Exception:
         db.rollback()
         raise
@@ -2400,6 +2413,9 @@ def record_installment_partial_payment(
 @router.post("/{invoice_id}/installments/{installment_id}/record-payment")
 def record_installment_payment(company_id: str, invoice_id: str, installment_id: str, payload: PaymentRecord, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _member(db, company_id, user, MANAGER_ROLES)
+    reference = payload.external_payment_reference.strip()
+    if not reference:
+        raise HTTPException(422, "An external payment reference is required")
     invoice_probe = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id, AccountsInvoice.company_id == company_id
     ))
@@ -2444,7 +2460,7 @@ def record_installment_payment(company_id: str, invoice_id: str, installment_id:
     if invoice_reversal:
         raise HTTPException(409, "The supplier invoice journal has been reversed; payment cannot be recorded")
     row.status = "payment_pending_ledger"
-    row.external_payment_reference = payload.external_payment_reference.strip()
+    row.external_payment_reference = reference
     row.paid_at = datetime.now(timezone.utc)
     row.recorded_by = user.id
     db.commit()
@@ -3598,6 +3614,23 @@ def _cheque_member(db: Session, company_id: str, user: User, roles):
         raise HTTPException(403, "You do not have permission to perform this cheque request action")
     return member
 
+def _has_unreversed_legacy_supplier_payment(db: Session, company_id: str, installment_id: str) -> bool:
+    """Detect legacy installment-linked payment journals not represented by payment rows."""
+    entries = db.scalars(select(JournalEntry).where(
+        JournalEntry.company_id == company_id,
+        JournalEntry.reference_type == "supplier_payment",
+        JournalEntry.reference_id == installment_id,
+    )).all()
+    for entry in entries:
+        reversals = db.scalars(select(JournalEntry).where(
+            JournalEntry.company_id == company_id,
+            JournalEntry.reference_type == "reversal",
+            JournalEntry.reference_id == entry.id,
+        )).all()
+        if len(reversals) != 1 or reversals[0].status != "posted":
+            return True
+    return False
+
 
 
 def _cheque_attachment_out(db: Session, request_id: str):
@@ -3707,6 +3740,22 @@ def list_cheque_eligible_invoices(company_id: str, db: Session = Depends(get_db)
             .where(AccountsInstallment.invoice_id == invoice.id, AccountsInstallment.status == "planned")
             .order_by(AccountsInstallment.due_date)
         ).all()
+        eligible_installments = []
+        for item in installments:
+            active_payment = db.scalar(select(AccountsInstallmentPayment.id).where(
+                AccountsInstallmentPayment.company_id == company_id,
+                AccountsInstallmentPayment.invoice_id == invoice.id,
+                AccountsInstallmentPayment.installment_id == item.id,
+                AccountsInstallmentPayment.status != "reversed",
+            ).limit(1))
+            active_request = db.scalar(select(ChequeRequest.id).where(
+                ChequeRequest.company_id == company_id,
+                ChequeRequest.installment_id == item.id,
+                ChequeRequest.status != "rejected",
+            ).limit(1))
+            if active_payment or active_request or _has_unreversed_legacy_supplier_payment(db, company_id, item.id):
+                continue
+            eligible_installments.append(item)
         result.append({
             "id": invoice.id,
             "invoice_number": invoice.invoice_number,
@@ -3720,7 +3769,7 @@ def list_cheque_eligible_invoices(company_id: str, db: Session = Depends(get_db)
                 "amount": item.amount,
                 "due_date": item.due_date,
                 "status": item.status,
-            } for item in installments],
+            } for item in eligible_installments],
         })
     return result
 
@@ -3739,6 +3788,9 @@ def list_cheque_requests(company_id: str, db: Session = Depends(get_db), user: U
 @router.post("/cheque-requests", status_code=201)
 def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _cheque_member(db, company_id, user, CHEQUE_CREATE_ROLES)
+    reason = payload.reason.strip()
+    if len(reason) < 5:
+        raise HTTPException(422, "A cheque request reason of at least five non-whitespace characters is required")
     invoice = db.scalar(
         select(AccountsInvoice).where(
             AccountsInvoice.id == payload.invoice_id,
@@ -3775,6 +3827,8 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
     )
     if active_installment_payment:
         raise HTTPException(409, "An active supplier payment already exists for this installment; reconcile or reverse it before requesting a cheque")
+    if _has_unreversed_legacy_supplier_payment(db, company_id, installment.id):
+        raise HTTPException(409, "An unreversed legacy supplier payment journal already exists for this installment; reconcile it before requesting a cheque")
     if payload.amount != Decimal(str(installment.amount)):
         raise HTTPException(422, "Cheque request amount must equal the installment amount; partial installment payments are not supported")
     duplicate = db.scalar(
@@ -3834,7 +3888,7 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
         purchase_order_number_snapshot=po_number,
         amount=payload.amount,
         currency=invoice.currency,
-        reason=payload.reason.strip(),
+        reason=reason,
         status="pending_procurement_approval",
         created_by=user.id,
     )

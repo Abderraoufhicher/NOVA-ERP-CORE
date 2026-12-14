@@ -1554,6 +1554,10 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
           <section className="nova-company-loading" aria-live="polite">
             {t.loading}
           </section>
+        ) : isPlatformOwner ? (
+          <section className="nova-company-panel">
+            <PlatformAdministration language={language} />
+          </section>
         ) : !selectedCompany ? (
           <section className="nova-company-panel">
             <div className="nova-company-form-heading">

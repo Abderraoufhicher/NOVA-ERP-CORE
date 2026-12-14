@@ -17,7 +17,7 @@ const MODULE_CATEGORY_MATCHERS = {
   customerService: /customer.?service|customer.?support|support.?ticket|service.?desk|service client|assistance client|réclamation|complaint|crm|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى/i,
 };
 
-export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "", categoryFilter = "", categoryTitle = "" }) {
+export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "", categoryFilter = "", categoryTitle = "", onRequestDevelopment }) {
   const ar = language === "ar";
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const fr = language === "fr";
@@ -119,44 +119,6 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
   },[company?.id,t.error,titleOverride,categoryFilter]);
   useEffect(()=>{load();},[load]);
 
-  async function createStarterModule(){
-    if(!company?.id || !categoryFilter || modules.length || busy) return;
-    const templates = {
-      sales: {
-        name: ar ? "مسار المبيعات" : fr ? "Pipeline commercial" : "Sales Pipeline",
-        description: ar ? "متابعة فرص البيع ومراحل التفاوض والأنشطة القادمة." : fr ? "Suivi des opportunités, étapes commerciales et prochaines actions." : "Track sales opportunities, pipeline stages and next activities.",
-        fields: [["opportunity_number","رقم الفرصة","Opportunity number","text",true],["customer_name","اسم العميل","Customer name","text",true],["contact_person","جهة الاتصال","Contact person","text",false],["lead_source","مصدر الفرصة","Lead source","text",false],["opportunity_value","قيمة الفرصة","Opportunity value","number",false],["expected_close_date","تاريخ الإغلاق المتوقع","Expected close date","date",false],["owner","مسؤول المبيعات","Sales owner","text",false],["stage","مرحلة البيع","Sales stage","select",true],["next_action","الإجراء التالي","Next action","text",false],["next_action_date","تاريخ المتابعة","Next action date","date",false]]
-      },
-      production: {
-        name: ar ? "أوامر الإنتاج" : fr ? "Ordres de production" : "Production Orders",
-        description: ar ? "متابعة أوامر التصنيع والكميات والمواعيد والحالة." : fr ? "Suivi des ordres, quantités, échéances et statuts de fabrication." : "Track manufacturing orders, quantities, due dates and status.",
-        fields: [["order_number","رقم أمر الإنتاج","Production order","text",true],["product","المنتج","Product","text",true],["planned_quantity","الكمية المخططة","Planned quantity","number",true],["produced_quantity","الكمية المنجزة","Completed quantity","number",false],["start_date","تاريخ البدء","Start date","date",false],["due_date","تاريخ التسليم","Due date","date",false],["status","الحالة","Status","select",true]]
-      },
-      quality: {
-        name: ar ? "فحوصات الجودة" : fr ? "Contrôles qualité" : "Quality Inspections",
-        description: ar ? "تسجيل نتائج الفحص والعيوب والإجراءات التصحيحية." : fr ? "Enregistrer les inspections, défauts et actions correctives." : "Record inspections, defects and corrective actions.",
-        fields: [["inspection_number","رقم الفحص","Inspection number","text",true],["item","المنتج أو المادة","Item or product","text",true],["inspector","المفتش","Inspector","text",false],["inspection_date","تاريخ الفحص","Inspection date","date",true],["result","نتيجة الفحص","Inspection result","select",true],["defects","العيوب المكتشفة","Defects found","text",false],["corrective_action","الإجراء التصحيحي","Corrective action","text",false]]
-      },
-      customerService: {
-        name: ar ? "تذاكر خدمة العملاء" : fr ? "Tickets du service client" : "Customer Service Tickets",
-        description: ar ? "متابعة استفسارات العملاء وشكاواهم وأولويات المعالجة." : fr ? "Suivi des demandes, réclamations et priorités clients." : "Track customer requests, complaints and resolution priorities.",
-        fields: [["ticket_number","رقم التذكرة","Ticket number","text",true],["customer","العميل","Customer","text",true],["subject","الموضوع","Subject","text",true],["details","التفاصيل","Details","text",false],["priority","الأولوية","Priority","select",true],["status","الحالة","Status","select",true],["assigned_to","المسؤول","Assigned to","text",false],["resolution","الحل","Resolution","text",false]]
-      }
-    };
-    const template = templates[categoryFilter];
-    if(!template) return;
-    setBusy(true);setError("");setMessage("");
-    try{
-      const fields = template.fields.map(([key,arLabel,enLabel,type,required])=>({
-        key, label: ar ? arLabel : fr ? enLabel : enLabel, type, required,
-        options: type === "select" ? (key === "result" ? ["مقبول","مرفوض","قيد المراجعة"] : key === "priority" ? ["منخفضة","متوسطة","عالية","عاجلة"] : key === "stage" ? ["Lead","Qualified","Proposal","Negotiation","Won","Lost"] : ["جديد","قيد التنفيذ","مكتمل","متوقف"]) : []
-      }));
-      await createCompanyDeveloperModule(company.id,{name:template.name,description:template.description,fields});
-      setMessage(ar ? "تم إنشاء الوحدة الأساسية بنجاح." : fr ? "Le module de base a été créé." : "Starter module created successfully.");
-      await load();
-    }catch(e){setError(e.message||t.error);}
-    finally{setBusy(false);}
-  }
 
   function updateField(index,patch){
     setFields(current=>current.map((field,i)=>i===index?{...field,...patch}:field));
@@ -300,11 +262,11 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     {!isHRWorkspace && <p className="nova-developer-meta">{t.hint}</p>}
     {categoryFilter && modules.length === 0 && (
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",padding:12,border:"1px solid var(--border,rgba(130,130,150,.2))",borderRadius:10}}>
-        <span style={{fontSize:13,flex:1,minWidth:180}}>{ar ? "لا توجد وحدة لهذا القسم بعد. أنشئ قالباً عملياً جاهزاً ثم ابدأ بإضافة السجلات." : fr ? "Aucun module pour cette section. Créez un modèle prêt à l'emploi puis ajoutez vos enregistrements." : "No module exists for this section yet. Create a ready-to-use template, then add records."}</span>
-        <button type="button" className="primary" onClick={createStarterModule} disabled={busy}>{busy ? t.loading || "…" : (ar ? "إنشاء الوحدة الأساسية" : fr ? "Créer le module de base" : "Create starter module")}</button>
+        <span style={{fontSize:13,flex:1,minWidth:180}}>{ar ? "لم تُنشر وحدة لهذا القسم بعد. أنشئها من مساحة المطوّر عبر طلب معتمد، ثم البناء والاختبار والنشر داخل الشركة." : fr ? "Aucun module n'est encore publié. Créez-le depuis l'espace développeur via une demande approuvée, puis construisez, testez et publiez-le dans l'entreprise." : "No module has been published for this section yet. Create it through the Developer workspace request, approval, build, test and publish flow."}</span>
+        {onRequestDevelopment && <button type="button" className="primary" onClick={onRequestDevelopment}>{ar ? "فتح مساحة المطوّر" : fr ? "Ouvrir l'espace développeur" : "Open Developer workspace"}</button>}
       </div>
     )}
-    {!isHRWorkspace && <form onSubmit={create} style={{display:"grid",gap:10}}>
+    {!isHRWorkspace && !categoryFilter && <form onSubmit={create} style={{display:"grid",gap:10}}>
       <input required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)} aria-label={t.name} placeholder={t.name}/>
       <input maxLength={1000} value={description} onChange={e=>setDescription(e.target.value)} placeholder={t.desc}/>
       <div style={{display:"grid",gap:9}}>
@@ -323,7 +285,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
         <button className="primary" type="submit" disabled={busy||!company?.id}><Plus size={14}/>{t.create}</button>
       </div>
     </form>}
-    {!isHRWorkspace && <div style={{display:"grid",gap:8}}>
+    {!isHRWorkspace && !categoryFilter && <div style={{display:"grid",gap:8}}>
       <strong>{t.preview}</strong>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
         {fields.map((f,i)=><div key={f.key} style={{padding:9,border:"1px dashed var(--border,rgba(130,130,150,.3))",borderRadius:8}}>

@@ -24,7 +24,7 @@ const copy = {
   }
 };
 
-export default function VendorsDirectory({ company, language = "en", onOpenAccounts, onOpenPurchaseOrders }) {
+export default function VendorsDirectory({ company, language = "en", onOpenAccounts, onOpenPurchaseOrders, readOnly = false }) {
   const t = { ...copy.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(copy[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const [rows, setRows] = useState([]);
@@ -92,7 +92,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   }
 
   async function saveContact() {
-    if (!detail?.id || !contactDraft.name.trim() || savingContact) return;
+    if (readOnly || !detail?.id || !contactDraft.name.trim() || savingContact) return;
     setSavingContact(true);
     setError("");
     try {
@@ -136,7 +136,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   }
 
   async function saveOrganizationNumber(supplier) {
-    if (!company?.id || !supplier?.id || savingOrg) return;
+    if (readOnly || !company?.id || !supplier?.id || savingOrg) return;
     setSavingOrg(true);
     setError("");
     try {
@@ -154,7 +154,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   }
 
   async function createNewSupplier() {
-    if (!company?.id || !newDraft.name.trim() || savingOrg) return;
+    if (readOnly || !company?.id || !newDraft.name.trim() || savingOrg) return;
     setSavingOrg(true);
     setError("");
     try {
@@ -170,7 +170,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   }
 
   async function reactivateVendor(supplier) {
-    if (!company?.id || !supplier?.id || savingOrg) return;
+    if (readOnly || !company?.id || !supplier?.id || savingOrg) return;
     setSavingOrg(true);
     setError("");
     try {
@@ -185,7 +185,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   }
 
   async function deactivateSelectedSuppliers() {
-    if (!company?.id || !selected.length || savingOrg) return;
+    if (readOnly || !company?.id || !selected.length || savingOrg) return;
     const confirmed = window.confirm(rtl ? "سيتم إيقاف الموردين المحددين دون حذف سجلاتهم. هل تريد المتابعة؟" : language === "fr" ? "Les fournisseurs sélectionnés seront bloqués sans supprimer leurs dossiers. Continuer ?" : "Selected vendors will be put on hold without deleting their records. Continue?");
     if (!confirmed) return;
     setSavingOrg(true);
@@ -255,9 +255,9 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   return <section className="nova-vendors" dir={rtl ? "rtl" : "ltr"}>
     <style>{styles}</style>
     <div className="nv-command" role="toolbar" aria-label="Vendor commands">
-      <button type="button" disabled={savingOrg || (!editingOrgId && !showNew)} onClick={() => { if (showNew) createNewSupplier(); else { const row = rows.find((item) => item.id === editingOrgId); if (row) saveOrganizationNumber(row); } }}>{t.save}</button>
-      <button type="button" disabled={savingOrg} onClick={() => { setShowNew((value) => !value); setEditingOrgId(""); }}>{<Plus size={13}/>}{t.new}</button>
-      <button type="button" disabled={savingOrg || !selected.length} onClick={deactivateSelectedSuppliers}><Trash2 size={13}/>{t.del}</button>
+      {!readOnly && <button type="button" disabled={savingOrg || (!editingOrgId && !showNew)} onClick={() => { if (showNew) createNewSupplier(); else { const row = rows.find((item) => item.id === editingOrgId); if (row) saveOrganizationNumber(row); } }}>{t.save}</button>}
+      {!readOnly && <button type="button" disabled={savingOrg} onClick={() => { setShowNew((value) => !value); setEditingOrgId(""); }}>{<Plus size={13}/>}{t.new}</button>}
+      {!readOnly && <button type="button" disabled={savingOrg || !selected.length} onClick={deactivateSelectedSuppliers}><Trash2 size={13}/>{t.del}</button>}
       {t.tabs.map((name, i) => <button type="button" key={name} onClick={() => {
         setActive(i);
         if (i === 1) onOpenPurchaseOrders?.();
@@ -270,8 +270,8 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
       <button type="button" onClick={() => setCategoriesOpen(v => !v)}>{rtl ? "تصنيفات الموردين" : language === "fr" ? "Catégories" : "Supplier categories"}</button>
       <button type="button" onClick={load} disabled={loading} aria-label={t.loading}><RefreshCw size={14}/></button>
     </div>
-    {categoriesOpen && <SupplierCategoriesPanel company={company} language={language}/>}
-    {showNew && <div className="nv-detail">
+    {categoriesOpen && <SupplierCategoriesPanel company={company} language={language} readOnly={readOnly}/>}
+    {!readOnly && showNew && <div className="nv-detail">
       <strong>{rtl ? "إضافة مورد جديد" : language === "fr" ? "Ajouter un fournisseur" : "New vendor"}</strong>
       <div className="nv-command" style={{marginTop:8}}>
         <input placeholder={t.name} value={newDraft.name} onChange={e=>setNewDraft(v=>({...v,name:e.target.value}))}/>

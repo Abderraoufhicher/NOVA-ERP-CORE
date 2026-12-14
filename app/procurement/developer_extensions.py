@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, select, true
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.db import Base, get_db, set_tenant_context
+from app.db import set_actor_context, Base, get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit, CompanyDeveloperWorkspace

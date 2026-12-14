@@ -21,8 +21,23 @@ MembershipRole = Literal[
 ]
 
 
+MembershipAssignableRole = Literal[
+    "company_admin_limited",
+    "company_full_viewer",
+    "procurement_manager",
+    "procurement_user",
+    "requester",
+    "viewer",
+    "accounts_manager",
+    "accounts_clerk",
+    "hr_manager",
+]
+
+
 class MembershipRoleUpdate(BaseModel):
-    role: MembershipRole
+    # Company ownership is bound to the account that registered the company.
+    # It cannot be transferred by ordinary membership role updates.
+    role: MembershipAssignableRole
 
 
 class MembershipPermissionUpdate(BaseModel):

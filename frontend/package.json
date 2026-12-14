@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
-    "test": "node --test src/services/apiBaseUrl.test.js src/services/registrationValidation.test.js tests/api-timeout.test.js src/services/operationsPaths.test.js tests/design-system.test.js"
+    "test": "node --test src/services/apiBaseUrl.test.js src/services/registrationValidation.test.js tests/api-timeout.test.js tests/api-errors.test.js src/services/operationsPaths.test.js tests/design-system.test.js"
   },
   "dependencies": {
     "react": "18.3.1",

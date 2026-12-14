@@ -1,5 +1,6 @@
 
 import { resolveApiBaseUrl } from "./apiBaseUrl.js";
+import { apiErrorMessage } from "./apiErrors.js";
 import { buildQuery } from "./operationsPaths.js";
 
 const currentHostname =
@@ -117,11 +118,10 @@ async function request(path, options = {}) {
     }
   }
   if (lastError) {
-    throw new Error(
-      lastError.name === "AbortError"
-        ? "NOVA server is taking too long to respond (it may be waking up). Please try again. / يستغرق خادم NOVA وقتًا طويلًا (ربما يستيقظ الآن)، حاول مجددًا."
-        : "Unable to connect to NOVA server. Check your internet connection. / تعذر الاتصال بخادم NOVA، تحقق من الاتصال."
-    );
+    const kind = lastError.name === "AbortError" ? "timeout" : "network";
+    const error = new Error(apiErrorMessage({ kind }));
+    error.kind = kind;
+    throw error;
   }
 
   const contentType = response.headers.get("content-type") || "";
@@ -152,9 +152,13 @@ async function request(path, options = {}) {
       throw error;
     }
 
-    if (response.status === 503) {
-      const error = new Error("الخدمة تستيقظ، حاول بعد دقيقة");
-      error.status = 503;
+    const distinct = apiErrorMessage({
+      status: response.status,
+      detail: typeof detail === "string" ? detail : null,
+    });
+    if (distinct) {
+      const error = new Error(distinct);
+      error.status = response.status;
       throw error;
     }
 

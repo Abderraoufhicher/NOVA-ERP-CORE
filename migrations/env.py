@@ -2,13 +2,20 @@
 """Alembic environment for NOVA database migrations."""
 
 from logging.config import fileConfig
+import os
 
 from alembic import context
 from sqlalchemy import create_engine, inspect, pool
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db import Base, database_url
+from app.db import Base, database_url, resolve_migration_database_url
+
+# Migrations may use a privileged, one-shot credential separate from the API role.
+# DATABASE_URL remains required for application settings and is the safe fallback.
+migration_database_url = resolve_migration_database_url(
+    database_url, os.getenv("MIGRATION_DATABASE_URL")
+)
 
 # Import all models so SQLAlchemy registers every table.
 from app import models as legacy_models  # noqa: F401
@@ -46,7 +53,7 @@ def run_migrations_offline() -> None:
     """Run migrations without creating a database connection."""
 
     context.configure(
-        url=database_url,
+        url=migration_database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -60,14 +67,14 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations using a live database connection."""
 
-    target = make_url(database_url)
+    target = make_url(migration_database_url)
     print(
         "NOVA Alembic database target:",
         f"host={target.host or 'local'}",
         f"database={target.database or 'default'}",
     )
     connectable = create_engine(
-        database_url,
+        migration_database_url,
         poolclass=pool.NullPool,
     )
 

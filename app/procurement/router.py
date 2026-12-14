@@ -143,39 +143,35 @@ def require_company_module_access(module_key: str):
         if membership.role == "company_admin":
             return
 
-        editable = membership.editable_modules or []
-        if membership.role == "company_admin_limited":
-            # Delegated admins have company-wide read visibility. Their write
-            # access remains limited to modules the original admin assigned.
-            if request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in editable:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"The {module_key} module is read-only for this delegated administrator",
-                )
-            db.info["nova_module_guard"] = {"company_id": company_id, "module_key": module_key, "method": request.method}
-            return
-
-        # NULL preserves legacy role-based access; an explicit empty list denies access.
+        # NULL preserves legacy role-based visibility for existing members.
+        # An explicit empty list denies access; editable scopes always require visibility.
         visible = membership.visible_modules
+        editable = membership.editable_modules or []
         if visible is not None and module_key not in visible:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"The {module_key} module is not assigned to this employee",
+                detail=f"The {module_key} module is not assigned to this member",
             )
-        if visible is not None and request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in editable:
+        if (
+            request.method not in {"GET", "HEAD", "OPTIONS"}
+            and (visible is not None or membership.role == "company_admin_limited")
+            and module_key not in editable
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"The {module_key} module is read-only for this employee",
+                detail=f"The {module_key} module is read-only for this member",
             )
-        if visible is not None:
+        if visible is not None or membership.role == "company_admin_limited":
             db.info["nova_module_guard"] = {"company_id": company_id, "module_key": module_key, "method": request.method}
 
     return dependency
 
 
 def has_company_module_permission(membership: CompanyMembership, module_key: str) -> bool:
-    """Check explicit module visibility while preserving legacy role-based access."""
-    if membership.role in {"company_admin", "company_admin_limited"}:
+    """Check explicit module visibility while preserving legacy limited-admin read access."""
+    if membership.role == "company_admin":
+        return True
+    if membership.role == "company_admin_limited" and membership.visible_modules is None:
         return True
     return membership.visible_modules is not None and module_key in membership.visible_modules
 

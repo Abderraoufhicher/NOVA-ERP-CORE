@@ -330,6 +330,11 @@ def test_unassigned_module_is_denied_and_limited_admin_is_read_only_by_default(m
     assert delegated_read.status_code == 403
     assert delegated_write.status_code == 403
 
+    # Legacy NULL scopes must not silently grant delegated admins broad access.
+    set_member_module_access(engine, company_id, delegated_id, None, None)
+    legacy_null_read = client.get(f"/probe/companies/{company_id}/accounts")
+    assert legacy_null_read.status_code == 403
+
 
 def test_module_guard_enforces_read_only_and_multi_module_access(member_client):
     client, engine, actor_state, company_id, delegated_id, employee_id = member_client

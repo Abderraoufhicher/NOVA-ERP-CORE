@@ -22,6 +22,8 @@ import {
   setEmployeeAwardPermission,
   deactivateEmployee,
   getEmployeePermissionAudit,
+  setEmployeeModuleAccess,
+  setEmployeeModuleAdminDelegation,
 } from "./services/employees";
 
 const translations = {
@@ -86,6 +88,7 @@ const translations = {
     memberRole: "الدور الحالي",
     unknown: "غير محدد",
     saveChanges: "حفظ التغييرات",
+    moduleAccess: "صلاحيات الأقسام", view: "مشاهدة", edit: "تعديل", saveAccess: "حفظ صلاحيات الأقسام", delegateModules: "تخويله بإدارة صلاحيات أقسام الموظفين",
   },
 
   fr: {
@@ -149,6 +152,7 @@ const translations = {
     memberRole: "Rôle actuel",
     unknown: "Non défini",
     saveChanges: "Enregistrer les modifications",
+    moduleAccess: "Accès aux départements", view: "Lecture", edit: "Modification", saveAccess: "Enregistrer les accès", delegateModules: "Autoriser la gestion des accès des employés",
   },
 
   en: {
@@ -212,6 +216,7 @@ const translations = {
     memberRole: "Current role",
     unknown: "Not specified",
     saveChanges: "Save changes",
+    moduleAccess: "Department access", view: "View", edit: "Edit", saveAccess: "Save access", delegateModules: "May manage employee department access",
   },
 };
 
@@ -235,6 +240,9 @@ const styles = `
 .nova-employees * {
   box-sizing: border-box;
 }
+.nova-emp-module-access { margin-top: 10px; padding: 10px; border: 1px solid var(--border, #ddd); border-radius: 8px; display: grid; gap: 7px; min-width: 220px; }
+.nova-emp-module-row { display: grid; grid-template-columns: minmax(90px,1fr) auto auto; align-items: center; gap: 8px; }
+.nova-emp-module-row label { display: inline-flex; align-items: center; gap: 3px; }
 .nova-emp-panel {
   border: 1px solid var(--border-color, rgba(130,130,150,.22));
   background: var(--card-bg, rgba(120,120,140,.05));
@@ -542,6 +550,7 @@ export default function EmployeeManagement({
   const [notice, setNotice] = useState("");
   const [draftRoles, setDraftRoles] = useState({});
   const [previewMember, setPreviewMember] = useState(null);
+  const [moduleDrafts, setModuleDrafts] = useState({});
 
   const companyId = company?.id;
 
@@ -558,7 +567,10 @@ export default function EmployeeManagement({
 
   const canManage =
     isAdmin ||
-    ownMembership?.role === "procurement_manager";
+    ownMembership?.role === "procurement_manager" ||
+    (ownMembership?.role === "company_admin_limited" && ownMembership?.can_manage_member_modules);
+
+  const canDelegateModuleManagement = isAdmin;
 
   const load = useCallback(async () => {
     if (!companyId) return;
@@ -679,6 +691,86 @@ export default function EmployeeManagement({
     try {
       await deactivateEmployee(companyId, member.id);
 
+      setNotice(t.successUpdate);
+      await load();
+    } catch (err) {
+      setError(err.message || t.error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+
+  const moduleOptions = [
+    ["procurement", language === "ar" ? "المشتريات" : language === "fr" ? "Achats" : "Procurement"],
+    ["purchase_orders", language === "ar" ? "أوامر الشراء" : language === "fr" ? "Commandes" : "Purchase orders"],
+    ["accounts", language === "ar" ? "الحسابات" : language === "fr" ? "Comptabilité" : "Accounts"],
+    ["general_ledger", language === "ar" ? "دفتر الأستاذ" : language === "fr" ? "Grand livre" : "General ledger"],
+    ["accounts_receivable", language === "ar" ? "الذمم المدينة" : language === "fr" ? "Créances" : "Receivables"],
+    ["banking", language === "ar" ? "البنوك" : language === "fr" ? "Banque" : "Banking"],
+    ["payroll", language === "ar" ? "الرواتب" : language === "fr" ? "Paie" : "Payroll"],
+    ["opening_balances", language === "ar" ? "الأرصدة الافتتاحية" : language === "fr" ? "Soldes d'ouverture" : "Opening balances"],
+    ["tax", language === "ar" ? "الضرائب" : language === "fr" ? "Fiscalité" : "Tax"],
+    ["inventory", language === "ar" ? "المخزون" : language === "fr" ? "Stocks" : "Inventory"],
+    ["hr", language === "ar" ? "الموارد البشرية" : language === "fr" ? "Ressources humaines" : "Human resources"],
+    ["email", language === "ar" ? "إعدادات البريد" : language === "fr" ? "E-mail" : "Email settings"],
+    ["agents", language === "ar" ? "الوكلاء" : language === "fr" ? "Agents" : "Agents"],
+    ["copilot", "Copilot"],
+  ];
+
+  function moduleDraft(member) {
+    return moduleDrafts[member.id] || {
+      visible: member.visible_modules || [],
+      editable: member.editable_modules || [],
+    };
+  }
+
+  function changeModuleDraft(member, moduleKey, permission, checked) {
+    setModuleDrafts((current) => {
+      const existing = current[member.id] || {
+        visible: member.visible_modules || [],
+        editable: member.editable_modules || [],
+      };
+      let visible = [...existing.visible];
+      let editable = [...existing.editable];
+      if (permission === "visible") {
+        visible = checked ? [...new Set([...visible, moduleKey])] : visible.filter((key) => key !== moduleKey);
+        if (!checked) editable = editable.filter((key) => key !== moduleKey);
+      } else {
+        editable = checked ? [...new Set([...editable, moduleKey])] : editable.filter((key) => key !== moduleKey);
+        if (checked && !visible.includes(moduleKey)) visible.push(moduleKey);
+      }
+      return { ...current, [member.id]: { visible, editable } };
+    });
+  }
+
+  async function handleModuleAccessSave(member) {
+    const draft = moduleDraft(member);
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await setEmployeeModuleAccess(companyId, member.id, draft.visible, draft.editable);
+      setNotice(t.successUpdate);
+      setModuleDrafts((current) => {
+        const next = { ...current };
+        delete next[member.id];
+        return next;
+      });
+      await load();
+    } catch (err) {
+      setError(err.message || t.error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleModuleAdminDelegation(member, enabled) {
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await setEmployeeModuleAdminDelegation(companyId, member.id, enabled);
       setNotice(t.successUpdate);
       await load();
     } catch (err) {
@@ -1050,6 +1142,47 @@ export default function EmployeeManagement({
                           </button>
                         )}
                       </div>
+
+                      {canDelegateModuleManagement && member.role === "company_admin_limited" && (
+                        <label className="nova-emp-permission">
+                          <input
+                            type="checkbox"
+                            checked={!!member.can_manage_member_modules}
+                            disabled={!member.is_active || saving}
+                            onChange={(event) => handleModuleAdminDelegation(member, event.target.checked)}
+                          />
+                          <span>{t.delegateModules}</span>
+                        </label>
+                      )}
+
+                      {canManage && !isSelf && member.role !== "company_admin" && member.is_active && (
+                        <div className="nova-emp-module-access">
+                          <strong>{t.moduleAccess}</strong>
+                          {member.visible_modules === null && (
+                            <span className="nova-emp-small">Legacy role-based access — choose modules to set explicit access.</span>
+                          )}
+                          {moduleOptions.map(([key, label]) => {
+                            const draft = moduleDraft(member);
+                            return (
+                              <div className="nova-emp-module-row" key={key}>
+                                <span>{label}</span>
+                                <label>
+                                  <input type="checkbox" checked={draft.visible.includes(key)} disabled={saving}
+                                    onChange={(event) => changeModuleDraft(member, key, "visible", event.target.checked)} />
+                                  {t.view}
+                                </label>
+                                <label>
+                                  <input type="checkbox" checked={draft.editable.includes(key)} disabled={saving}
+                                    onChange={(event) => changeModuleDraft(member, key, "editable", event.target.checked)} />
+                                  {t.edit}
+                                </label>
+                              </div>
+                            );
+                          })}
+                          <button className="nova-emp-btn" type="button" disabled={saving}
+                            onClick={() => handleModuleAccessSave(member)}>{t.saveAccess}</button>
+                        </div>
+                      )}
 
                       <div>
                         <label className="nova-emp-permission">

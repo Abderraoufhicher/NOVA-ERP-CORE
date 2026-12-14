@@ -10,7 +10,13 @@ import {
 
 const emptyField = () => ({ key: "field_" + Math.random().toString(36).slice(2, 8), label: "", type: "text", required: false, options: [] });
 
-export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "" }) {
+const MODULE_CATEGORY_MATCHERS = {
+  production: /production|manufactur|work.?order|shop.?floor|تصنيع|إنتاج|أمر إنتاج/i,
+  quality: /quality|inspection|non.?conform|\bqc\b|\bqa\b|capa|quality.?control|جودة|فحص|مطابقة|عدم المطابقة/i,
+  customerService: /customer.?service|customer.?support|support.?ticket|service.?desk|complaint|crm|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى/i,
+};
+
+export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "", categoryFilter = "", categoryTitle = "" }) {
   const ar = language === "ar";
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const fr = language === "fr";
@@ -94,10 +100,19 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     if(!company?.id)return;
     try{
       let data=await getCompanyDeveloperModules(company.id);
-      if (titleOverride) data = (Array.isArray(data) ? data : []).filter(module => !module.fields?.some(field => field.key === "leave_type"));
-      setModules(Array.isArray(data)?data:[]);setError("");
+      data = Array.isArray(data) ? data : [];
+      if (titleOverride) data = data.filter(module => !module.fields?.some(field => field.key === "leave_type"));
+      const matcher = MODULE_CATEGORY_MATCHERS[categoryFilter];
+      if (matcher) {
+        data = data.filter(module => matcher.test([
+          module.name || "",
+          module.description || "",
+          ...(module.fields || []).flatMap(field => [field.key || "", field.label || ""]),
+        ].join(" ")));
+      }
+      setModules(data);setError("");
     }catch(e){setError(e.message||t.error);}
-  },[company?.id,t.error,titleOverride]);
+  },[company?.id,t.error,titleOverride,categoryFilter]);
   useEffect(()=>{load();},[load]);
 
   function updateField(index,patch){
@@ -233,7 +248,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
       <div className={isHRWorkspace ? "nova-hr-heading" : ""}>
         {isHRWorkspace && <span className="nova-hr-heading-icon"><Users size={22}/></span>}
         <div>
-          <h2>{titleOverride || NOVA_MODULE_TITLES[language]?.companyModules || t.title}</h2>
+          <h2>{titleOverride || categoryTitle || NOVA_MODULE_TITLES[language]?.companyModules || t.title}</h2>
           {isHRWorkspace && <p>{ar ? "إدارة الموظفين والطلبات والإجراءات اليومية من مساحة موحدة." : fr ? "Gérez les employés, les demandes et les opérations quotidiennes depuis un espace unique." : "Manage employees, requests and day-to-day operations in one organized workspace."}</p>}
         </div>
       </div>

@@ -429,3 +429,21 @@ def test_limited_admin_without_delegation_cannot_deactivate_employee(member_clie
     )
 
     assert response.status_code == 403
+
+
+def test_limited_admin_with_department_delegation_cannot_deactivate_staff(member_client):
+    client, engine, actor_state, company_id, delegated_id, employee_id = member_client
+    delegated_membership_id = next_membership_id(engine, company_id, delegated_id)
+    employee_membership_id = next_membership_id(engine, company_id, employee_id)
+
+    delegated = client.patch(
+        f"/procurement/companies/{company_id}/members/{delegated_membership_id}/module-admin-delegation",
+        json={"can_manage_member_modules": True},
+    )
+    assert delegated.status_code == 200
+
+    actor_state["user"] = load_user(engine, delegated_id)
+    response = client.patch(
+        f"/procurement/companies/{company_id}/members/{employee_membership_id}/deactivate"
+    )
+    assert response.status_code == 403

@@ -723,9 +723,7 @@ export default function EmployeeManagement({
     ["infrastructure", language === "ar" ? "البنية التحتية" : language === "fr" ? "Infrastructure" : "Infrastructure"],
   ];
 
-  const assignableModuleOptions = isAdmin
-    ? moduleOptions
-    : moduleOptions.filter(([key]) => (ownMembership?.editable_modules || []).includes(key));
+  const assignableModuleOptions = moduleOptions;
 
   function moduleDraft(member) {
     return moduleDrafts[member.id] || {
@@ -1190,17 +1188,18 @@ export default function EmployeeManagement({
                                   </label>
                                 )}
                                 <label>
-                                  <input type="checkbox" checked={draft.editable.includes(key)} disabled={saving}
+                                  <input type="checkbox" checked={draft.editable.includes(key)}
+                                    disabled={saving || (!isAdmin && !(ownMembership?.editable_modules || []).includes(key))}
                                     onChange={(event) => changeModuleDraft(member, key, "editable", event.target.checked)} />
                                   {t.edit}
                                 </label>
                               </div>
                             );
                           })}
-                          {!isAdmin && !(ownMembership?.editable_modules || []).length && (
+                          {!isAdmin && (
                             <span className="nova-emp-small">{t.noAssignableModules}</span>
                           )}
-                          <button className="nova-emp-btn" type="button" disabled={saving || (!isAdmin && !(ownMembership?.editable_modules || []).length)}
+                          <button className="nova-emp-btn" type="button" disabled={saving}
                             onClick={() => handleModuleAccessSave(member)}>{t.saveAccess}</button>
                         </div>
                       )}

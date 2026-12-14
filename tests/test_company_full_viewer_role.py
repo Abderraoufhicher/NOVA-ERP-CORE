@@ -145,3 +145,14 @@ def test_company_admin_role_change_records_full_view_delegation_audit():
 def test_company_owner_role_cannot_be_granted_through_membership_updates():
     with pytest.raises(ValidationError):
         MembershipRoleUpdate(role="company_admin")
+
+
+def test_full_viewer_cannot_manage_company_members():
+    client, engine, company_id, _ = _client_for_role("company_full_viewer")
+    try:
+        response = client.get(f"/procurement/companies/{company_id}/members")
+        assert response.status_code == 403
+    finally:
+        client.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()

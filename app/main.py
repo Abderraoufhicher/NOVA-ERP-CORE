@@ -740,6 +740,9 @@ def list_agent_events(
     db: Session = Depends(get_db),
 ):
     """Read events only for companies where the caller has active procurement access."""
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        raise HTTPException(status_code=403, detail="The platform owner cannot access private company events.")
     set_actor_context(db, user.id)
     memberships_query = select(CompanyMembership.company_id).where(
         CompanyMembership.user_id == user.id,
@@ -809,6 +812,9 @@ def ingest_agent_event(
     db: Session = Depends(get_db),
 ):
     """Persist an idempotent agent event, scoped to a company the JWT user belongs to."""
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        raise HTTPException(status_code=403, detail="The platform owner cannot access private company events.")
     set_actor_context(db, user.id)
     membership = db.scalar(
         select(CompanyMembership).where(

@@ -145,6 +145,8 @@ app = FastAPI(
     title="Nova Platform API",
     version="1.0.0",
     lifespan=lifespan,
+    # Preserve compatibility with legacy clients that omit the JSON Content-Type header.
+    strict_content_type=False,
 )
 
 

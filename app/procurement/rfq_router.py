@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import (
     Company,
@@ -72,6 +72,7 @@ def validate_closing_date(closing_at: datetime | None) -> None:
 
 
 def require_company_access(
+    set_actor_context(db, user.id)
     db: Session,
     company_id: str,
     user: User,

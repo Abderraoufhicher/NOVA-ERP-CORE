@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import (
     Company,
@@ -139,6 +139,9 @@ def require_company_access(db, company_id, user, write=False):
             "You do not have permission to manage quotations",
         )
 
+    # Install RLS tenant scope only after active membership and role checks.
+    # The value comes from the authorized membership lookup, not merely the URL.
+    set_tenant_context(db, membership.company_id)
     return membership
 
 

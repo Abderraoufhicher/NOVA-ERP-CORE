@@ -30,6 +30,7 @@ from app.procurement.copilot_enterprise_data import (
 )
 from app.language_registry import SUPPORTED_NOVA_LANGUAGES, PRIMARY_NOVA_LANGUAGE_NAMES
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Company Copilot"])
 logger = logging.getLogger(__name__)
@@ -646,3 +647,6 @@ def get_conversation(company_id: str, conversation_id: str, db: Session = Depend
         CompanyCopilotMessage.conversation_id == conversation_id,
     ).order_by(CompanyCopilotMessage.created_at.asc()).limit(100)).all()
     return [{"role": row.role, "content": row.content, "created_at": row.created_at} for row in rows]
+
+
+router.dependencies.append(Depends(require_company_module_access("copilot")))

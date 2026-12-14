@@ -17,6 +17,7 @@ from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership, EmailSenderProfile, EmailSenderAudit, ProcurementRFQ
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Email Settings"])
 MAX_SENDERS_PER_COMPANY = 20
@@ -235,3 +236,6 @@ def list_email_sender_audit(company_id: str, db: Session = Depends(get_db), user
         "sender_email": audit.sender_email, "recipient_email": audit.recipient_email,
         "status": audit.status, "created_at": audit.created_at, "sent_at": audit.sent_at,
     } for audit, rfq_number in rows]
+
+
+router.dependencies.append(Depends(require_company_module_access("email")))

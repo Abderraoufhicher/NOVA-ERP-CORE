@@ -35,6 +35,7 @@ from app.procurement.models import (
 )
 from app.procurement.purchase_orders import PurchaseOrder, PurchaseOrderItem
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Agent Control"])
 
@@ -616,3 +617,6 @@ def get_historical_prices(
     )
     records.sort(key=lambda item: item["date"], reverse=True)
     return records[:limit]
+
+
+router.dependencies.append(Depends(require_company_module_access("agents")))

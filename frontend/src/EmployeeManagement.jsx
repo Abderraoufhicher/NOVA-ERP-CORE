@@ -1267,7 +1267,7 @@ export default function EmployeeManagement({
         )}
       </div>
 
-      {canManage && (
+      {canManageMembers && (
         <div className="nova-emp-panel">
           <div className="nova-emp-head">
             <h2>

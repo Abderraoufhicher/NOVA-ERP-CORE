@@ -723,6 +723,10 @@ export default function EmployeeManagement({
     ["infrastructure", language === "ar" ? "البنية التحتية" : language === "fr" ? "Infrastructure" : "Infrastructure"],
   ];
 
+  const assignableModuleOptions = isAdmin
+    ? moduleOptions
+    : moduleOptions.filter(([key]) => (ownMembership?.editable_modules || []).includes(key));
+
   function moduleDraft(member) {
     return moduleDrafts[member.id] || {
       visible: member.visible_modules || [],
@@ -1169,7 +1173,7 @@ export default function EmployeeManagement({
                           {member.visible_modules === null && (
                             <span className="nova-emp-small">Legacy role-based access — choose modules to set explicit access.</span>
                           )}
-                          {moduleOptions.map(([key, label]) => {
+                          {assignableModuleOptions.map(([key, label]) => {
                             const draft = moduleDraft(member);
                             return (
                               <div className="nova-emp-module-row" key={key}>

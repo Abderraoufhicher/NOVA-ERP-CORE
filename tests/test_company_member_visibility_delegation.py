@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
+from app.config import settings
 from app.models import User
 from app.procurement.members import router as members_router
 from app.procurement.models import Company, CompanyMembership
@@ -392,3 +393,17 @@ def test_only_company_creator_can_act_as_primary_company_admin(member_client):
     actor_state["user"] = load_user(engine, secondary.id)
     response = client.get(f"/procurement/companies/{company_id}/members")
     assert response.status_code == 403
+
+
+def test_platform_owner_cannot_access_tenant_even_with_membership(member_client, monkeypatch):
+    client, engine, actor_state, company_id, _delegated_id, _employee_id = member_client
+    owner = load_user(engine, 7001)
+    monkeypatch.setattr(settings, "nova_platform_owner_email", owner.email)
+    actor_state["user"] = owner
+
+    company_list = client.get("/procurement/companies")
+    tenant_read = client.get(f"/probe/companies/{company_id}/accounts")
+
+    assert company_list.status_code == 200
+    assert company_list.json() == []
+    assert tenant_read.status_code == 403

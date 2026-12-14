@@ -44,6 +44,13 @@ def upgrade():
 
     for table in tables:
         for constraint in list(table.foreign_key_constraints):
+            # Receipt-line tenant composite keys depend on columns installed by
+            # the later procurement tenant migrations. Always defer them here;
+            # proc20261212g validates source ownership and installs the FKs.
+            if table.name == "inventory_receipt_lines" and len(constraint.elements) > 1:
+                table.constraints.remove(constraint)
+                deferred_constraints.append((table, constraint))
+                continue
             # Defer FKs whose target table exists but whose composite target
             # columns are introduced by a later tenant-scope migration.
             missing_targets = set()

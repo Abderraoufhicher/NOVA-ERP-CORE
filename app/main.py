@@ -82,6 +82,8 @@ from app.schemas import (
     OrderStatusUpdate,
     ProductCreate,
     ProductOut,
+    PublicProductOut,
+    PublicStoreOut,
     StoreCreate,
     StoreOut,
     AgentEventCreate,
@@ -439,7 +441,7 @@ def create_store(
     return store
 
 
-@app.get("/stores", response_model=list[StoreOut])
+@app.get("/stores", response_model=list[PublicStoreOut])
 def list_stores(
     city: str | None = None,
     db: Session = Depends(get_db),
@@ -454,7 +456,7 @@ def list_stores(
     return list(db.scalars(query))
 
 
-@app.get("/stores/{store_id}", response_model=StoreOut)
+@app.get("/stores/{store_id}", response_model=PublicStoreOut)
 def get_store(
     store_id: int,
     db: Session = Depends(get_db),
@@ -514,7 +516,7 @@ def create_product(
 
 @app.get(
     "/stores/{store_id}/products",
-    response_model=list[ProductOut],
+    response_model=list[PublicProductOut],
 )
 def list_products(
     store_id: int,
@@ -537,7 +539,7 @@ def list_products(
     )
 
 
-@app.get("/products", response_model=list[ProductOut])
+@app.get("/products", response_model=list[PublicProductOut])
 def search_products(
     q: str | None = None,
     category: str | None = None,
@@ -734,6 +736,7 @@ def list_agent_events(
     db: Session = Depends(get_db),
 ):
     """Read events only for companies where the caller has active procurement access."""
+    set_actor_context(db, user.id)
     memberships_query = select(CompanyMembership.company_id).where(
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
@@ -751,17 +754,42 @@ def list_agent_events(
     if not company_ids:
         return []
 
-    query = select(AgentEvent).where(AgentEvent.company_id.in_(company_ids))
-    if since is not None:
-        query = query.where(AgentEvent.created_at >= since)
-    if event_type:
-        query = query.where(AgentEvent.event_type == event_type)
-    if status:
-        query = query.where(AgentEvent.payload["status"].as_string() == status)
-    return list(
-        db.scalars(
+    # RLS has one active company scope per transaction. Read each authorized
+    # company in its own transaction instead of relying on a broad IN query.
+    events = []
+    for authorized_company_id in company_ids:
+        set_tenant_context(db, authorized_company_id)
+        query = select(AgentEvent).where(
+            AgentEvent.company_id == authorized_company_id
+        )
+        if since is not None:
+            query = query.where(AgentEvent.created_at >= since)
+        if event_type:
+            query = query.where(AgentEvent.event_type == event_type)
+        if status:
+            query = query.where(AgentEvent.payload["status"].as_string() == status)
+        rows = db.scalars(
             query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
         ).all()
+        # Copy response fields before commit expires ORM instances and before
+        # the next company scope is installed on this Session.
+        events.extend({
+            "id": row.id,
+            "company_id": row.company_id,
+            "event_key": row.event_key,
+            "event_type": row.event_type,
+            "request_id": row.request_id,
+            "rfq_id": row.rfq_id,
+            "source_agent": row.source_agent,
+            "payload": row.payload,
+            "created_at": row.created_at,
+        } for row in rows)
+        db.commit()
+
+    return sorted(
+        events,
+        key=lambda event: (event["created_at"], event["id"]),
+        reverse=True,
     )
 
 
@@ -777,6 +805,7 @@ def ingest_agent_event(
     db: Session = Depends(get_db),
 ):
     """Persist an idempotent agent event, scoped to a company the JWT user belongs to."""
+    set_actor_context(db, user.id)
     membership = db.scalar(
         select(CompanyMembership).where(
             CompanyMembership.company_id == payload.company_id,
@@ -788,6 +817,18 @@ def ingest_agent_event(
         "company_admin", "procurement_manager", "procurement_user"
     ):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
+
+    set_tenant_context(db, payload.company_id)
+
+    if payload.rfq_id is not None:
+        rfq_exists = db.scalar(
+            select(ProcurementRFQ.id).where(
+                ProcurementRFQ.id == payload.rfq_id,
+                ProcurementRFQ.company_id == payload.company_id,
+            )
+        )
+        if rfq_exists is None:
+            raise HTTPException(status_code=404, detail="RFQ not found in the event company")
 
     existing = db.scalar(
         select(AgentEvent).where(

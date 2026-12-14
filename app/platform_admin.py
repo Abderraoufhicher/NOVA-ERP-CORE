@@ -162,18 +162,13 @@ def list_company_registration_requests(user: User = Depends(get_current_user), d
     from app.procurement.models import Company, CompanyMembership
     # Pending requests remain visible even when their applicant link expires
     # or is a legacy unbound token; the owner decision is the control-plane authority.
-    rows = db.execute(
-        select(Company, CompanyMembership, User)
-        .join(CompanyMembership, CompanyMembership.company_id == Company.id)
-        .join(User, User.id == CompanyMembership.user_id)
-        .where(
-            Company.is_active.is_(False),
-            CompanyMembership.is_active.is_(False),
-        )
+    rows = db.scalars(
+        select(Company)
+        .where(Company.is_active.is_(False))
         .order_by(Company.created_at.desc())
     ).all()
     requests = []
-    for company, membership, applicant in rows:
+    for company in rows:
         # The control-plane decision uses an opaque request reference only.
         # Applicant identity, contact details and company business information remain private.
         requests.append({

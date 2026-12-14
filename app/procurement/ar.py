@@ -25,7 +25,7 @@ from app.procurement.bank_models import BankAccount
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
 from app.procurement.tax_calculator import calculate_tax
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/receivables", tags=["Accounts Receivable"])
 READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
@@ -37,7 +37,7 @@ Q8 = Decimal("0.00000001")
 def _member(db, company_id, user, write=False):
     member = require_company_access(db, company_id, user, write=False)
     allowed = WRITE_ROLES if write else READ_ROLES
-    if member.role not in allowed:
+    if member.role not in allowed and not has_company_module_permission(member, "accounts_receivable"):
         raise HTTPException(403, "You do not have permission to access accounts receivable")
     return member
 

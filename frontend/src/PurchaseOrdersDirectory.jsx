@@ -1157,7 +1157,7 @@ export default function PurchaseOrdersDirectory({
             <td><strong>{order.po_number||"—"}</strong></td>
             <td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{order.supplier_name_snapshot||supplierById.get(order.supplier_id)?.name||"—"}</td><td>{order.source==="manual"?t.erp.purchase:t.erp.purchaseRfq}</td><td>—</td><td>{statusLabel(order.status)}</td><td>{order.currency||"—"}</td><td>—</td><td>—</td><td>{order.delivery_terms_snapshot||"—"}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>{order.created_by||"—"}</td><td>{dateText(order.created_at)}</td><td>—</td>
           </tr>)}</tbody></table></div>}
-        </> : <ProcurementWorkspace company={company} language={language} requestsOnly />}
+        </> : <ProcurementWorkspace company={company} language={language} requestsOnly readOnly={requestsReadOnly} />}
       </section>
 
       {previewOrder && (

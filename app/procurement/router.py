@@ -147,6 +147,11 @@ def require_company_module_access(module_key: str):
         # memberships. Explicit lists, including [], are authoritative.
         visible = membership.visible_modules
         editable = membership.editable_modules or []
+        if membership.role == "company_admin_limited" and visible is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The original company administrator has not assigned module visibility to this delegated administrator",
+            )
         if visible is not None and module_key not in visible:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

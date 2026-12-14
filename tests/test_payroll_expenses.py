@@ -84,7 +84,7 @@ def test_expense_claim_requires_separate_approval_and_posts_to_gl(people_finance
     with pytest.raises(HTTPException) as self_approval:
         payroll.decide_expense_claim(c["company"].id,claim["id"],payroll.ExpenseApproval(
             decision="approve",expense_account_id=c["expense"].id),c["employee"],c["db"])
-    assert self_approval.value.status_code==409
+    assert self_approval.value.status_code==403
     approved=payroll.decide_expense_claim(c["company"].id,claim["id"],payroll.ExpenseApproval(
         decision="approve",expense_account_id=c["expense"].id),c["admin"],c["db"])
     assert approved["status"]=="approved"

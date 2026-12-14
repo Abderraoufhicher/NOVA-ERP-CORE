@@ -8,7 +8,7 @@ import sqlalchemy as sa
 
 
 revision = "auth20261214b"
-down_revision = "chq20261214a"
+down_revision = "proc20261212v"
 branch_labels = None
 depends_on = None
 

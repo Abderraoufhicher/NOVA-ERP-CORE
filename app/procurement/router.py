@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -90,6 +90,49 @@ def require_membership(
     # Set tenant scope only after company status and active membership checks.
     set_tenant_context(db, membership.company_id)
     return membership
+
+
+def require_company_module_access(module_key: str):
+    """Enforce assigned module visibility and write scope at the router boundary."""
+    def dependency(
+        request: Request,
+        company_id: str | None = None,
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> None:
+        # Shared procurement routers also contain company-discovery endpoints.
+        if not company_id:
+            return
+        membership = require_membership(company_id, db, user)
+        if membership.role == "company_admin":
+            return
+
+        # Delegated admins can inspect every company module, but can mutate only
+        # modules explicitly granted as editable by the original company admin.
+        if membership.role == "company_admin_limited":
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in (membership.editable_modules or []):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Write access is not delegated for the {module_key} module",
+                )
+            return
+
+        visible = list(membership.visible_modules or [])
+        editable = list(membership.editable_modules or [])
+        # An empty list means this membership has not yet been migrated to
+        # explicit module assignment; existing role checks remain in force.
+        if visible and module_key not in visible:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"The {module_key} module is not assigned to this employee",
+            )
+        if visible and request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in editable:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"The {module_key} module is read-only for this employee",
+            )
+
+    return dependency
 
 
 def get_supplier_or_404(
@@ -868,3 +911,6 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
     return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+
+
+router.dependencies.append(Depends(require_company_module_access("procurement")))

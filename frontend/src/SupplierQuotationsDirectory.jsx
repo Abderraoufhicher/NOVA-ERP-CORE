@@ -4,7 +4,7 @@ import { FileSpreadsheet, RefreshCw, AlertCircle } from "lucide-react";
 import { getRFQs, getSuppliers } from "./services/api";
 import QuotationsWorkspace from "./QuotationsWorkspace";
 
-export default function SupplierQuotationsDirectory({ company, language = "ar" }) {
+export default function SupplierQuotationsDirectory({ company, language = "ar", readOnly = false }) {
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const t = {
     ar: { title:"عروض أسعار الموردين", subtitle:"سجل مركزي لجميع عروض الموردين المرتبطة بطلبات الشراء وطلبات RFQ.", loading:"جارٍ تحميل طلبات عروض الأسعار...", refresh:"تحديث", choose:"اختر طلب عروض الأسعار", empty:"لا توجد طلبات RFQ صادرة بعد. أنشئ طلباً وأصدره أولاً من قسم طلبات عروض الأسعار.", noCompany:"اختر الشركة أولاً.", issued:"صادر", closed:"مغلق", status:"الحالة", instructions:"اختر طلب RFQ لعرض عروض الموردين وإدخال عروض جديدة وتشغيل المقارنة." },

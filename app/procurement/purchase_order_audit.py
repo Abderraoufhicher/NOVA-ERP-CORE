@@ -32,6 +32,7 @@ from app.procurement.manual_purchase_orders import (
 from app.procurement.models import ProcurementSupplier
 from app.procurement.materials import MaterialCatalogItem
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 
 router = APIRouter(
@@ -358,3 +359,6 @@ def update_manual_purchase_order_draft(
     db.refresh(order)
 
     return order_response(db, order)
+
+
+router.dependencies.append(Depends(require_company_module_access("purchase_orders")))

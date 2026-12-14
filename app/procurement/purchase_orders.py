@@ -30,6 +30,7 @@ from app.procurement.po_numbering import generate_purchase_order_number
 from app.procurement.inventory_models import InventoryReceipt
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 
 def _id() -> str:
@@ -748,3 +749,6 @@ def cancel_purchase_order(
     db.refresh(order)
 
     return _response(db, order)
+
+
+router.dependencies.append(Depends(require_company_module_access("purchase_orders")))

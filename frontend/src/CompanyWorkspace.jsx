@@ -446,6 +446,12 @@ const sections = [
     mobile: false,
   },
   {
+    id: "infrastructure",
+    icon: Building2,
+    label: "infrastructure",
+    mobile: false,
+  },
+  {
     id: "companyAdministration",
     icon: ShieldCheck,
     label: "companyAdministration",

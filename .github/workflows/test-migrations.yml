@@ -53,6 +53,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg://nova:nova_ci_password@localhost:5432/nova_migration_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://nova:nova_ci_password@localhost:5432/nova_migration_test
       SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
       PYTHONPATH: ${{ github.workspace }}
 

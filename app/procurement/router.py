@@ -136,35 +136,46 @@ def require_company_module_access(module_key: str):
         db: Session = Depends(get_db),
         user: User = Depends(get_current_user),
     ) -> None:
-        # Shared procurement routers also contain company-discovery endpoints.
         if not company_id:
             return
         membership = require_membership(company_id, db, user)
         if membership.role == "company_admin":
             return
 
-        # NULL preserves legacy role-based access for existing non-delegated
-        # memberships. Explicit lists, including [], are authoritative.
-        visible = membership.visible_modules
         editable = membership.editable_modules or []
-        if membership.role == "company_admin_limited" and visible is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="The original company administrator has not assigned module visibility to this delegated administrator",
-            )
+        is_write = request.method not in {"GET", "HEAD", "OPTIONS"}
+        if membership.role == "company_admin_limited":
+            # Delegated admins can read every company module. Their writes
+            # remain restricted to modules assigned by the primary admin.
+            can_write = is_write and module_key in editable
+            if is_write and not can_write:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"The {module_key} module is read-only for this delegated administrator",
+                )
+            db.info["nova_module_guard"] = {
+                "company_id": company_id,
+                "module_key": module_key,
+                "method": request.method,
+                "can_write": can_write,
+            }
+            return
+
+        # NULL preserves legacy role-based access. Explicit lists, including
+        # [], are authoritative for ordinary employees.
+        visible = membership.visible_modules
         if visible is not None and module_key not in visible:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is not assigned to this member",
             )
-        is_write = request.method not in {"GET", "HEAD", "OPTIONS"}
         can_write = is_write and module_key in editable
-        if is_write and (membership.role == "company_admin_limited" or visible is not None) and not can_write:
+        if is_write and visible is not None and not can_write:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is read-only for this member",
             )
-        if visible is not None or membership.role == "company_admin_limited":
+        if visible is not None:
             db.info["nova_module_guard"] = {
                 "company_id": company_id,
                 "module_key": module_key,
@@ -177,10 +188,8 @@ def require_company_module_access(module_key: str):
 
 def has_company_module_permission(membership: CompanyMembership, module_key: str) -> bool:
     """Check module visibility without bypassing explicit delegated-admin scopes."""
-    if membership.role == "company_admin":
+    if membership.role in {"company_admin", "company_admin_limited"}:
         return True
-    if membership.role == "company_admin_limited" and membership.visible_modules is None:
-        return False
     if membership.visible_modules is None:
         return True
     return module_key in membership.visible_modules

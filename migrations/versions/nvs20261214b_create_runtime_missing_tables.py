@@ -54,8 +54,8 @@ def upgrade() -> None:
         sa.Column("agent_key", sa.String(60), nullable=False),
         sa.Column("instructions", sa.Text(), nullable=False),
         sa.Column("updated_by", sa.Integer(), sa.ForeignKey("users.id")),
-        sa.Column("created_at", sa.DateTime(timezone=True)),
-        sa.Column("updated_at", sa.DateTime(timezone=True)),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint("company_id", "agent_key", name="uq_agent_instruction_company_key"),
     )
     op.create_index("ix_agent_instruction_profiles_company_id", "agent_instruction_profiles", ["company_id"])
@@ -321,7 +321,7 @@ def upgrade() -> None:
         sa.Column("sender_email", sa.String(254), nullable=False),
         sa.Column("recipient_email", sa.String(254), nullable=False),
         sa.Column("status", sa.String(20), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True)),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("sent_at", sa.DateTime(timezone=True)),
     )
     for col in ("company_id", "rfq_id"):

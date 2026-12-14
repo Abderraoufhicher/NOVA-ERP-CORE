@@ -301,7 +301,7 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
         <div className="nova-agent-actions">
           {canManage && <button className="nova-agent-btn" onClick={runCommand} disabled={!control?.can_manage || commandBusy || !command.trim()}>
             <BrainCircuit size={14}/>{commandBusy ? (language === "ar" ? "جارٍ التنفيذ..." : language === "fr" ? "Exécution..." : "Executing...") : (language === "ar" ? "إرسال الأمر" : language === "fr" ? "Exécuter" : "Execute command")}
-          </button>
+          </button>}
           {!canManage && <span className="nova-agent-meta">{t.noAccess}</span>}
         </div>
         {commandResult && <div className="nova-agent-runtime" style={{marginTop:12}}>

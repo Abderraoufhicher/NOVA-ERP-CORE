@@ -9,7 +9,7 @@ const COPY = {
   en: { title: "Award Decisions", subtitle: "Select the winning quotation and review or approve the award for each RFQ.", choose: "Select an RFQ", loading: "Loading RFQs...", empty: "No RFQs are available for this company.", refresh: "Refresh", select: "Select an RFQ to view its award decisions.", error: "Could not load award data." },
 };
 
-export default function AwardsWorkspace({ company, language = "ar" }) {
+export default function AwardsWorkspace({ company, language = "ar", readOnly = false }) {
   const t = COPY[language] || COPY.en;
   const rtl = language === "ar";
   const [rfqs, setRfqs] = useState([]);

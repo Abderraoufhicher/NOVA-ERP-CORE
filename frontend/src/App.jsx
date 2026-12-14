@@ -489,8 +489,14 @@ function App() {
       setMode("login");
       setToast("");
     };
+    const onServerWaking = () =>
+      setToast("الخادم يستيقظ الآن، جارٍ إعادة المحاولة… / Server is waking up, retrying…");
     window.addEventListener("nova:session-expired", onSessionExpired);
-    return () => window.removeEventListener("nova:session-expired", onSessionExpired);
+    window.addEventListener("nova:server-waking", onServerWaking);
+    return () => {
+      window.removeEventListener("nova:session-expired", onSessionExpired);
+      window.removeEventListener("nova:server-waking", onServerWaking);
+    };
   }, []);
 
   useEffect(() => {

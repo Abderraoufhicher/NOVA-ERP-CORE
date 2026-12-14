@@ -280,6 +280,13 @@ app.add_middleware(
         "X-Requested-With",
     ],
     allow_credentials="*" not in _CORS_ORIGINS,
+    # Static-hosting previews: exact project subdomains only, never a
+    # wildcard origin. Override/disable via CORS_ALLOWED_ORIGIN_REGEX.
+    allow_origin_regex=os.getenv(
+        "CORS_ALLOWED_ORIGIN_REGEX",
+        r"https://([a-z0-9-]+\.)?nova-erp-core\.pages\.dev",
+    )
+    or None,
 )
 
 

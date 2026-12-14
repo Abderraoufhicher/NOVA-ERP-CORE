@@ -70,6 +70,20 @@ function formatErrorDetail(detail) {
   return String(detail);
 }
 
+export const API_TIMEOUT_MS = 30000;
+
+export async function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const WAKE_RETRY_PATHS = new Set(["/auth/login", "/auth/2fa/verify-login"]);
+
 async function request(path, options = {}) {
   const headers = {
     Accept: "application/json",
@@ -84,14 +98,29 @@ async function request(path, options = {}) {
 
   let response;
 
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch {
+  const method = String(options.method || "GET").toUpperCase();
+  const retryable = method === "GET" || WAKE_RETRY_PATHS.has(path);
+  let lastError;
+  for (let attempt = 0; attempt < (retryable ? 2 : 1); attempt += 1) {
+    try {
+      response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+      });
+      lastError = null;
+      break;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0 && retryable && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("nova:server-waking"));
+      }
+    }
+  }
+  if (lastError) {
     throw new Error(
-      "Unable to connect to NOVA server. Check your internet connection."
+      lastError.name === "AbortError"
+        ? "NOVA server is taking too long to respond (it may be waking up). Please try again. / يستغرق خادم NOVA وقتًا طويلًا (ربما يستيقظ الآن)، حاول مجددًا."
+        : "Unable to connect to NOVA server. Check your internet connection. / تعذر الاتصال بخادم NOVA، تحقق من الاتصال."
     );
   }
 
@@ -224,7 +253,7 @@ export async function getCurrentUser() {
 }
 
 async function mfaChallengeRequest(path, challengeToken, payload = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${challengeToken}` },
     body: JSON.stringify(payload),
@@ -239,7 +268,7 @@ async function mfaChallengeRequest(path, challengeToken, payload = {}) {
   return data;
 }
 export async function beginMfaSetup(challengeToken) {
-  const response = await fetch(`${API_BASE_URL}/auth/2fa/setup`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/auth/2fa/setup`, {
     method: "POST", headers: { Authorization: `Bearer ${challengeToken}`, Accept: "application/json" },
   });
   const data = await response.json().catch(() => ({}));
@@ -631,7 +660,7 @@ export async function reviewAccountsInvoice(companyId, invoiceId, decision, note
 
 export async function getAccountsInvoiceFile(companyId, invoiceId) {
   const token = getToken();
-  const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/accounts/${encodeURIComponent(invoiceId)}/file`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/accounts/${encodeURIComponent(invoiceId)}/file`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) throw new Error(`Unable to retrieve invoice file (HTTP ${response.status})`);
@@ -747,7 +776,7 @@ export async function downloadChequeRequestAttachment(companyId, requestId) {
   const headers = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/accounts/cheque-requests/${encodeURIComponent(requestId)}/attachment`, { headers });
+  const response = await fetchWithTimeout(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/accounts/cheque-requests/${encodeURIComponent(requestId)}/attachment`, { headers });
   if (!response.ok) {
     let message = "Unable to download the cheque request attachment.";
     try { const data = await response.json(); message = formatErrorDetail(data.detail || data.message); } catch {}
@@ -1340,7 +1369,7 @@ export async function getDefaultStandardView(companyId, module) {
 export async function createStandardView(companyId, payload) { return postJson(productivityPath(companyId, "/standard-views"), payload); }
 export async function downloadExport(companyId, dataset, format = "xlsx") {
   const token = getToken();
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${API_BASE_URL}${productivityPath(companyId, `/exports/${dataset}?format=${format}`)}`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} },
   );

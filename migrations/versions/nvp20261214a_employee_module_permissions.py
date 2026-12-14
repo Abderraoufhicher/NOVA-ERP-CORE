@@ -48,7 +48,9 @@ def upgrade() -> None:
     op.execute(sa.text("""
         UPDATE company_memberships
         SET role = 'company_admin_limited',
-            can_manage_member_modules = FALSE
+            can_manage_member_modules = FALSE,
+            visible_modules = '[]',
+            editable_modules = '[]'
         WHERE role = 'company_admin'
           AND EXISTS (
               SELECT 1 FROM companies c

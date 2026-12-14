@@ -49,7 +49,7 @@ const copy = {
 
 const normalize = (value) => String(value ?? "").normalize("NFKC").trim().toLocaleLowerCase();
 
-export default function ItemsManagement({ company, language = "ar" }) {
+export default function ItemsManagement({ company, language = "ar", readOnly = false }) {
   const t = { ...copy.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(copy[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const [items, setItems] = useState([]);
@@ -110,6 +110,7 @@ export default function ItemsManagement({ company, language = "ar" }) {
   }, [items, search, sortBy, sortDirection]);
 
   async function persist(nextItems, nextUnits = units, nextCategories = categories) {
+    if (readOnly) return false;
     try {
       const previousById = new Map(items.map((item) => [String(item.id), item]));
       const nextIds = new Set(nextItems.map((item) => String(item.id)));
@@ -156,6 +157,7 @@ export default function ItemsManagement({ company, language = "ar" }) {
   }
 
   function openEdit(item) {
+    if (readOnly) return;
     setEditingId(item.id);
     setItemNo(item.item_no);
     setDescription(item.description);
@@ -169,6 +171,7 @@ export default function ItemsManagement({ company, language = "ar" }) {
 
   async function saveItem(event) {
     event.preventDefault();
+    if (readOnly) return;
     const number = itemNo.trim();
     const details = description.trim();
     const selectedUnit = (customUnit.trim() || unit).trim();
@@ -192,7 +195,7 @@ export default function ItemsManagement({ company, language = "ar" }) {
   }
 
   async function deleteItem(id) {
-    if (!window.confirm(t.confirmDelete)) return;
+    if (readOnly || !window.confirm(t.confirmDelete)) return;
     await persist(items.filter((item) => item.id !== id));
   }
 
@@ -235,7 +238,7 @@ export default function ItemsManagement({ company, language = "ar" }) {
       <section className="nova-items" dir={rtl ? "rtl" : "ltr"}>
         <div className="nova-items-head">
           <div><h2>{(NOVA_MODULE_TITLES[language]?.items || t.title)}</h2><p>{t.subtitle} · {items.length} {t.count}</p></div>
-          {activeTab === "catalog" && <button type="button" className="nova-items-btn primary" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={15}/>{t.create}</button>}
+          {activeTab === "catalog" && !readOnly && <button type="button" className="nova-items-btn primary" onClick={() => { resetForm(); setFormOpen(true); }}><Plus size={15}/>{t.create}</button>}
         </div>
         <div className="nova-items-tabs" role="tablist" aria-label={rtl ? "قسم المنتجات" : "Product views"}>
           <button type="button" role="tab" aria-selected={activeTab === "catalog"} className={activeTab === "catalog" ? "active" : ""} onClick={() => setActiveTab("catalog")}>{t.catalog}</button>
@@ -244,7 +247,7 @@ export default function ItemsManagement({ company, language = "ar" }) {
         {activeTab === "last-price" ? <LastPurchasePrices company={company} items={items} language={language}/> : <>
         {error && <div className="nova-items-error" role="alert">{error}</div>}
         <div className="nova-items-search"><Search size={16}/><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t.search} aria-label={t.search}/></div>
-        {formOpen && <form className="nova-items-form" onSubmit={saveItem}>
+        {!readOnly && formOpen && <form className="nova-items-form" onSubmit={saveItem}>
           <div className="nova-items-grid">
             <div className="nova-items-field"><label>{t.itemNo} *</label><input value={itemNo} onChange={(event) => setItemNo(event.target.value)} maxLength={80} required/></div>
             <div className="nova-items-field"><label>{t.description} *</label><input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={500} required/></div>
@@ -278,7 +281,7 @@ export default function ItemsManagement({ company, language = "ar" }) {
             </tr></thead>
             <tbody>{filteredItems.map((item) => <tr key={item.id}>
               <td><strong>{item.item_no}</strong></td><td>{item.description}</td><td><span className="nova-items-badge">{item.unit}</span></td><td>{item.material_category || item.category || "—"}</td><td><span className="nova-items-badge">{t.active}</span></td>
-              <td><div className="nova-items-actions"><button type="button" className="nova-items-btn" onClick={() => openEdit(item)}><Pencil size={13}/>{t.edit}</button><button type="button" className="nova-items-btn danger" onClick={() => deleteItem(item.id)}><Trash2 size={13}/>{t.remove}</button></div></td>
+              <td>{!readOnly && <div className="nova-items-actions"><button type="button" className="nova-items-btn" onClick={() => openEdit(item)}><Pencil size={13}/>{t.edit}</button><button type="button" className="nova-items-btn danger" onClick={() => deleteItem(item.id)}><Trash2 size={13}/>{t.remove}</button></div>}</td>
             </tr>)}</tbody>
           </table></div>
         )}

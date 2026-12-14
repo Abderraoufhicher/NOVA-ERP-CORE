@@ -48,7 +48,7 @@ export default function SupplierQuotationsDirectory({ company, language = "ar", 
         </select>
         <p style={{margin:"10px 0 0",color:"var(--muted)"}}>{labels.instructions}</p>
       </div>
-      {selected && <QuotationsWorkspace key={selected.id} company={company} rfq={selected} suppliers={suppliers} language={language}/>}
+      {selected && <QuotationsWorkspace key={selected.id} company={company} rfq={selected} suppliers={suppliers} language={language} readOnly={readOnly}/>}
     </>}
   </div>;
 }

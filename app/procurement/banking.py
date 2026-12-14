@@ -613,7 +613,7 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
             JournalEntry.entry_date <= statement.period_end,
         )
     )
-    if reversed_candidate_id is not None:
+    if bank_line.external_reference and reversed_candidate_id is not None:
         reversal_exists = db.scalar(select(JournalEntry.id).where(
             JournalEntry.company_id == company_id,
             JournalEntry.reference_type == "reversal",

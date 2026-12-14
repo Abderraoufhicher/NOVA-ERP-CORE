@@ -134,6 +134,7 @@ class Settings(BaseSettings):
             "https://nova-platform-9imo.onrender.com",
             "https://nova-platform-github-v2.onrender.com",
             "https://nova-erp-core.pages.dev",
+            "https://app.nova-erp.io",
             "https://nova-platform-gitlab-preview.onrender.com",
             "https://nova-design-review-7cg9.onrender.com",
         ]

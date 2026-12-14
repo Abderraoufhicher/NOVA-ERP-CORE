@@ -72,7 +72,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
     </header>
     <div style={{padding:14,border:"1px solid var(--border)",borderRadius:12,background:"var(--surface-2)",fontSize:13,lineHeight:1.7}}>
       <strong>{tr("إدارة المسؤولين والصلاحيات","Gestion des administrateurs et des autorisations","Administrators & permissions")}</strong><br/>
-      {tr("يمكن لمالك الشركة إضافة مسؤولين محدودي الصلاحيات. لا يمكنهم منح ملكية الشركة أو إدارة صلاحيات المسؤولين الآخرين أو الوصول إلى شركات أخرى.","Le propriétaire peut ajouter des administrateurs aux droits limités. Ils ne peuvent pas attribuer la propriété ni gérer les autres administrateurs ou accéder à d’autres entreprises.","The company owner can add limited administrators. They cannot grant company ownership, manage other administrators, or access other companies.")}
+      {tr("يمكن لمدير الشركة منح موظف صلاحية مشاهدة جميع أقسام شركته دون منحه إدارة الشركة. ولا يمكن لأي عضو نقل ملكية الشركة أو الوصول إلى شركة أخرى.","Le responsable peut accorder à un employé la consultation de tous les modules de son entreprise sans lui donner les droits d’administration. Aucun membre ne peut transférer la propriété ni accéder à une autre entreprise.","The company owner can grant an employee visibility across all company modules without granting company administration. Memberships cannot transfer company ownership or access another company.")}
     </div>
     <form onSubmit={submit} style={{display:"grid",gap:10,padding:16,border:"1px solid var(--border)",borderRadius:12,background:"var(--surface)"}}>
       <h3 style={{margin:0,fontSize:16}}><UserPlus size={17} style={{verticalAlign:"middle",marginInlineEnd:7}}/>{tr("إضافة مستخدم أو مسؤول","Ajouter un utilisateur ou administrateur","Add a user or administrator")}</h3>
@@ -111,7 +111,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
     <section style={{display:"grid",gap:8,padding:14,border:"1px solid var(--border)",borderRadius:10,background:"var(--surface)"}}>
       <h3 style={{margin:0,fontSize:15}}>{tr("سجل تغييرات الصلاحيات","Historique des autorisations","Permission change audit")}</h3>
       {permissionAudit.map(row=><div key={row.id} style={{display:"grid",gap:3,padding:"8px 0",borderBottom:"1px solid var(--border)",fontSize:12}}>
-        <strong>{row.action}</strong>
+        <strong>{row.action === "company_full_view_granted" ? tr("منح مشاهدة جميع الأقسام","Accès à tous les modules accordé","Full module visibility granted") : row.action === "company_full_view_revoked" ? tr("سحب مشاهدة جميع الأقسام","Accès à tous les modules retiré","Full module visibility revoked") : row.action}</strong>
         <span>{tr("العضوية","Membre","Membership")}: {row.membership_id} · {tr("المنفذ","Acteur","Actor")}: {row.actor_id}</span>
         <span style={{color:"var(--muted)"}}>{row.created_at ? new Date(row.created_at).toLocaleString() : "—"}</span>
       </div>)}

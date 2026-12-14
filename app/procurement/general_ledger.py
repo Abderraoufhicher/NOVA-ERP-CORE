@@ -1042,13 +1042,27 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
             raise HTTPException(409, "The source sales invoice is no longer awaiting this journal")
     elif row.reference_type == "ar_credit_note":
         from app.procurement.ar_models import ARCreditNote, ARInvoice
-        source_credit_note = db.scalar(select(ARCreditNote).where(ARCreditNote.company_id == company_id, ARCreditNote.id == row.reference_id).with_for_update())
-        if (source_credit_note is None or source_credit_note.status != "pending_post"
+        # Discover the source invoice without a row lock, then lock invoice before credit note.
+        credit_note_probe = db.scalar(select(ARCreditNote).where(
+            ARCreditNote.company_id == company_id,
+            ARCreditNote.id == row.reference_id,
+        ))
+        if credit_note_probe is None:
+            raise HTTPException(409, "The source sales credit note is missing")
+        source_invoice = db.scalar(select(ARInvoice).where(
+            ARInvoice.company_id == company_id,
+            ARInvoice.id == credit_note_probe.invoice_id,
+        ).with_for_update())
+        source_credit_note = db.scalar(select(ARCreditNote).where(
+            ARCreditNote.company_id == company_id,
+            ARCreditNote.id == row.reference_id,
+        ).with_for_update())
+        if (source_credit_note is None or source_credit_note.invoice_id != credit_note_probe.invoice_id
+                or source_credit_note.status != "pending_post"
                 or source_credit_note.journal_entry_id != row.id
                 or source_credit_note.approved_by is None
                 or source_credit_note.approved_by == source_credit_note.created_by):
             raise HTTPException(409, "The source sales credit note is not independently approved for this journal")
-        source_invoice = db.scalar(select(ARInvoice).where(ARInvoice.company_id == company_id, ARInvoice.id == source_credit_note.invoice_id).with_for_update())
         invoice_journal = db.scalar(select(JournalEntry).where(
             JournalEntry.company_id == company_id,
             JournalEntry.id == (source_invoice.journal_entry_id if source_invoice else "__missing__"),

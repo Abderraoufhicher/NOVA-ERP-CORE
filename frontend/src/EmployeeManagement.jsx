@@ -569,10 +569,8 @@ export default function EmployeeManagement({
     isAdmin ||
     (ownMembership?.role === "company_admin_limited" && ownMembership?.can_manage_member_modules);
 
-  const canManage =
-    isAdmin ||
-    ownMembership?.role === "procurement_manager" ||
-    canManageModuleAssignments;
+  const canManageMembers = isAdmin || ownMembership?.role === "procurement_manager";
+  const canManage = canManageMembers || canManageModuleAssignments;
 
   const canDelegateModuleManagement = isAdmin;
 
@@ -972,10 +970,12 @@ export default function EmployeeManagement({
           </p>
         ) : (
           <>
-            <form
-              className="nova-emp-form"
-              onSubmit={handleAdd}
-            >
+            {canManageMembers && (
+              <>
+                <form
+                  className="nova-emp-form"
+                  onSubmit={handleAdd}
+                >
               <div className="nova-emp-field">
                 <label htmlFor="nova-employee-email">
                   {t.email}
@@ -1032,12 +1032,14 @@ export default function EmployeeManagement({
               </button>
             </form>
 
-            <p
-              className="nova-emp-muted"
-              style={{ marginTop: 8 }}
-            >
-              {t.registered} {t.invitation}
-            </p>
+                <p
+                  className="nova-emp-muted"
+                  style={{ marginTop: 8 }}
+                >
+                  {t.registered} {t.invitation}
+                </p>
+              </>
+            )}
 
             <div className="nova-emp-list">
               {members.length === 0 ? (
@@ -1056,8 +1058,7 @@ export default function EmployeeManagement({
                   const canEdit =
                     !isSelf &&
                     member.is_active &&
-                    (isAdmin ||
-                      ["procurement_user", "requester", "viewer"].includes(member.role));
+                    (isAdmin || ownMembership?.role === "procurement_manager");
 
                   const selectedRole =
                     draftRoles[member.id] || member.role;
@@ -1169,7 +1170,7 @@ export default function EmployeeManagement({
                           {member.visible_modules === null && (
                             <span className="nova-emp-small">Legacy role-based access — choose modules to set explicit access.</span>
                           )}
-                          {(isAdmin ? moduleOptions : moduleOptions.filter(([key]) => (ownMembership?.editable_modules || []).includes(key))).map(([key, label]) => {
+                          {moduleOptions.map(([key, label]) => {
                             const draft = moduleDraft(member);
                             return (
                               <div className="nova-emp-module-row" key={key}>

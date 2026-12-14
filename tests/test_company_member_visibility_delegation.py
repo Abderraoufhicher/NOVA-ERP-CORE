@@ -417,3 +417,15 @@ def test_platform_owner_cannot_access_tenant_even_with_membership(member_client,
     assert company_list.status_code == 200
     assert company_list.json() == []
     assert tenant_read.status_code == 403
+
+
+def test_limited_admin_without_delegation_cannot_deactivate_employee(member_client):
+    client, engine, actor_state, company_id, delegated_id, employee_id = member_client
+    employee_membership_id = next_membership_id(engine, company_id, employee_id)
+    actor_state["user"] = load_user(engine, delegated_id)
+
+    response = client.patch(
+        f"/procurement/companies/{company_id}/members/{employee_membership_id}/deactivate"
+    )
+
+    assert response.status_code == 403

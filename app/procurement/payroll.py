@@ -359,7 +359,7 @@ def decide_expense_claim(company_id:str,claim_id:str,payload:ExpenseApproval,use
     row=db.scalar(select(ExpenseClaim).where(ExpenseClaim.company_id==company_id,ExpenseClaim.id==claim_id).with_for_update())
     if row is None: raise HTTPException(404,"Expense claim not found")
     if row.status!="submitted": raise HTTPException(409,"Only submitted expense claims can be approved or rejected")
-    if row.submitted_by==user.id: raise HTTPException(409,"A different authorized manager must review this expense claim")
+    if row.submitted_by==user.id: raise HTTPException(403,"A different authorized manager must review this expense claim")
     if payload.decision=="reject":
         row.status="rejected";row.approved_by=user.id;row.approved_at=datetime.now(timezone.utc)
     else:

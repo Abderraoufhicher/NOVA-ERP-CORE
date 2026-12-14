@@ -92,7 +92,7 @@ def member_client():
 
 
 def test_company_admin_can_delegate_full_company_module_visibility(member_client):
-    client, engine, actor_state, company_id, _delegated_id, employee_id = member_client
+    client, engine, _actor_state, company_id, _delegated_id, employee_id = member_client
 
     response = client.patch(
         f"/procurement/companies/{company_id}/members/"
@@ -123,7 +123,7 @@ def test_delegated_admin_cannot_grant_full_visibility_or_promote_company_admin(m
 
 
 def test_company_admin_cannot_promote_another_member_to_original_admin_role(member_client):
-    client, engine, actor_state, company_id, _delegated_id, employee_id = member_client
+    client, engine, _actor_state, company_id, _delegated_id, employee_id = member_client
     employee_membership_id = next_membership_id(engine, company_id, employee_id)
 
     response = client.patch(

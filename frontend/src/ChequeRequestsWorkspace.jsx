@@ -186,9 +186,12 @@ const statusText = (status, t) => ({
   executed: t.executed,
 }[status] || status || "—");
 
-export default function ChequeRequestsWorkspace({ company, language = "ar" }) {
+export default function ChequeRequestsWorkspace({ company, language = "ar", userRole = "viewer" }) {
   const t = { ...words.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(words[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
+  const canCreate = ["company_admin", "procurement_manager", "procurement_user"].includes(userRole);
+  const canReview = ["company_admin", "procurement_manager"].includes(userRole);
+  const canExecute = ["company_admin", "accounts_manager", "accounts_clerk"].includes(userRole);
   const [requests, setRequests] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [invoiceId, setInvoiceId] = useState("");
@@ -378,7 +381,7 @@ export default function ChequeRequestsWorkspace({ company, language = "ar" }) {
       {error && <div className="nova-cheques-alert" role="alert">{error}</div>}
       {notice && <div className="nova-cheques-alert success" role="status">{notice}</div>}
 
-      {invoices.length > 0 && <form className="nova-cheques-panel" onSubmit={createRequest}>
+      {canCreate && invoices.length > 0 && <form className="nova-cheques-panel" onSubmit={createRequest}>
         <strong>{t.create}</strong>
         <div className="nova-cheques-form">
           <label className="nova-cheques-field full">{t.invoice}
@@ -431,14 +434,14 @@ export default function ChequeRequestsWorkspace({ company, language = "ar" }) {
                 {item.attachment && <div className="nova-cheques-attachment"><Paperclip size={12}/>{item.attachment.filename}</div>}
               </td>
               <td>
-                {item.status === "pending_procurement_approval" && <div className="nova-cheques-inline">
+                {item.status === "pending_procurement_approval" && canReview && <div className="nova-cheques-inline">
                   <input value={reviewNotes[item.id] || ""} onChange={(event) => setReviewNotes((current) => ({ ...current, [item.id]: event.target.value }))} placeholder={t.reviewHint}/>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <button type="button" className="primary" disabled={busy} onClick={() => review(item, "approve")}><Check size={13}/>{t.approve}</button>
                     <button type="button" disabled={busy || !(reviewNotes[item.id] || "").trim()} onClick={() => review(item, "reject")}><X size={13}/>{t.reject}</button>
                   </div>
                 </div>}
-                {item.status === "approved" && <div className="nova-cheques-inline">
+                {item.status === "approved" && canExecute && <div className="nova-cheques-inline">
                   <input value={execution[item.id]?.cheque_number || ""} onChange={(event) => setExecution((current) => ({ ...current, [item.id]: { ...current[item.id], cheque_number: event.target.value } }))} placeholder={t.chequeHint}/>
                   <input value={execution[item.id]?.note || ""} onChange={(event) => setExecution((current) => ({ ...current, [item.id]: { ...current[item.id], note: event.target.value } }))} placeholder={t.executionNote}/>
                   <button type="button" className="primary" disabled={busy} onClick={() => execute(item)}><Check size={13}/>{t.execute}</button>

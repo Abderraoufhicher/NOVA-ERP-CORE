@@ -25,6 +25,7 @@ from app.procurement.bank_models import BankAccount
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
 from app.procurement.tax_calculator import calculate_tax
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/receivables", tags=["Accounts Receivable"])
 READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
@@ -1285,3 +1286,6 @@ def customer_statement(company_id: str, customer_id: str, from_date: date | None
         } for x in visible],
         "note": "Opening and closing balances are reported separately by transaction currency. Posted invoices, receipts, credit notes and their posted reversals are included.",
     }
+
+
+router.dependencies.append(Depends(require_company_module_access("accounts_receivable")))

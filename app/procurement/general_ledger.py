@@ -22,6 +22,7 @@ from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/ledger", tags=["General Ledger"])
 READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
@@ -3126,3 +3127,6 @@ def tax_summary(company_id: str, from_date: date, to_date: date,
         "net_tax_position": str(output_tax - recoverable_tax),
         "scope": "Posted general-ledger tax-control accounts only",
         "disclaimer": "Management summary only. Tax codes, jurisdiction-specific rules, filing formats, e-invoicing, and legal compliance are not implemented."}
+
+
+router.dependencies.append(Depends(require_company_module_access("general_ledger")))

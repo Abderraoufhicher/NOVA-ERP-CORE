@@ -41,6 +41,7 @@ from app.procurement.inventory_costing import _company_currency, _assert_cost_tr
 from app.procurement.purchase_orders import PurchaseOrder
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/accounts", tags=["Accounts"])
 
@@ -4092,3 +4093,6 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     db.commit()
     db.refresh(row)
     return _cheque_out(db, row)
+
+
+router.dependencies.append(Depends(require_company_module_access("accounts")))

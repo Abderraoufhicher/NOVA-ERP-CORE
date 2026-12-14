@@ -23,7 +23,7 @@ from app.auth_2fa import router as auth_2fa_router
 from app.models import UserSecurity  # noqa: F401
 from app.company_registration import router as company_registration_router
 from app.token_router import router as token_router
-from app.procurement.router import router as procurement_router, require_company_module_access
+from app.procurement.router import router as procurement_router, require_company_module_access, has_company_module_write_permission
 from app.procurement.agent_service import router as agent_service_router
 from app.procurement.members import router as members_router
 from app.procurement.hr_workflow import router as hr_workflow_router
@@ -492,6 +492,10 @@ def create_product(
     ),
     db: Session = Depends(get_db),
 ):
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        raise HTTPException(status_code=403, detail="The platform owner cannot inspect or manage private business records.")
+
     store = db.get(Store, store_id)
 
     if not store:
@@ -730,8 +734,10 @@ def admin_approve_store(
     "/agents/events",
     response_model=list[AgentEventOut],
     tags=["Procurement Agents"],
+    dependencies=[Depends(require_company_module_access("agents"))],
 )
 def list_agent_events(
+    request: Request,
     company_id: str | None = None,
     since: datetime | None = None,
     event_type: str | None = None,
@@ -744,18 +750,25 @@ def list_agent_events(
     if owner_email and (user.email or "").strip().lower() == owner_email:
         raise HTTPException(status_code=403, detail="The platform owner cannot access private company events.")
     set_actor_context(db, user.id)
-    memberships_query = select(CompanyMembership.company_id).where(
-        CompanyMembership.user_id == user.id,
-        CompanyMembership.is_active.is_(True),
-        CompanyMembership.role.in_(
-            ("company_admin", "procurement_manager", "procurement_user")
-        ),
-    )
-    if company_id:
-        memberships_query = memberships_query.where(
-            CompanyMembership.company_id == company_id
+    memberships = db.scalars(
+        select(CompanyMembership).where(
+            CompanyMembership.user_id == user.id,
+            CompanyMembership.is_active.is_(True),
         )
-    company_ids = list(db.scalars(memberships_query).all())
+    ).all()
+    legacy_agent_roles = {"company_admin", "procurement_manager", "procurement_user"}
+    company_ids = [
+        membership.company_id
+        for membership in memberships
+        if (
+            membership.role in legacy_agent_roles
+            and membership.visible_modules is None
+        )
+        or membership.role == "company_admin_limited"
+        or "agents" in (membership.visible_modules or [])
+    ]
+    if company_id:
+        company_ids = [item for item in company_ids if item == company_id]
     if company_id and not company_ids:
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
     if not company_ids:
@@ -765,7 +778,12 @@ def list_agent_events(
     # company in its own transaction instead of relying on a broad IN query.
     events = []
     for authorized_company_id in company_ids:
-        set_tenant_context(db, authorized_company_id)
+        require_company_module_access("agents")(
+            request=request,
+            company_id=authorized_company_id,
+            db=db,
+            user=user,
+        )
         query = select(AgentEvent).where(
             AgentEvent.company_id == authorized_company_id
         )
@@ -808,6 +826,7 @@ def list_agent_events(
 )
 def ingest_agent_event(
     payload: AgentEventCreate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -815,6 +834,12 @@ def ingest_agent_event(
     owner_email = (settings.nova_platform_owner_email or "").strip().lower()
     if owner_email and (user.email or "").strip().lower() == owner_email:
         raise HTTPException(status_code=403, detail="The platform owner cannot access private company events.")
+    require_company_module_access("agents")(
+        request=request,
+        company_id=payload.company_id,
+        db=db,
+        user=user,
+    )
     set_actor_context(db, user.id)
     membership = db.scalar(
         select(CompanyMembership).where(
@@ -823,8 +848,9 @@ def ingest_agent_event(
             CompanyMembership.is_active.is_(True),
         )
     )
-    if membership is None or membership.role not in (
-        "company_admin", "procurement_manager", "procurement_user"
+    if membership is None or (
+        membership.role not in ("company_admin", "procurement_manager", "procurement_user")
+        and not has_company_module_write_permission(db, payload.company_id, "agents")
     ):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
 

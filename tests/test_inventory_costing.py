@@ -13,20 +13,30 @@ import app.main  # noqa: F401 - register all ORM models
 from app.db import Base
 from app.models import User
 from app.procurement.models import Company
+from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine, ChequeRequest, ChequeRequestAttachment
+from app.procurement.purchase_orders import PurchaseOrderItem
+from app.procurement.manual_purchase_orders import ManualPurchaseOrderItem
 from app.procurement import inventory
 from app.procurement import inventory_costing
-from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments
+from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments, inventory_bins
 from app.procurement.inventory_models import (
     InventoryBin,
     InventoryBalance,
     InventoryItem,
     InventoryMovement,
-    InventoryBalance,
     InventoryValuationBalance,
     InventoryCostTransaction,
+    InventoryCostAdjustment,
+    InventoryWACReplayAdjustment,
+    InventoryInvoiceCostSettlement,
     InventoryWarehouse,
     InventorySerial,
     InventoryMovementTracking,
+    InventoryLotBalance,
+    InventoryReceipt,
+    InventoryReceiptLine,
+    ManualInventoryReceipt,
+    ManualInventoryReceiptLine,
 )
 from app.procurement.inventory_costing import (
     receive_cost,
@@ -34,6 +44,165 @@ from app.procurement.inventory_costing import (
     transfer_cost,
     return_cost,
 )
+
+
+def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
+    expected = {
+        ChequeRequestAttachment: {
+            "fk_cheque_attachment_company_request": ("company_id", "cheque_request_id"),
+        },
+        AccountsInvoiceLine: {
+            "fk_accounts_invoice_line_company_invoice_po": ("company_id", "invoice_id", "purchase_order_id"),
+            "fk_accounts_invoice_line_company_invoice_manual_po": ("company_id", "invoice_id", "manual_purchase_order_id"),
+            "fk_accounts_invoice_line_company_po_line": ("company_id", "purchase_order_id", "purchase_order_item_id"),
+            "fk_accounts_invoice_line_company_manual_po_line": ("company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"),
+        },
+        InventoryReceipt: {
+            "fk_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
+        },
+        InventoryReceiptLine: {
+            "fk_inventory_receipt_line_company_receipt_order": ("company_id", "receipt_id", "purchase_order_id"),
+            "fk_inventory_receipt_line_company_item": ("company_id", "item_id"),
+            "fk_inventory_receipt_line_company_order_po_item": ("company_id", "purchase_order_id", "purchase_order_item_id"),
+        },
+        ManualInventoryReceipt: {
+            "fk_manual_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
+        },
+        ManualInventoryReceiptLine: {
+            "fk_manual_inventory_receipt_line_company_receipt_order": ("company_id", "receipt_id", "purchase_order_id"),
+            "fk_manual_inventory_receipt_line_company_item": ("company_id", "item_id"),
+            "fk_manual_inventory_receipt_line_company_order_po_item": ("company_id", "purchase_order_id", "purchase_order_item_id"),
+        },
+        InventoryMovement: {
+            "fk_inventory_movement_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_movement_company_item": ("company_id", "item_id"),
+            "fk_inventory_movement_company_warehouse_bin": ("company_id", "warehouse_id", "bin_id"),
+            "fk_inventory_movement_company_receipt_line": ("company_id", "receipt_line_id"),
+            "fk_inventory_movement_company_manual_receipt_line": ("company_id", "source_receipt_line_id"),
+        },
+        InventoryMovementTracking: {
+            "fk_inventory_movement_tracking_company_movement": ("company_id", "movement_id"),
+        },
+        InventoryBalance: {
+            "fk_inventory_balance_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_balance_company_item": ("company_id", "item_id"),
+            "fk_inventory_balance_company_warehouse_bin": ("company_id", "warehouse_id", "bin_id"),
+        },
+        InventoryValuationBalance: {
+            "fk_inventory_valuation_company_item": ("company_id", "item_id"),
+            "fk_inventory_valuation_company_warehouse": ("company_id", "warehouse_id"),
+        },
+        InventoryCostTransaction: {
+            "fk_inventory_cost_company_item": ("company_id", "item_id"),
+            "fk_inventory_cost_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_cost_company_movement": ("company_id", "movement_id"),
+            "fk_inventory_cost_company_reference_movement": ("company_id", "reference_movement_id"),
+            "fk_inventory_cost_company_journal_entry": ("company_id", "journal_entry_id"),
+        },
+        InventoryCostAdjustment: {
+            "fk_inventory_cost_adjustment_company_item": ("company_id", "item_id"),
+            "fk_inventory_cost_adjustment_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_cost_adjustment_company_invoice": ("company_id", "invoice_id"),
+            "fk_inventory_cost_adjustment_company_invoice_line": ("company_id", "invoice_id", "invoice_line_id"),
+            "fk_inventory_cost_adjustment_company_journal": ("company_id", "journal_entry_id"),
+        },
+        InventoryInvoiceCostSettlement: {
+            "fk_inventory_invoice_settlement_company_invoice": ("company_id", "invoice_id"),
+            "fk_inventory_invoice_settlement_company_invoice_line": ("company_id", "invoice_id", "invoice_line_id"),
+            "fk_inventory_invoice_settlement_company_item": ("company_id", "item_id"),
+            "fk_inventory_invoice_settlement_company_journal": ("company_id", "journal_entry_id"),
+            "fk_inventory_invoice_settlement_company_po": ("company_id", "purchase_order_id"),
+            "fk_inventory_invoice_settlement_company_po_line": ("company_id", "purchase_order_id", "purchase_order_item_id"),
+            "fk_inventory_invoice_settlement_company_manual_po": ("company_id", "manual_purchase_order_id"),
+            "fk_inventory_invoice_settlement_company_manual_po_line": ("company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"),
+        },
+        InventoryLotBalance: {
+            "fk_inventory_lot_balance_company_warehouse": ("company_id", "warehouse_id"),
+            "fk_inventory_lot_balance_company_item": ("company_id", "item_id"),
+            "fk_inventory_lot_balance_company_warehouse_bin": ("company_id", "warehouse_id", "bin_id"),
+            "fk_inventory_lot_balance_company_item_lot": ("company_id", "item_id", "lot_id"),
+        },
+        InventorySerial: {
+            "fk_inventory_serial_company_item": ("company_id", "item_id"),
+            "fk_inventory_serial_company_lot": ("company_id", "lot_id"),
+            "fk_inventory_serial_company_item_lot": ("company_id", "item_id", "lot_id"),
+            "fk_inventory_serial_company_current_warehouse": ("company_id", "current_warehouse_id"),
+            "fk_inventory_serial_company_current_warehouse_bin": ("company_id", "current_warehouse_id", "current_bin_id"),
+            "fk_inventory_serial_company_last_movement": ("company_id", "last_movement_id"),
+        },
+        InventoryWACReplayAdjustment: {
+            "fk_inventory_wac_replay_company_item": ("company_id", "item_id"),
+            "fk_inventory_wac_replay_company_invoice": ("company_id", "invoice_id"),
+            "fk_inventory_wac_replay_company_invoice_line": ("company_id", "invoice_id", "invoice_line_id"),
+            "fk_inventory_wac_replay_company_journal": ("company_id", "journal_entry_id"),
+        },
+    }
+
+    for model, required in expected.items():
+        actual = {
+            constraint.name: tuple(constraint.column_keys)
+            for constraint in model.__table__.foreign_key_constraints
+        }
+        for name, columns in required.items():
+            assert actual.get(name) == columns, (model.__name__, name, actual.get(name))
+
+
+
+def test_receipt_headers_expose_exact_order_unique_keys():
+    for model, expected in (
+        (InventoryReceipt, ("company_id", "id", "purchase_order_id")),
+        (ManualInventoryReceipt, ("company_id", "id", "purchase_order_id")),
+    ):
+        uniques = {
+            tuple(constraint.columns.keys())
+            for constraint in model.__table__.constraints
+            if constraint.__class__.__name__ == "UniqueConstraint"
+        }
+        assert expected in uniques
+
+    assert InventoryReceiptLine.__table__.c.purchase_order_id.nullable is False
+    assert ManualInventoryReceiptLine.__table__.c.purchase_order_id.nullable is False
+
+
+def test_invoice_and_settlement_po_source_schema_is_exact_and_tenant_scoped():
+    invoice_uniques = {
+        tuple(constraint.columns.keys())
+        for constraint in AccountsInvoice.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert ("company_id", "id", "purchase_order_id") in invoice_uniques
+    assert ("company_id", "id", "manual_purchase_order_id") in invoice_uniques
+
+    for model, expected in (
+        (PurchaseOrderItem, ("company_id", "purchase_order_id", "id")),
+        (ManualPurchaseOrderItem, ("company_id", "purchase_order_id", "id")),
+    ):
+        uniques = {
+            tuple(constraint.columns.keys())
+            for constraint in model.__table__.constraints
+            if constraint.__class__.__name__ == "UniqueConstraint"
+        }
+        assert expected in uniques
+
+    cheque_request_uniques = {
+        tuple(constraint.columns.keys())
+        for constraint in ChequeRequest.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert ("company_id", "id") in cheque_request_uniques
+
+    invoice_line_checks = {
+        constraint.name for constraint in AccountsInvoiceLine.__table__.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    assert "ck_accounts_invoice_line_exactly_one_po_source" in invoice_line_checks
+
+    settlement_checks = {
+        constraint.name for constraint in InventoryInvoiceCostSettlement.__table__.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    assert "ck_inventory_invoice_settlement_exactly_one_po_source" in settlement_checks
+    assert "ck_inventory_invoice_settlement_legacy_line_matches_source" in settlement_checks
 
 
 @pytest.fixture
@@ -510,14 +679,14 @@ def test_final_serial_reservation_release_defaults_to_only_remaining_serials(cos
     db.flush()
     db.add_all([
         InventoryMovementTracking(
-            company_id=ctx["company"].id, movement_id=reservation.id,
+            company_id=ctx["company"].id, item_id=item.id, movement_id=reservation.id,
             serial_id=serial.id, quantity=Decimal("1"),
         )
         for serial in serials
     ])
     serials[0].status = "in_stock"
     db.add(InventoryMovementTracking(
-        company_id=ctx["company"].id, movement_id=first_release.id,
+        company_id=ctx["company"].id, item_id=item.id, movement_id=first_release.id,
         serial_id=serials[0].id, quantity=Decimal("1"),
     ))
     final_release = movement(ctx, warehouse, "stock_reservation_release", Decimal("1"))
@@ -896,6 +1065,150 @@ def test_valuation_seed_replay_rejects_inconsistent_source_and_cost_records():
     assert exc.value.status_code == 409
 
 
+def test_tracking_history_never_joins_a_foreign_company_movement(costing_db, monkeypatch):
+    ctx = costing_db
+    db = ctx["db"]
+    foreign_company = Company(
+        name="Foreign Inventory Company",
+        country="AE",
+        currency="AED",
+    )
+    db.add(foreign_company)
+    db.flush()
+    foreign_warehouse = InventoryWarehouse(
+        company_id=foreign_company.id,
+        warehouse_code="FOREIGN-TRACK",
+        name="Foreign tracking warehouse",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    foreign_item = InventoryItem(
+        company_id=foreign_company.id,
+        sku="FOREIGN-TRACK-ITEM",
+        name="Foreign tracking item",
+        unit="EA",
+        minimum_stock=Decimal("0"),
+        tracking_mode="lot",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    db.add_all([foreign_warehouse, foreign_item])
+    db.flush()
+    foreign_serial = InventorySerial(
+        company_id=foreign_company.id,
+        item_id=foreign_item.id,
+        serial_number="FOREIGN-SERIAL-001",
+        current_warehouse_id=foreign_warehouse.id,
+        status="in_stock",
+        created_by=ctx["user"].id,
+    )
+    db.add(foreign_serial)
+    db.flush()
+    foreign_movement = InventoryMovement(
+        company_id=foreign_company.id,
+        warehouse_id=foreign_warehouse.id,
+        item_id=foreign_item.id,
+        movement_type="receipt",
+        quantity=Decimal("1"),
+        created_by=ctx["user"].id,
+    )
+    db.add(foreign_movement)
+    db.flush()
+
+    # Simulate a corrupted/malicious cross-tenant tracking reference.
+    db.add(
+        InventoryMovementTracking(
+            company_id=ctx["company"].id,
+            item_id=foreign_item.id,
+            movement_id=foreign_movement.id,
+            serial_id=foreign_serial.id,
+            quantity=Decimal("1"),
+        )
+    )
+    db.commit()
+
+    monkeypatch.setattr(
+        inventory_tracking,
+        "check_membership",
+        lambda *args, **kwargs: None,
+    )
+    rows = inventory_tracking.list_inventory_tracking_history(
+        ctx["company"].id,
+        user=ctx["user"],
+        db=db,
+    )
+    assert rows == []
+
+
+def test_foreign_company_balance_does_not_block_bin_deactivation(costing_db, monkeypatch):
+    ctx = costing_db
+    db = ctx["db"]
+    company_id = ctx["company"].id
+    target_bin = InventoryBin(
+        company_id=company_id,
+        warehouse_id=ctx["warehouses"][0].id,
+        bin_code="NONDEFAULT",
+        name="Non-default bin",
+        is_default=False,
+        is_active=True,
+        created_by=ctx["user"].id,
+    )
+    foreign_company = Company(
+        name="Foreign Bin Balance Company",
+        country="AE",
+        currency="AED",
+    )
+    db.add_all([target_bin, foreign_company])
+    db.flush()
+    foreign_warehouse = InventoryWarehouse(
+        company_id=foreign_company.id,
+        warehouse_code="FOREIGN-BIN-BALANCE",
+        name="Foreign balance warehouse",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    foreign_item = InventoryItem(
+        company_id=foreign_company.id,
+        sku="FOREIGN-BIN-BALANCE-ITEM",
+        name="Foreign balance item",
+        unit="EA",
+        minimum_stock=Decimal("0"),
+        tracking_mode="none",
+        created_by=ctx["user"].id,
+        is_active=True,
+    )
+    db.add_all([foreign_warehouse, foreign_item])
+    db.flush()
+    db.add(
+        InventoryBalance(
+            company_id=foreign_company.id,
+            warehouse_id=foreign_warehouse.id,
+            item_id=foreign_item.id,
+            bin_id=target_bin.id,
+            quantity=Decimal("5"),
+        )
+    )
+    db.commit()
+
+    monkeypatch.setattr(
+        inventory_bins,
+        "check_membership",
+        lambda *args, **kwargs: None,
+    )
+    result = inventory_bins.update_bin(
+        company_id,
+        target_bin.id,
+        inventory_bins.BinUpdate(
+            name="Non-default bin",
+            is_active=False,
+            is_default=False,
+        ),
+        user=ctx["user"],
+        db=db,
+    )
+    assert result.is_active is False
+
+
 def test_stock_adjustment_replay_requires_same_resolved_bin():
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
@@ -1070,3 +1383,130 @@ def test_receipt_supplier_delivery_note_is_trimmed_and_blank_becomes_null():
     assert inventory.ReceiptCreate(
         **base, supplier_delivery_note="   "
     ).supplier_delivery_note is None
+
+def test_inventory_receipt_movements_must_reference_the_same_company_item():
+    from app.procurement.inventory_models import InventoryMovement, InventoryReceiptLine, ManualInventoryReceiptLine
+
+    movement_fks = {
+        constraint.name: (
+            tuple(element.parent.name for element in constraint.elements),
+            tuple(element.column.name for element in constraint.elements),
+        )
+        for constraint in InventoryMovement.__table__.foreign_key_constraints
+    }
+    assert movement_fks["fk_inventory_movement_receipt_line_item"] == (
+        ("company_id", "receipt_line_id", "item_id"),
+        ("company_id", "id", "item_id"),
+    )
+    assert movement_fks["fk_inventory_movement_manual_receipt_line_item"] == (
+        ("company_id", "source_receipt_line_id", "item_id"),
+        ("company_id", "id", "item_id"),
+    )
+    for table, expected_name in (
+        (InventoryReceiptLine.__table__, "uq_inventory_receipt_line_company_item"),
+        (ManualInventoryReceiptLine.__table__, "uq_manual_inventory_receipt_line_company_item"),
+    ):
+        assert any(
+            constraint.name == expected_name
+            and tuple(constraint.columns.keys()) == ("company_id", "id", "item_id")
+            for constraint in table.constraints
+        )
+
+def test_receipt_lines_enforce_positive_quantities_and_one_line_per_po_item():
+    for table, check_name, unique_name in (
+        (
+            InventoryReceiptLine.__table__,
+            "ck_inventory_receipt_line_quantity_positive",
+            "uq_inventory_receipt_line_receipt_po_item",
+        ),
+        (
+            ManualInventoryReceiptLine.__table__,
+            "ck_manual_inventory_receipt_line_quantity_positive",
+            "uq_manual_inventory_receipt_line_receipt_po_item",
+        ),
+    ):
+        checks = {
+            constraint.name: str(constraint.sqltext)
+            for constraint in table.constraints
+            if constraint.__class__.__name__ == "CheckConstraint"
+        }
+        assert checks[check_name] == "quantity > 0"
+        uniques = {
+            constraint.name: tuple(constraint.columns.keys())
+            for constraint in table.constraints
+            if constraint.__class__.__name__ == "UniqueConstraint"
+        }
+        assert uniques[unique_name] == (
+            "company_id", "receipt_id", "purchase_order_item_id"
+        )
+
+
+
+def test_inventory_movement_tracking_is_bound_to_the_exact_item():
+    from app.procurement.inventory_models import (
+        InventoryMovement,
+        InventoryMovementTracking,
+        InventoryLot,
+        InventorySerial,
+        InventoryCostTransaction,
+    )
+
+    def foreign_keys(table):
+        return {
+            constraint.name: (
+                tuple(element.parent.name for element in constraint.elements),
+                tuple(element.column.name for element in constraint.elements),
+            )
+            for constraint in table.foreign_key_constraints
+        }
+
+    assert "item_id" in InventoryMovementTracking.__table__.columns
+    assert InventoryMovement.__table__.constraints
+    assert any(
+        index.name == "uq_inventory_movement_company_item_id"
+        and tuple(column.name for column in index.columns) == ("company_id", "id", "item_id")
+        and index.unique
+        for index in InventoryMovement.__table__.indexes
+    )
+    assert any(
+        index.name == "uq_inventory_serial_company_item_id"
+        and tuple(column.name for column in index.columns) == ("company_id", "item_id", "id")
+        and index.unique
+        for index in InventorySerial.__table__.indexes
+    )
+
+    assert any(
+        index.name == "uq_inventory_movement_company_warehouse_item_id"
+        and tuple(column.name for column in index.columns) == ("company_id", "id", "warehouse_id", "item_id")
+        and index.unique
+        for index in InventoryMovement.__table__.indexes
+    )
+
+    cost_fks = foreign_keys(InventoryCostTransaction.__table__)
+    assert cost_fks["fk_inventory_cost_company_movement_location_item"] == (
+        ("company_id", "movement_id", "warehouse_id", "item_id"),
+        ("company_id", "id", "warehouse_id", "item_id"),
+    )
+    assert cost_fks["fk_inventory_cost_company_reference_movement_item"] == (
+        ("company_id", "reference_movement_id", "item_id"),
+        ("company_id", "id", "item_id"),
+    )
+
+    tracking_fks = foreign_keys(InventoryMovementTracking.__table__)
+    assert tracking_fks["fk_inventory_movement_tracking_company_movement_item"] == (
+        ("company_id", "movement_id", "item_id"),
+        ("company_id", "id", "item_id"),
+    )
+    assert tracking_fks["fk_inventory_movement_tracking_company_item_lot"] == (
+        ("company_id", "item_id", "lot_id"),
+        ("company_id", "item_id", "id"),
+    )
+    assert tracking_fks["fk_inventory_movement_tracking_company_item_serial"] == (
+        ("company_id", "item_id", "serial_id"),
+        ("company_id", "item_id", "id"),
+    )
+    assert any(
+        constraint.name == "uq_inventory_lot_company_item_id"
+        and tuple(constraint.columns.keys()) == ("company_id", "item_id", "id")
+        for constraint in InventoryLot.__table__.constraints
+    )

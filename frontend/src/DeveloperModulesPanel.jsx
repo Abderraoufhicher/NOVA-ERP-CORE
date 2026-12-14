@@ -115,6 +115,40 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
   },[company?.id,t.error,titleOverride,categoryFilter]);
   useEffect(()=>{load();},[load]);
 
+  async function createStarterModule(){
+    if(!company?.id || !categoryFilter || modules.length || busy) return;
+    const templates = {
+      production: {
+        name: ar ? "أوامر الإنتاج" : fr ? "Ordres de production" : "Production Orders",
+        description: ar ? "متابعة أوامر التصنيع والكميات والمواعيد والحالة." : fr ? "Suivi des ordres, quantités, échéances et statuts de fabrication." : "Track manufacturing orders, quantities, due dates and status.",
+        fields: [["order_number","رقم أمر الإنتاج","Production order","text",true],["product","المنتج","Product","text",true],["planned_quantity","الكمية المخططة","Planned quantity","number",true],["produced_quantity","الكمية المنجزة","Completed quantity","number",false],["start_date","تاريخ البدء","Start date","date",false],["due_date","تاريخ التسليم","Due date","date",false],["status","الحالة","Status","select",true]]
+      },
+      quality: {
+        name: ar ? "فحوصات الجودة" : fr ? "Contrôles qualité" : "Quality Inspections",
+        description: ar ? "تسجيل نتائج الفحص والعيوب والإجراءات التصحيحية." : fr ? "Enregistrer les inspections, défauts et actions correctives." : "Record inspections, defects and corrective actions.",
+        fields: [["inspection_number","رقم الفحص","Inspection number","text",true],["item","المنتج أو المادة","Item or product","text",true],["inspector","المفتش","Inspector","text",false],["inspection_date","تاريخ الفحص","Inspection date","date",true],["result","نتيجة الفحص","Inspection result","select",true],["defects","العيوب المكتشفة","Defects found","text",false],["corrective_action","الإجراء التصحيحي","Corrective action","text",false]]
+      },
+      customerService: {
+        name: ar ? "تذاكر خدمة العملاء" : fr ? "Tickets du service client" : "Customer Service Tickets",
+        description: ar ? "متابعة استفسارات العملاء وشكاواهم وأولويات المعالجة." : fr ? "Suivi des demandes, réclamations et priorités clients." : "Track customer requests, complaints and resolution priorities.",
+        fields: [["ticket_number","رقم التذكرة","Ticket number","text",true],["customer","العميل","Customer","text",true],["subject","الموضوع","Subject","text",true],["details","التفاصيل","Details","text",false],["priority","الأولوية","Priority","select",true],["status","الحالة","Status","select",true],["assigned_to","المسؤول","Assigned to","text",false],["resolution","الحل","Resolution","text",false]]
+      }
+    };
+    const template = templates[categoryFilter];
+    if(!template) return;
+    setBusy(true);setError("");setMessage("");
+    try{
+      const fields = template.fields.map(([key,arLabel,enLabel,type,required])=>({
+        key, label: ar ? arLabel : fr ? enLabel : enLabel, type, required,
+        options: type === "select" ? (key === "result" ? ["مقبول","مرفوض","قيد المراجعة"] : key === "priority" ? ["منخفضة","متوسطة","عالية","عاجلة"] : ["جديد","قيد التنفيذ","مكتمل","متوقف"]) : []
+      }));
+      await createCompanyDeveloperModule(company.id,{name:template.name,description:template.description,fields});
+      setMessage(ar ? "تم إنشاء الوحدة الأساسية بنجاح." : fr ? "Le module de base a été créé." : "Starter module created successfully.");
+      await load();
+    }catch(e){setError(e.message||t.error);}
+    finally{setBusy(false);}
+  }
+
   function updateField(index,patch){
     setFields(current=>current.map((field,i)=>i===index?{...field,...patch}:field));
   }
@@ -255,6 +289,12 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
       <button type="button" className={isHRWorkspace ? "nova-emp-btn" : undefined} onClick={load} disabled={busy}><RefreshCw size={14}/>{t.refresh}</button>
     </div>
     {!isHRWorkspace && <p className="nova-developer-meta">{t.hint}</p>}
+    {categoryFilter && modules.length === 0 && (
+      <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",padding:12,border:"1px solid var(--border,rgba(130,130,150,.2))",borderRadius:10}}>
+        <span style={{fontSize:13,flex:1,minWidth:180}}>{ar ? "لا توجد وحدة لهذا القسم بعد. أنشئ قالباً عملياً جاهزاً ثم ابدأ بإضافة السجلات." : fr ? "Aucun module pour cette section. Créez un modèle prêt à l'emploi puis ajoutez vos enregistrements." : "No module exists for this section yet. Create a ready-to-use template, then add records."}</span>
+        <button type="button" className="primary" onClick={createStarterModule} disabled={busy}>{busy ? t.loading || "…" : (ar ? "إنشاء الوحدة الأساسية" : fr ? "Créer le module de base" : "Create starter module")}</button>
+      </div>
+    )}
     {!isHRWorkspace && <form onSubmit={create} style={{display:"grid",gap:10}}>
       <input required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)} aria-label={t.name} placeholder={t.name}/>
       <input maxLength={1000} value={description} onChange={e=>setDescription(e.target.value)} placeholder={t.desc}/>

@@ -50,9 +50,6 @@ class Settings(BaseSettings):
     # Platform owner receives company registration approval requests.
     nova_platform_owner_email: str | None = None
 
-    # API documentation is disabled by default; enable only in trusted environments.
-    api_docs_enabled: bool = False
-
     # Brevo
     brevo_api_key: str | None = None
 

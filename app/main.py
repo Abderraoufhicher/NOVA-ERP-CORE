@@ -710,6 +710,10 @@ def admin_approve_store(
     user: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        raise HTTPException(status_code=403, detail="The platform owner cannot inspect or manage private business records.")
+
     store = db.get(Store, store_id)
 
     if not store:

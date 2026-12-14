@@ -324,7 +324,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
     </tr></thead><tbody>{filtered.map(x => <tr key={x.id} className={selected.includes(x.id) ? "selected" : ""}>
       <td><input type="checkbox" checked={selected.includes(x.id)} onChange={e => setSelected(v => e.target.checked ? [...v,x.id] : v.filter(id => id !== x.id))}/></td>
       <td><button className="nv-link" type="button" onClick={() => setDetail(x)}>{x.supplier_code || t.noCode}</button></td>
-      <td>{x.name || t.noCode}</td><td>{editingOrgId === x.id ? <span style={{display:"inline-flex",gap:4,alignItems:"center"}}><input aria-label={t.org} value={organizationDraft} onChange={e=>setOrganizationDraft(e.target.value)} maxLength={100} style={{width:130}} onKeyDown={e=>{if(e.key==="Enter")saveOrganizationNumber(x);if(e.key==="Escape")setEditingOrgId("");}}/><button type="button" disabled={savingOrg} onClick={()=>saveOrganizationNumber(x)}>{savingOrg?"…":t.save}</button><button type="button" disabled={savingOrg} onClick={()=>setEditingOrgId("")}>×</button></span> : <button type="button" className="nv-link" onClick={()=>{setEditingOrgId(x.id);setOrganizationDraft(x.organization_number||"");}} title={rtl?"انقر لتعديل رقم المؤسسة":language==="fr"?"Cliquer pour modifier":"Click to edit"}>{x.organization_number || t.noCode}</button>}</td><td>{x.is_active === false ? (rtl ? "موقوف" : language === "fr" ? "Bloqué" : "On hold") : (rtl ? "لا" : language === "fr" ? "Non" : "No")}</td>
+      <td>{x.name || t.noCode}</td><td>{!readOnly && editingOrgId === x.id ? <span style={{display:"inline-flex",gap:4,alignItems:"center"}}><input aria-label={t.org} value={organizationDraft} onChange={e=>setOrganizationDraft(e.target.value)} maxLength={100} style={{width:130}} onKeyDown={e=>{if(e.key==="Enter")saveOrganizationNumber(x);if(e.key==="Escape")setEditingOrgId("");}}/><button type="button" disabled={savingOrg} onClick={()=>saveOrganizationNumber(x)}>{savingOrg?"…":t.save}</button><button type="button" disabled={savingOrg} onClick={()=>setEditingOrgId("")}>×</button></span> : {readOnly ? (x.organization_number || t.noCode) : <button type="button" className="nv-link" onClick={()=>{setEditingOrgId(x.id);setOrganizationDraft(x.organization_number||"");}} title={rtl?"انقر لتعديل رقم المؤسسة":language==="fr"?"Cliquer pour modifier":"Click to edit"}>{x.organization_number || t.noCode}</button>}}</td><td>{x.is_active === false ? (rtl ? "موقوف" : language === "fr" ? "Bloqué" : "On hold") : (rtl ? "لا" : language === "fr" ? "Non" : "No")}</td>
       <td>{x.phone || t.noCode}</td><td>{x.email || t.noCode}</td><td>{x.country || t.noCode}</td><td>{x.address || t.noCode}</td><td><button type="button" className="nv-link" onClick={() => openContacts(x)}>{t.contacts}</button></td>
     </tr>)}</tbody></table></div>}
     {!loading && !filtered.length && <p>{t.empty}</p>}
@@ -346,9 +346,9 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
         </div>
         {contactsLoading ? <p>{t.loading}</p> : contacts.map(contact => <div key={contact.id} className="nv-command" style={{justifyContent:"space-between",marginTop:6}}>
           <span>{contact.name} {contact.is_primary ? "★" : ""} · {contact.job_title || "—"} · {contact.email || "—"} · {contact.phone || "—"} · {contact.whatsapp || "—"}</span>
-          <button type="button" onClick={() => {setEditingContactId(contact.id);setContactDraft({name:contact.name||"",job_title:contact.job_title||"",email:contact.email||"",phone:contact.phone||"",whatsapp:contact.whatsapp||"",is_primary:Boolean(contact.is_primary)});}}>{rtl ? "تعديل" : language === "fr" ? "Modifier" : "Edit"}</button>
+          {!readOnly && <button type="button" onClick={() => {setEditingContactId(contact.id);setContactDraft({name:contact.name||"",job_title:contact.job_title||"",email:contact.email||"",phone:contact.phone||"",whatsapp:contact.whatsapp||"",is_primary:Boolean(contact.is_primary)});}}>{rtl ? "تعديل" : language === "fr" ? "Modifier" : "Edit"}</button>}
         </div>)}
-        {detail.is_active !== false && <div className="nv-command" style={{marginTop:8}}>
+        {!readOnly && detail.is_active !== false && <div className="nv-command" style={{marginTop:8}}>
           <input placeholder={rtl ? "اسم جهة الاتصال *" : language === "fr" ? "Nom du contact *" : "Contact name *"} value={contactDraft.name} onChange={e=>setContactDraft(v=>({...v,name:e.target.value}))}/>
           <input placeholder={rtl ? "المسمى الوظيفي" : language === "fr" ? "Fonction" : "Job title"} value={contactDraft.job_title} onChange={e=>setContactDraft(v=>({...v,job_title:e.target.value}))}/>
           <input type="email" placeholder={t.email} value={contactDraft.email} onChange={e=>setContactDraft(v=>({...v,email:e.target.value}))}/>
@@ -359,7 +359,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
           {editingContactId && <button type="button" disabled={savingContact} onClick={()=>{setEditingContactId("");setContactDraft({name:"",job_title:"",email:"",phone:"",whatsapp:"",is_primary:false});}}>{rtl ? "إلغاء التعديل" : language === "fr" ? "Annuler" : "Cancel edit"}</button>}
         </div>}
       </>}
-      {detail.id && detail.is_active === false && <button type="button" disabled={savingOrg} onClick={()=>reactivateVendor(detail)}>{rtl ? "إلغاء الإيقاف وإعادة التفعيل" : language === "fr" ? "Réactiver le fournisseur" : "Reactivate vendor"}</button>}
+      {!readOnly && detail.id && detail.is_active === false && <button type="button" disabled={savingOrg} onClick={()=>reactivateVendor(detail)}>{rtl ? "إلغاء الإيقاف وإعادة التفعيل" : language === "fr" ? "Réactiver le fournisseur" : "Reactivate vendor"}</button>}
     </div>}
   </section>;
 }

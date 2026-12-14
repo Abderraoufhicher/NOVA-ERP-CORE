@@ -24,3 +24,11 @@ def test_migration_database_url_strips_wrapping_quotes():
     assert resolve_migration_database_url(runtime_url) == (
         "postgresql+psycopg://nova_runtime:runtime-secret@db.example/nova"
     )
+
+
+def test_blank_migration_database_url_falls_back_to_runtime_url():
+    runtime_url = "postgresql://nova_runtime:runtime-secret@db.example/nova"
+
+    assert resolve_migration_database_url(runtime_url, "   ") == (
+        "postgresql+psycopg://nova_runtime:runtime-secret@db.example/nova"
+    )

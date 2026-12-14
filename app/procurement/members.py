@@ -138,22 +138,23 @@ def require_membership_manager(
     db: Session,
     user: User,
 ) -> CompanyMembership:
-    """Require explicit delegation before a limited admin can manage staff."""
+    """Only the primary company admin and procurement managers manage membership records."""
+    return require_membership(
+        company_id, db, user,
+        allowed_roles=("company_admin", "procurement_manager"),
+    )
 
+
+def require_employee_module_manager(company_id: str, db: Session, user: User) -> CompanyMembership:
+    """Allow roster visibility for a limited admin only after module-management delegation."""
     actor = require_membership(
-        company_id,
-        db,
-        user,
-        allowed_roles=(
-            "company_admin",
-            "company_admin_limited",
-            "procurement_manager",
-        ),
+        company_id, db, user,
+        allowed_roles=("company_admin", "company_admin_limited", "procurement_manager"),
     )
     if actor.role == "company_admin_limited" and not actor.can_manage_member_modules:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="The original company administrator has not delegated employee management to you",
+            detail="The original company administrator has not delegated employee department management",
         )
     return actor
 
@@ -186,7 +187,7 @@ def list_members(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership_manager(company_id, db, user)
+    require_employee_module_manager(company_id, db, user)
 
     statement = (
         select(CompanyMembership)

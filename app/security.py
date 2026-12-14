@@ -379,6 +379,8 @@ def get_current_user(
                 settings.secret_key,
                 algorithms=[JWT_ALGORITHM],
             )
+            if payload.get("type") != "access":
+                raise credentials_error
             user_id = payload.get("sub")
             if not isinstance(user_id, str) or not user_id.isdecimal():
                 raise credentials_error

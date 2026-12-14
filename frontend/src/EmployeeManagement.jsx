@@ -565,10 +565,14 @@ export default function EmployeeManagement({
 
   const isAdmin = ownMembership?.role === "company_admin";
 
+  const canManageModuleAssignments =
+    isAdmin ||
+    (ownMembership?.role === "company_admin_limited" && ownMembership?.can_manage_member_modules);
+
   const canManage =
     isAdmin ||
     ownMembership?.role === "procurement_manager" ||
-    (ownMembership?.role === "company_admin_limited" && ownMembership?.can_manage_member_modules);
+    canManageModuleAssignments;
 
   const canDelegateModuleManagement = isAdmin;
 
@@ -716,6 +720,7 @@ export default function EmployeeManagement({
     ["email", language === "ar" ? "إعدادات البريد" : language === "fr" ? "E-mail" : "Email settings"],
     ["agents", language === "ar" ? "الوكلاء" : language === "fr" ? "Agents" : "Agents"],
     ["copilot", "Copilot"],
+    ["infrastructure", language === "ar" ? "البنية التحتية" : language === "fr" ? "Infrastructure" : "Infrastructure"],
   ];
 
   function moduleDraft(member) {
@@ -1155,7 +1160,7 @@ export default function EmployeeManagement({
                         </label>
                       )}
 
-                      {canManage && !isSelf && member.role !== "company_admin" && member.is_active && (
+                      {canManageModuleAssignments && !isSelf && member.role !== "company_admin" && member.is_active && (
                         <div className="nova-emp-module-access">
                           <strong>{t.moduleAccess}</strong>
                           {member.visible_modules === null && (

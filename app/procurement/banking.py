@@ -621,7 +621,7 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
             JournalEntry.status == "posted",
         ))
         if reversal_exists is not None:
-            raise HTTPException(409, "A reversed journal entry cannot be matched to a bank statement")
+            raise HTTPException(409, "This journal entry has already been reversed and cannot be matched to a bank statement")
 
     pair = db.execute(select(JournalLine, JournalEntry).join(JournalEntry,
         (JournalEntry.company_id == JournalLine.company_id) & (JournalEntry.id == JournalLine.entry_id)

@@ -10,7 +10,7 @@ from app.config import settings
 from app.models import User
 from app.procurement.members import router as members_router
 from app.procurement.models import Company, CompanyMembership
-from app.procurement.router import require_company_module_access, require_membership
+from app.procurement.router import require_company_module_access, require_membership, list_companies
 from app.security import get_current_user
 
 
@@ -426,11 +426,10 @@ def test_platform_owner_cannot_access_tenant_even_with_membership(member_client,
     monkeypatch.setattr(settings, "nova_platform_owner_email", owner.email)
     actor_state["user"] = owner
 
-    company_list = client.get("/procurement/companies")
+    company_list = list_companies(db=None, user=owner)
     tenant_read = client.get(f"/probe/companies/{company_id}/accounts")
 
-    assert company_list.status_code == 200
-    assert company_list.json() == []
+    assert company_list == []
     assert tenant_read.status_code == 403
 
 

@@ -20,6 +20,7 @@ from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, Jo
 from app.procurement.opening_balance_models import OpeningBalanceBatch, OpeningBalanceLine
 from app.procurement.bank_models import BankAccount
 from app.security import get_current_user
+from app.procurement.router import has_company_module_permission
 from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router=APIRouter(prefix="/procurement/companies/{company_id}/opening-balance-batches",tags=["Opening Balances"])

@@ -125,7 +125,11 @@ def require_company_module_access(module_key: str):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is read-only for this employee",
             )
-        if request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in (editable or []):
+        if (
+            request.method not in {"GET", "HEAD", "OPTIONS"}
+            and (visible is not None or membership.role == "company_admin_limited")
+            and module_key not in (editable or [])
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is read-only for this employee",

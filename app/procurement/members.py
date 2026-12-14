@@ -682,7 +682,11 @@ def update_member_module_access(
     actor = require_module_assignment_manager(company_id, db, user)
     target = get_membership_or_404(db, company_id, membership_id)
     if target.user_id == actor.user_id or target.role in ("company_admin", "company_admin_limited"):
-        raise HTTPException(status_code=403, detail="Cannot change your own access or the original company administrator")
+        raise HTTPException(status_code=403, detail="Cannot change your own access or another company administrator")
+    if actor.role == "company_admin_limited":
+        assignable_modules = set(actor.editable_modules or [])
+        if not set(payload.visible_modules).issubset(assignable_modules) or not set(payload.editable_modules).issubset(assignable_modules):
+            raise HTTPException(status_code=403, detail="You may assign only departments and write permissions delegated to your own account by the original company administrator")
     if not target.is_active:
         raise HTTPException(status_code=409, detail="Cannot assign modules to an inactive employee")
     visible = list(dict.fromkeys(payload.visible_modules))

@@ -234,7 +234,7 @@ def test_transaction_local_context_does_not_survive_commit_on_reused_connection(
 
 
 
-def test_session_tenant_context_is_reapplied_after_commit_and_can_switch_safely(rls_harness):
+def test_session_tenant_context_is_reapplied_after_commit_and_requires_new_session_for_switch(rls_harness):
     table = rls_harness["table"]
     with rls_harness["engine"].connect() as conn:
         conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
@@ -246,23 +246,31 @@ def test_session_tenant_context_is_reapplied_after_commit_and_can_switch_safely(
                 text(f"SELECT company_id FROM {table} ORDER BY company_id")
             ).scalars().all() == ["company-a"]
 
-            # Simulate an application commit (e.g. API-key last-used update).
+            # The same verified tenant is restored after every commit.
             session.commit()
             assert session.execute(
                 text(f"SELECT company_id FROM {table} ORDER BY company_id")
             ).scalars().all() == ["company-a"]
             session.commit()
 
-            # A tenant switch is allowed only after the prior transaction ends.
-            assert set_tenant_context(session, "company-b") is True
-            assert session.execute(
-                text(f"SELECT company_id FROM {table} ORDER BY company_id")
-            ).scalars().all() == ["company-b"]
-            session.commit()
+            # A Session is tenant-bound for its entire lifetime, even after commit.
+            with pytest.raises(RuntimeError, match="Cannot change tenant context within one Session"):
+                set_tenant_context(session, "company-b")
         finally:
             session.close()
 
-        # A new Session on the same pooled connection receives no old context.
+        # A new Session on the same connection can establish another verified tenant.
+        second_session = Session(bind=conn)
+        try:
+            assert set_tenant_context(second_session, "company-b") is True
+            assert second_session.execute(
+                text(f"SELECT company_id FROM {table} ORDER BY company_id")
+            ).scalars().all() == ["company-b"]
+            second_session.commit()
+        finally:
+            second_session.close()
+
+        # A further fresh Session receives no old transaction-local context.
         fresh_session = Session(bind=conn)
         try:
             assert fresh_session.execute(
@@ -273,7 +281,6 @@ def test_session_tenant_context_is_reapplied_after_commit_and_can_switch_safely(
 
         conn.execute(text("RESET ROLE"))
         conn.commit()
-
 
 def test_session_tenant_context_cannot_switch_inside_active_transaction(rls_harness):
     with rls_harness["engine"].connect() as conn:

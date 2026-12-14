@@ -1,4 +1,3 @@
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -92,7 +91,7 @@ def member_client():
 
 
 def test_company_admin_can_delegate_full_company_module_visibility(member_client):
-    client, engine, actor_state, company_id, delegated_id, employee_id = member_client
+    client, engine, actor_state, company_id, _delegated_id, employee_id = member_client
 
     response = client.patch(
         f"/procurement/companies/{company_id}/members/"

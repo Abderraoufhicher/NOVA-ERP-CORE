@@ -588,11 +588,7 @@ def list_permission_audit(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership_manager(
-        company_id,
-        db,
-        user,
-    )
+    require_employee_module_manager(company_id, db, user)
 
     statement = (
         select(MembershipPermissionAudit)

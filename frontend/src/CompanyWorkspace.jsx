@@ -573,21 +573,20 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
   const sectionModuleKeys = {
-    dashboard: "dashboard", copilot: "copilot", inventory: "inventory",
-    employees: "employees", humanResources: "hr", vendors: "vendors",
-    supplierQuotations: "supplier_quotations", awards: "procurement",
-    companyModules: "company_modules", production: "company_modules",
-    quality: "company_modules", customerService: "company_modules",
-    sales: "company_modules", purchaseOrders: "purchase_orders",
-    items: "items", procurementReports: "procurement_reports",
+    dashboard: "procurement", copilot: "copilot", inventory: "inventory",
+    humanResources: "hr", vendors: "procurement",
+    supplierQuotations: "procurement", awards: "procurement",
+    companyModules: "developer", production: "developer",
+    quality: "developer", customerService: "developer",
+    sales: "developer", purchaseOrders: "purchase_orders",
+    items: "items", procurementReports: "procurement",
     agentReports: "agents", accountingAIAudit: "accounts",
-    paymentTerms: "payment_terms", accounts: "accounts",
+    paymentTerms: "items", accounts: "accounts",
     generalLedger: "general_ledger", receivables: "accounts_receivable",
     banking: "banking", payrollExpenses: "payroll",
-    openingBalances: "opening_balances", financialClose: "financial_close",
-    taxConfiguration: "tax", chequeRequests: "cheque_requests",
+    openingBalances: "opening_balances", financialClose: "accounts",
+    taxConfiguration: "tax", chequeRequests: "accounts",
     email: "email", agents: "agents", developer: "developer",
-    companyAdministration: "company_administration",
   };
 
   // The platform owner operates the control plane only; company tenant data is not exposed.
@@ -600,8 +599,9 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
             section.id !== "platformAdministration" &&
             (section.id === "companyAdministration"
               ? canAdministerCompany
-              : (section.id === "employees" && currentMembership?.can_manage_member_modules) ||
-                assignedVisibleModules.includes(sectionModuleKeys[section.id]))
+              : section.id === "employees"
+                ? (canAdministerCompany || currentMembershipRole === "procurement_manager" || currentMembership?.can_manage_member_modules)
+                : assignedVisibleModules.includes(sectionModuleKeys[section.id]))
           )
         : hasFullCompanyView
           ? sections.filter((section) => section.id !== "platformAdministration")

@@ -82,12 +82,11 @@ def require_membership(
         )
 
     module_guard = db.info.get("nova_module_guard")
-    delegated_module_request = (
-        membership.role == "company_admin_limited"
-        and isinstance(module_guard, dict)
+    guarded_module_request = (
+        isinstance(module_guard, dict)
         and module_guard.get("company_id") == company_id
     )
-    if allowed_roles is not None and membership.role not in allowed_roles and not delegated_module_request:
+    if allowed_roles is not None and membership.role not in allowed_roles and not guarded_module_request:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to perform this action",
@@ -137,7 +136,8 @@ def require_company_module_access(module_key: str):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is read-only for this employee",
             )
-        db.info["nova_module_guard"] = {"company_id": company_id, "module_key": module_key, "method": request.method}
+        if visible is not None:
+            db.info["nova_module_guard"] = {"company_id": company_id, "module_key": module_key, "method": request.method}
 
     return dependency
 

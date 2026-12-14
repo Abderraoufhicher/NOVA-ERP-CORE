@@ -99,6 +99,7 @@ def member_client():
 
     actor_state = {"user": load_user(engine, 7001)}
     application = FastAPI()
+    application.add_api_route("/procurement/companies", list_companies, methods=["GET"])
     application.include_router(members_router)
     module_test_router = APIRouter()
 

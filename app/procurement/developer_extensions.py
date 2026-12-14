@@ -340,7 +340,7 @@ def list_modules(company_id: str, db: Session = Depends(get_db), user: User = De
 @router.post("/companies/{company_id}/developer/modules", status_code=201)
 def create_module(company_id: str, payload: ModuleCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in ADMIN_ROLES:
+    if member.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Only the company owner/admin can create modules")
     item = CompanyCustomModule(company_id=company_id, created_by=user.id, name=payload.name.strip(),
         description=payload.description, fields=[field.model_dump() for field in payload.fields])
@@ -401,7 +401,7 @@ def create_record(company_id: str, module_id: str, payload: RecordPayload, db: S
 @router.put("/companies/{company_id}/developer/modules/{module_id}/records/{record_id}")
 def update_record(company_id: str, module_id: str, record_id: str, payload: RecordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
+    if member.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Not allowed to update records")
     module = module_or_404(db, company_id, module_id)
     item = db.scalar(select(CompanyCustomRecord).where(
@@ -440,7 +440,7 @@ def decide_leave_request(
 ):
     raise HTTPException(410, "This legacy one-step approval endpoint is retired. Use the two-stage HR workflow.")
     member = membership(db, company_id, user)
-    if member.role not in ADMIN_ROLES and member.role != "procurement_manager":
+    if member.role not in ADMIN_ROLES and member.role != "procurement_manager" and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Only a company admin or manager can review leave requests")
     module = module_or_404(db, company_id, module_id)
     if not any(field.get("key") == "status" for field in module.fields):

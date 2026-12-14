@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership, EmailSenderProfile, EmailSenderAudit, ProcurementRFQ
 from app.security import get_current_user
@@ -38,6 +38,7 @@ class SenderUpdate(BaseModel):
 
 
 def _membership(db: Session, company_id: str, user: User, write: bool = False):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(status_code=404, detail="Company not found")
@@ -50,6 +51,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
         raise HTTPException(status_code=403, detail="Active company membership is required")
     if write and membership.role not in WRITE_ROLES:
         raise HTTPException(status_code=403, detail="Only company admins and procurement managers can manage sender settings")
+    set_tenant_context(db, company_id)
     return membership
 
 
@@ -209,8 +211,22 @@ def list_email_sender_audit(company_id: str, db: Session = Depends(get_db), user
     _membership(db, company_id, user)
     rows = db.execute(
         select(EmailSenderAudit, ProcurementRFQ.rfq_number)
-        .join(ProcurementRFQ, ProcurementRFQ.id == EmailSenderAudit.rfq_id)
-        .where(EmailSenderAudit.company_id == company_id)
+        .join(
+            ProcurementRFQ,
+            ProcurementRFQ.id == EmailSenderAudit.rfq_id,
+        )
+        .outerjoin(
+            EmailSenderProfile,
+            EmailSenderProfile.id == EmailSenderAudit.sender_profile_id,
+        )
+        .where(
+            EmailSenderAudit.company_id == company_id,
+            ProcurementRFQ.company_id == company_id,
+            (
+                EmailSenderAudit.sender_profile_id.is_(None)
+                | (EmailSenderProfile.company_id == company_id)
+            ),
+        )
         .order_by(EmailSenderAudit.created_at.desc())
         .limit(100)
     ).all()

@@ -240,7 +240,7 @@ def enroll_infrastructure_connector(
     user: User = Depends(get_current_user),
 ):
     membership = _member(db, company_id, user)
-    if membership.role not in ADMIN_ROLES:
+    if membership.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "infrastructure"):
         raise HTTPException(status_code=403, detail="Only the company owner/admin can enroll an infrastructure connector")
     profile = db.scalar(select(CompanyInfrastructureProfile).where(
         CompanyInfrastructureProfile.company_id == company_id

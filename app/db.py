@@ -162,14 +162,11 @@ def set_tenant_context(db: Session, company_id: str) -> bool:
     normalized_company_id = company_id.strip()
     current_company_id = db.info.get(_TENANT_CONTEXT_INFO_KEY)
 
-    if (
-        current_company_id is not None
-        and current_company_id != normalized_company_id
-        and db.in_transaction()
-    ):
-        raise RuntimeError(
-            "Cannot switch tenant context inside an active transaction"
-        )
+    if current_company_id is not None and current_company_id != normalized_company_id:
+        # A Session is request-scoped and must remain bound to one tenant for
+        # its entire lifetime. Allowing a switch after commit could expose
+        # previously loaded ORM objects under a different tenant context.
+        raise RuntimeError("Cannot change tenant context within one Session")
 
     db.info[_TENANT_CONTEXT_INFO_KEY] = normalized_company_id
 

@@ -81,7 +81,11 @@ def require_membership(
             detail="You are not an active member of this company",
         )
 
-    if allowed_roles is not None and membership.role not in allowed_roles:
+    if (
+        allowed_roles is not None
+        and membership.role not in allowed_roles
+        and membership.role != "company_admin_limited"
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to perform this action",

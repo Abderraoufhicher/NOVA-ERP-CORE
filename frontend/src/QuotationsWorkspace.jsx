@@ -837,7 +837,7 @@ export default function QuotationsWorkspace({
           );
         })}
 
-        {quotations.length > 0 && (
+        {!readOnly && quotations.length > 0 && (
           <>
             <p>{t.comparisonNote}</p>
             <button

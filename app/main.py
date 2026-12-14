@@ -74,7 +74,7 @@ from app.db import (
     assert_runtime_role_is_not_privileged,
 )
 from app.models import AgentEvent, Order, Product, Store, User
-from app.procurement.models import CompanyMembership
+from app.procurement.models import CompanyMembership, ProcurementRFQ
 from app.order_service import (
     OrderServiceError,
     create_order_transaction,

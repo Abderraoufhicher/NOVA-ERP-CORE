@@ -593,7 +593,7 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
         "supplier_invoice", "supplier_payment", "ar_invoice", "ar_payment",
         "ar_credit_note", "reversal", "payroll_run", "expense_claim",
         "opening_balance", "opening_balance_batch", "inventory_cost",
-        "year_end_close", "bank_fx_revaluation",
+        "year_end_close", "bank_fx_revaluation", "bank_transfer",
     ):
         raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
     if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):

@@ -567,11 +567,15 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const currentMembershipRole = currentMembership?.role || "viewer";
   const isPlatformOwner = Boolean(user?.is_platform_owner);
   const isFullCompanyAdmin = currentMembershipRole === "company_admin";
-  const hasFullCompanyView = isFullCompanyAdmin || currentMembershipRole === "company_admin_limited";
-  const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
-  const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
+  const hasFullCompanyView = isFullCompanyAdmin;
+  const canAdministerCompany =
+    isFullCompanyAdmin ||
+    (currentMembershipRole === "company_admin_limited" &&
+      hasExplicitModuleScope &&
+      assignedVisibleModules.includes("company_administration"));
+  const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const sectionModuleKeys = {
     dashboard: "dashboard", copilot: "copilot", inventory: "inventory",
     employees: "employees", humanResources: "hr", vendors: "vendors",
@@ -603,13 +607,19 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
               : (section.id === "employees" && currentMembership?.can_manage_member_modules) ||
                 assignedVisibleModules.includes(sectionModuleKeys[section.id]))
           )
-        : hasFullCompanyView
-          ? sections.filter((section) => section.id !== "platformAdministration")
-          : sections.filter((section) =>
+        : currentMembershipRole === "company_admin_limited"
+          ? sections.filter((section) =>
               section.id !== "platformAdministration" &&
-              (section.id !== "companyAdministration" || canAdministerCompany) &&
-              (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
-            );
+              (section.id === "employees" && currentMembership?.can_manage_member_modules ||
+                (hasExplicitModuleScope && assignedVisibleModules.includes(sectionModuleKeys[section.id])))
+            )
+          : hasFullCompanyView
+            ? sections.filter((section) => section.id !== "platformAdministration")
+            : sections.filter((section) =>
+                section.id !== "platformAdministration" &&
+                (section.id !== "companyAdministration" || canAdministerCompany) &&
+                (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+              );
 
   async function loadCompanies() {
     setLoading(true);

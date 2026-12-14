@@ -240,6 +240,7 @@ def create_company(
     set_actor_context(db, user.id)
     company = Company(
         name=payload.name,
+        owner_user_id=user.id,
         legal_name=payload.legal_name,
         country=payload.country,
         currency=payload.currency,

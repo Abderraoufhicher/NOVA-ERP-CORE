@@ -3882,6 +3882,9 @@ def reject_cheque_request(company_id: str, request_id: str, payload: ChequeReque
 @router.post("/cheque-requests/{request_id}/execute")
 def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequestExecution, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _cheque_member(db, company_id, user, CHEQUE_EXECUTE_ROLES)
+    cheque_number = payload.cheque_number.strip().upper()
+    if not cheque_number:
+        raise HTTPException(422, "Cheque number cannot be blank")
     # Discover immutable source identifiers without locking the request. Payment
     # and reversal workflows lock invoice journals before the invoice; execution
     # must follow the same order to avoid lock inversion.
@@ -3917,9 +3920,6 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
         raise HTTPException(404, "Cheque request not found")
     if row.status != "approved":
         raise HTTPException(409, "Only procurement-approved cheque requests can be executed by accounts")
-    cheque_number = payload.cheque_number.strip().upper()
-    if not cheque_number:
-        raise HTTPException(422, "Cheque number cannot be blank")
     duplicate_cheque = db.scalar(select(ChequeRequest.id).where(
         ChequeRequest.company_id == company_id,
         func.upper(func.trim(ChequeRequest.cheque_number)) == cheque_number,

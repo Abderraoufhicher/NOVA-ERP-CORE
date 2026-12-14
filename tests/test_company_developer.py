@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.models import User
 from app.procurement import developer as developer_module
+from app.procurement import developer_extensions as developer_extensions_module
 from app.procurement.developer import router as developer_router
 from app.procurement.developer_extensions import router as developer_extensions_router
 from app.procurement.hr_workflow import router as hr_workflow_router
@@ -1210,3 +1211,44 @@ def test_isolated_source_tests_require_owner_approval_and_company_scope(develope
         f"/procurement/companies/{ids['a']}/developer/requests/{request_id}/source-test-result"
     )
     assert foreign.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected_domain", "expected_module"),
+    [
+        ("Build a manufacturing production order and work-center workflow", "production", "Production Orders"),
+        ("Create quality inspections and nonconformance CAPA tracking", "quality", "Quality Inspections"),
+        ("Create customer support tickets and service level tracking", "customer_service", "Customer Service Tickets"),
+        ("Create a sales pipeline and opportunity follow-up workflow", "sales", "Sales Pipeline"),
+    ],
+)
+def test_offline_developer_planner_recognizes_enterprise_workspaces(request_text, expected_domain, expected_module):
+    plan = developer_module._offline_development_plan(request_text, "en", [])
+    assert plan["domain"] == expected_domain
+    assert expected_module in plan["suggested_modules"]
+    assert plan["scope"] == "company_only"
+    assert plan["requires_owner_approval_before_deploy"] is True
+
+
+@pytest.mark.parametrize(
+    ("request_text", "language", "expected_name", "expected_related"),
+    [
+        ("Build production manufacturing orders and material consumption", "en", "Production Orders", {"Production Operations", "Production Material Consumption"}),
+        ("Create quality inspections and CAPA corrective actions", "en", "Quality Inspections", {"Nonconformance Register", "Corrective and Preventive Actions"}),
+        ("Create customer service tickets and customer interactions", "en", "Customer Service Tickets", {"Customer Interactions", "Service Level Tracking"}),
+        ("Create a sales pipeline and sales activities", "en", "Sales Pipeline", {"Sales Activities"}),
+        ("أنشئ أوامر الإنتاج ومراحل التصنيع", "ar", "أوامر الإنتاج", {"عمليات ومراحل الإنتاج", "استهلاك مواد الإنتاج"}),
+    ],
+)
+def test_backend_blueprints_generate_domain_workflows(request_text, language, expected_name, expected_related):
+    from types import SimpleNamespace
+
+    blueprint = developer_extensions_module._request_module_blueprint(
+        SimpleNamespace(request_text=request_text, language=language)
+    )
+    assert blueprint["module_name"] == expected_name
+    assert blueprint["scope"] == "company_only"
+    assert blueprint["arbitrary_code_execution"] is False
+    assert expected_related.issubset({module["name"] for module in blueprint["related_modules"]})
+    assert blueprint["fields"]
+    assert all(field["key"] and field["label"] for field in blueprint["fields"])

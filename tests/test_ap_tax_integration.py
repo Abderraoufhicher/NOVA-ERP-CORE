@@ -260,8 +260,8 @@ def test_grni_cannot_be_cleared_until_receipt_valuation_journal_is_posted(ap_tax
         purchase_order_id=c["po"].id,receipt_number="GRNI-R-001",
         status="posted",received_by=maker.id)
     db.add(receipt);db.flush()
-    receipt_line=ManualInventoryReceiptLine(receipt_id=receipt.id,
-        purchase_order_item_id=c["po_line"].id,item_id=item.id,
+    receipt_line=ManualInventoryReceiptLine(company_id=company.id,receipt_id=receipt.id,
+        purchase_order_id=c["po"].id,purchase_order_item_id=c["po_line"].id,item_id=item.id,
         quantity=Decimal("2"),unit="hour")
     db.add(receipt_line);db.flush()
     period=FiscalPeriod(company_id=company.id,name="FY-GRNI-POSTING",
@@ -386,7 +386,10 @@ def test_supplier_invoice_posting_rejects_reversed_receipt_grni_journal(ap_tax_c
     ])
     db.add(InventoryInvoiceCostSettlement(company_id=company.id,
         invoice_id=c["invoice"].id,invoice_line_id=invoice_line.id,
-        po_line_id=c["po_line"].id,item_id=item.id,quantity=Decimal("2"),
+        po_line_id=c["po_line"].id,
+        manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id,
+        item_id=item.id,quantity=Decimal("2"),
         currency="AED",exchange_rate=Decimal("1"),
         receipt_cost_allocations=[{"cost_transaction_id":cost_tx.id,
             "quantity":"2","amount_base":"100"}],
@@ -1051,6 +1054,34 @@ def test_historical_wac_tax_supplier_invoice_reversal_is_blocked(ap_tax_context,
         )
     assert error.value.status_code==409
     assert "capitalized nonrecoverable tax" in str(error.value.detail)
+
+
+def test_inventory_settlement_source_fields_use_the_matching_invoice_line():
+    invoice = SimpleNamespace(
+        id="invoice-1", purchase_order_id=None, manual_purchase_order_id="manual-po-1",
+    )
+    first_line = SimpleNamespace(
+        id="line-1", invoice_id="invoice-1", purchase_order_id=None,
+        purchase_order_item_id=None, manual_purchase_order_id="manual-po-1",
+        manual_purchase_order_item_id="manual-item-1",
+    )
+    second_line = SimpleNamespace(
+        id="line-2", invoice_id="invoice-1", purchase_order_id=None,
+        purchase_order_item_id=None, manual_purchase_order_id="manual-po-1",
+        manual_purchase_order_item_id="manual-item-2",
+    )
+    first_settlement = {"po_line_id": "manual-item-1", "item_id": "stock-1"}
+    second_settlement = {"po_line_id": "manual-item-2", "item_id": "stock-2"}
+
+    first = accounts._inventory_settlement_source_fields(invoice, first_line, first_settlement)
+    second = accounts._inventory_settlement_source_fields(invoice, second_line, second_settlement)
+
+    assert first["manual_purchase_order_item_id"] == "manual-item-1"
+    assert second["manual_purchase_order_item_id"] == "manual-item-2"
+    assert first["manual_purchase_order_item_id"] != second["manual_purchase_order_item_id"]
+    with pytest.raises(HTTPException) as error:
+        accounts._inventory_settlement_source_fields(invoice, first_line, second_settlement)
+    assert error.value.status_code == 409
 
 
 def test_ap_base_currency_balancing_preserves_existing_credit_components():

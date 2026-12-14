@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
-    DateTime, ForeignKey, JSON, Numeric, String, Text,
+    CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
     UniqueConstraint, select,
 )
 from sqlalchemy.exc import IntegrityError
@@ -51,6 +51,39 @@ class PurchaseOrder(Base):
     __table_args__ = (
         UniqueConstraint("award_decision_id", name="uq_po_award_decision"),
         UniqueConstraint("company_id", "po_number", name="uq_po_company_number"),
+        UniqueConstraint("company_id", "id", name="uq_po_company_id"),
+        UniqueConstraint("rfq_id", "id", name="uq_po_rfq_id"),
+        UniqueConstraint("rfq_id", "id", "quotation_id", name="uq_po_rfq_id_quotation"),
+        ForeignKeyConstraint(
+            ["company_id", "award_decision_id"],
+            ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
+            name="fk_po_company_award_decision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "award_decision_id", "rfq_id", "quotation_id", "supplier_id"],
+            [
+                "procurement_award_decisions.company_id",
+                "procurement_award_decisions.id",
+                "procurement_award_decisions.rfq_id",
+                "procurement_award_decisions.quotation_id",
+                "procurement_award_decisions.supplier_id",
+            ],
+            name="fk_po_company_award_source_chain",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_po_company_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_po_company_supplier",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -97,11 +130,50 @@ class PurchaseOrder(Base):
 
 class PurchaseOrderItem(Base):
     __tablename__ = "procurement_purchase_order_items"
+    __table_args__ = (
+        CheckConstraint(
+            "source_quotation_item_id IS NULL OR source_quotation_id IS NOT NULL",
+            name="ck_po_item_source_quotation_required",
+        ),
+        UniqueConstraint("company_id", "id", name="uq_purchase_order_item_company_id"),
+        UniqueConstraint("company_id", "purchase_order_id", "id", name="uq_purchase_order_item_company_order_id"),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_item_company_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "purchase_order_id"],
+            ["procurement_purchase_orders.rfq_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_item_matching_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "purchase_order_id", "source_quotation_id"],
+            ["procurement_purchase_orders.rfq_id", "procurement_purchase_orders.id", "procurement_purchase_orders.quotation_id"],
+            name="fk_purchase_order_item_exact_order_quotation",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "source_quotation_id", "source_quotation_item_id"],
+            ["procurement_quotation_items.rfq_id", "procurement_quotation_items.quotation_id", "procurement_quotation_items.id"],
+            name="fk_purchase_order_item_exact_quotation_line",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
+    )
     purchase_order_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_purchase_orders.id"), nullable=False, index=True
     )
+    source_quotation_id: Mapped[str | None] = mapped_column(String(36))
     source_quotation_item_id: Mapped[str | None] = mapped_column(
         ForeignKey("procurement_quotation_items.id")
     )
@@ -119,6 +191,14 @@ class PurchaseOrderItem(Base):
 
 class PurchaseOrderAudit(Base):
     __tablename__ = "procurement_purchase_order_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_audit_company_order",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
     purchase_order_id: Mapped[str] = mapped_column(
@@ -222,11 +302,16 @@ def _order_or_404(db: Session, company_id: str, order_id: str, lock: bool = Fals
     return order
 
 
-def _items(db: Session, order_id: str):
+def _items(db: Session, company_id: str, order_id: str):
     return list(
         db.scalars(
             select(PurchaseOrderItem)
-            .where(PurchaseOrderItem.purchase_order_id == order_id)
+            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id)
+            .where(
+                PurchaseOrderItem.company_id == company_id,
+                PurchaseOrderItem.purchase_order_id == order_id,
+                PurchaseOrder.company_id == company_id,
+            )
             .order_by(PurchaseOrderItem.id)
         ).all()
     )
@@ -237,7 +322,7 @@ def _response(db: Session, order: PurchaseOrder) -> PurchaseOrderOut:
         column.name: getattr(order, column.name)
         for column in PurchaseOrder.__table__.columns
     }
-    data["items"] = _items(db, order.id)
+    data["items"] = _items(db, order.company_id, order.id)
     return PurchaseOrderOut(**data)
 
 
@@ -286,7 +371,8 @@ def create_purchase_order(
 
     existing = db.scalar(
         select(PurchaseOrder).where(
-            PurchaseOrder.award_decision_id == decision.id
+            PurchaseOrder.award_decision_id == decision.id,
+            PurchaseOrder.company_id == company_id,
         )
     )
 
@@ -300,9 +386,28 @@ def create_purchase_order(
         )
     )
 
-    quotation = db.get(ProcurementQuotation, decision.quotation_id)
-    supplier = db.get(ProcurementSupplier, decision.supplier_id)
-    invitation = db.get(ProcurementRFQSupplier, quotation.rfq_supplier_id) if quotation else None
+    # Resolve the award's source chain in one tenant-scoped query.  Do not
+    # load a quotation, invitation, or supplier by globally unique ID alone.
+    source = db.execute(
+        select(ProcurementQuotation, ProcurementRFQSupplier, ProcurementSupplier)
+        .join(
+            ProcurementRFQSupplier,
+            ProcurementRFQSupplier.id == ProcurementQuotation.rfq_supplier_id,
+        )
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
+        .join(ProcurementRFQ, ProcurementRFQ.id == ProcurementRFQSupplier.rfq_id)
+        .where(
+            ProcurementQuotation.id == decision.quotation_id,
+            ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementSupplier.id == decision.supplier_id,
+            ProcurementSupplier.company_id == company_id,
+            ProcurementRFQ.company_id == company_id,
+        )
+    ).first()
+    quotation, invitation, supplier = source if source is not None else (None, None, None)
 
     if (
         rfq is None
@@ -391,7 +496,20 @@ def create_purchase_order(
 
     quotation_items = db.scalars(
         select(ProcurementQuotationItem)
-        .where(ProcurementQuotationItem.quotation_id == quotation.id)
+        .join(
+            ProcurementQuotation,
+            ProcurementQuotation.id == ProcurementQuotationItem.quotation_id,
+        )
+        .join(
+            ProcurementRFQItem,
+            ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+        )
+        .where(
+            ProcurementQuotationItem.quotation_id == quotation.id,
+            ProcurementQuotationItem.rfq_id == rfq_id,
+            ProcurementQuotation.rfq_id == rfq_id,
+            ProcurementRFQItem.rfq_id == rfq_id,
+        )
         .order_by(ProcurementQuotationItem.id)
     ).all()
 
@@ -440,7 +558,10 @@ def create_purchase_order(
 
         db.add(
             PurchaseOrderItem(
+                company_id=company_id,
+                rfq_id=rfq_id,
                 purchase_order_id=order.id,
+                source_quotation_id=quotation.id,
                 source_quotation_item_id=quoted_item.id,
                 item_description=quoted_item.quoted_description or rfq_item.item_description,
                 specification=quoted_item.quoted_specification or rfq_item.specification,
@@ -540,7 +661,7 @@ def issue_purchase_order(
     if order.status != "draft":
         raise HTTPException(409, "Only draft purchase orders can be issued")
 
-    if not _items(db, order.id):
+    if not _items(db, company_id, order.id):
         raise HTTPException(409, "A purchase order without line items cannot be issued")
 
     before = _state(order)

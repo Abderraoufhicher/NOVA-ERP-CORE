@@ -13,7 +13,7 @@ from pydantic import BaseModel,Field,ConfigDict
 from sqlalchemy import select,or_,func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from app.db import get_db
+from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import Company,CompanyMembership
 from app.procurement.general_ledger_models import LedgerAccount,JournalEntry,JournalLine
@@ -31,10 +31,12 @@ REGIMES={"vat_gst","sales_tax","withholding","excise","other"}
 TREATMENTS={"standard","reduced","zero_rated","exempt","out_of_scope","reverse_charge","import","export","withholding","custom"}
 
 def access(db,company_id,user,write=False):
+    set_actor_context(db, user.id)
     company=db.get(Company,company_id)
     member=db.scalar(select(CompanyMembership).where(CompanyMembership.company_id==company_id,CompanyMembership.user_id==user.id,CompanyMembership.is_active.is_(True)))
     if company is None or not company.is_active: raise HTTPException(404,"Company not found")
     if member is None or member.role not in (WRITE if write else READ): raise HTTPException(403,"Insufficient company tax permissions")
+    set_tenant_context(db, company_id)
     return company
 
 def audit(db,cid,uid,action,kind,eid,details=None):

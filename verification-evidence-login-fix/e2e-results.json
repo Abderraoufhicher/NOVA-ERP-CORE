@@ -1,0 +1,22 @@
+{
+ "health": 200,
+ "login_1": 200,
+ "me_1": 200,
+ "login_2": 200,
+ "me_2": 200,
+ "cross_company_probe": 403,
+ "own_company": 200,
+ "company_get_endpoints": {
+  "total": 140,
+  "codes": {
+   "403": 1,
+   "200": 134,
+   "422": 5
+  }
+ },
+ "mfa_setup": 200,
+ "mfa_enable": 200,
+ "login_mfa_challenge": 200,
+ "mfa_verify_login": 200,
+ "owner_login": 200
+}

@@ -26,11 +26,13 @@ from app.procurement import bank_models  # noqa: F401
 from app.procurement import payroll_models  # noqa: F401
 from app.procurement import opening_balance_models  # noqa: F401
 from app.procurement import developer_models  # noqa: F401
+from app.procurement import copilot_models  # noqa: F401
 from app.procurement import infrastructure as infrastructure_models  # noqa: F401
 from app.procurement import developer_extensions  # noqa: F401
 from app.procurement import hr_workflow  # noqa: F401
 from app.procurement import materials as material_catalog_models  # noqa: F401
 from app import user_preferences as user_preference_models  # noqa: F401
+from app import platform_admin_models  # noqa: F401
 
 config = context.config
 

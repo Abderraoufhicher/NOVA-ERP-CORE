@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db, set_actor_context, set_tenant_context
 from app.config import settings
 from app.models import User
+from app.procurement.company_bootstrap import provision_default_agent_profiles
 from app.procurement.models import (
     Company,
     CompanyMembership,

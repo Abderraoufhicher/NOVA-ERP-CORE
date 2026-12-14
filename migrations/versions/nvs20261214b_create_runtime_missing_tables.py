@@ -21,7 +21,7 @@ def upgrade() -> None:
         sa.Column("store_id", sa.Integer(), sa.ForeignKey("stores.id"), nullable=False),
         sa.Column("status", sa.String(20), nullable=False),
         sa.Column("note", sa.Text()),
-        sa.Column("created_at", sa.DateTime(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
     )
     op.create_table(
         "order_items",
@@ -36,7 +36,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
         sa.Column("name", sa.String(100), nullable=False),
-        sa.Column("key_hash", sa.String(64), nullable=False, unique=True),
+        sa.Column("key_hash", sa.String(64), nullable=False),
         sa.Column("key_prefix", sa.String(16), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True)),
@@ -89,7 +89,7 @@ def upgrade() -> None:
     op.create_table(
         "accounts_cheque_request_attachments",
         sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("cheque_request_id", sa.String(36), sa.ForeignKey("accounts_cheque_requests.id", ondelete="CASCADE"), nullable=False, unique=True),
+        sa.Column("cheque_request_id", sa.String(36), sa.ForeignKey("accounts_cheque_requests.id", ondelete="CASCADE"), nullable=False),
         sa.Column("original_filename", sa.String(255), nullable=False),
         sa.Column("content_type", sa.String(100), nullable=False),
         sa.Column("file_size", sa.Integer(), nullable=False),
@@ -176,7 +176,7 @@ def upgrade() -> None:
         "company_employee_profiles",
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("membership_id", sa.String(36), sa.ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False, unique=True),
+        sa.Column("membership_id", sa.String(36), sa.ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False),
         sa.Column("department", sa.String(120)),
         sa.Column("direct_manager_membership_id", sa.String(36), sa.ForeignKey("company_memberships.id")),
         sa.Column("annual_leave_balance", sa.Float(), nullable=False),
@@ -282,8 +282,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("company_id", name="uq_company_infrastructure_connector"),
     )
     op.create_index("ix_company_infrastructure_connectors_company_id", "company_infrastructure_connectors", ["company_id"])
-    op.create_index("ix_company_infrastructure_connectors_token_hash", "company_infrastructure_connectors", ["token_hash"], unique=True)
-    op.create_table(
+        op.create_table(
         "company_infrastructure_connector_audits",
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
@@ -308,8 +307,8 @@ def upgrade() -> None:
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column("is_default", sa.Boolean(), nullable=False),
         sa.Column("created_by", sa.Integer(), sa.ForeignKey("users.id")),
-        sa.Column("created_at", sa.DateTime(timezone=True)),
-        sa.Column("updated_at", sa.DateTime(timezone=True)),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint("company_id", "email", name="uq_email_sender_company_email"),
     )
     op.create_index("ix_email_sender_profiles_company_id", "email_sender_profiles", ["company_id"])

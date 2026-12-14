@@ -17,6 +17,26 @@ class AccountsInvoice(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "supplier_id", "invoice_number", name="uq_accounts_invoice_company_supplier_number"),
         UniqueConstraint("company_id", "id", name="uq_accounts_invoice_company_id"),
+        UniqueConstraint("company_id", "id", "purchase_order_id", name="uq_accounts_invoice_company_po_source"),
+        UniqueConstraint("company_id", "id", "manual_purchase_order_id", name="uq_accounts_invoice_company_manual_po_source"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_ap_invoice_company_supplier",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_ap_invoice_company_purchase_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id"],
+            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
+            name="fk_ap_invoice_company_manual_purchase_order",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -72,11 +92,45 @@ class AccountsInvoiceLine(Base):
         ),
         UniqueConstraint("invoice_id", "purchase_order_item_id", name="uq_invoice_line_award_po_line"),
         UniqueConstraint("invoice_id", "manual_purchase_order_item_id", name="uq_invoice_line_manual_po_line"),
+        UniqueConstraint("company_id", "invoice_id", "id", name="uq_accounts_invoice_line_company_invoice_id"),
+        CheckConstraint(
+            "((purchase_order_id IS NOT NULL AND purchase_order_item_id IS NOT NULL "
+            "AND manual_purchase_order_id IS NULL AND manual_purchase_order_item_id IS NULL) "
+            "OR (purchase_order_id IS NULL AND purchase_order_item_id IS NULL "
+            "AND manual_purchase_order_id IS NOT NULL AND manual_purchase_order_item_id IS NOT NULL))",
+            name="ck_accounts_invoice_line_exactly_one_po_source",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "invoice_id", "purchase_order_id"],
+            ["accounts_invoices.company_id", "accounts_invoices.id", "accounts_invoices.purchase_order_id"],
+            name="fk_accounts_invoice_line_company_invoice_po",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "invoice_id", "manual_purchase_order_id"],
+            ["accounts_invoices.company_id", "accounts_invoices.id", "accounts_invoices.manual_purchase_order_id"],
+            name="fk_accounts_invoice_line_company_invoice_manual_po",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.purchase_order_id", "procurement_purchase_order_items.id"],
+            name="fk_accounts_invoice_line_company_po_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"],
+            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.purchase_order_id", "procurement_manual_purchase_order_items.id"],
+            name="fk_accounts_invoice_line_company_manual_po_line",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     invoice_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    manual_purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     purchase_order_item_id: Mapped[str | None] = mapped_column(
         ForeignKey("procurement_purchase_order_items.id"), nullable=True, index=True
     )
@@ -214,8 +268,21 @@ class ChequeRequest(Base):
     """Company-scoped cheque request routed from procurement approval to accounts execution."""
     __tablename__ = "accounts_cheque_requests"
     __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_cheque_request_company_id"),
         UniqueConstraint("company_id", "request_number", name="uq_cheque_request_company_number"),
         UniqueConstraint("company_id", "cheque_number", name="uq_cheque_request_company_cheque_number"),
+        ForeignKeyConstraint(
+            ["company_id", "invoice_id"],
+            ["accounts_invoices.company_id", "accounts_invoices.id"],
+            name="fk_cheque_request_company_invoice",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_id", "installment_id"],
+            ["accounts_installments.invoice_id", "accounts_installments.id"],
+            name="fk_cheque_request_invoice_installment",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -244,8 +311,18 @@ class ChequeRequest(Base):
 class ChequeRequestAttachment(Base):
     """A single company-scoped PDF/image attachment for a cheque request."""
     __tablename__ = "accounts_cheque_request_attachments"
+    __table_args__ = (
+        UniqueConstraint("company_id", "cheque_request_id", name="uq_cheque_attachment_company_request"),
+        ForeignKeyConstraint(
+            ["company_id", "cheque_request_id"],
+            ["accounts_cheque_requests.company_id", "accounts_cheque_requests.id"],
+            name="fk_cheque_attachment_company_request",
+            ondelete="CASCADE",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    cheque_request_id: Mapped[str] = mapped_column(ForeignKey("accounts_cheque_requests.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    cheque_request_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True, index=True)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)
     file_size: Mapped[int] = mapped_column(nullable=False)

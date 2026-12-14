@@ -195,6 +195,7 @@ def test_limited_admin_can_assign_modules_only_after_primary_admin_delegates(mem
     )
     assert denied.status_code == 403
 
+    actor_state["user"] = load_user(engine, 7001)
     granted = client.patch(
         f"/procurement/companies/{company_id}/members/{delegated_membership_id}/module-admin-delegation",
         json={"can_manage_member_modules": True},

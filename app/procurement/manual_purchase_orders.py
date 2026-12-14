@@ -18,6 +18,7 @@ from app.models import User
 from app.procurement.models import CompanyMembership, ProcurementSupplier
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.quotations import require_company_access
+from app.procurement.router import has_company_module_write_permission
 from app.procurement.po_numbering import generate_purchase_order_number
 from app.security import get_current_user
 from app.procurement.router import require_company_module_access
@@ -269,7 +270,7 @@ def require_po_role(
     allowed_roles: tuple[str, ...],
 ) -> CompanyMembership:
     member = require_company_access(db, company_id, user, write=False)
-    if member.role not in allowed_roles:
+    if member.role not in allowed_roles and not has_company_module_write_permission(db, company_id, "purchase_orders"):
         raise HTTPException(
             status_code=403,
             detail="You do not have permission to perform this purchase order action",

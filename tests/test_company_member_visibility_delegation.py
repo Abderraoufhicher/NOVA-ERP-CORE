@@ -342,3 +342,29 @@ def test_limited_admin_module_visibility_is_limited_when_explicitly_assigned(mem
     actor_state["user"] = load_user(engine, delegated_id)
     visible = client.get(f"/module-test/{company_id}")
     assert visible.status_code == 200
+
+
+def test_downgrading_limited_admin_revokes_delegated_module_scope(member_client):
+    client, engine, _actor_state, company_id, delegated_id, _employee_id = member_client
+    delegated_membership_id = next_membership_id(engine, company_id, delegated_id)
+
+    delegation = client.patch(
+        f"/procurement/companies/{company_id}/members/{delegated_membership_id}/module-admin-delegation",
+        json={"can_manage_member_modules": True},
+    )
+    assert delegation.status_code == 200
+
+    scope = client.patch(
+        f"/procurement/companies/{company_id}/members/{delegated_membership_id}/module-access",
+        json={"visible_modules": ["inventory", "accounts"], "editable_modules": ["inventory"]},
+    )
+    assert scope.status_code == 200
+
+    downgraded = client.patch(
+        f"/procurement/companies/{company_id}/members/{delegated_membership_id}/role",
+        json={"role": "viewer"},
+    )
+    assert downgraded.status_code == 200
+    assert downgraded.json()["visible_modules"] == []
+    assert downgraded.json()["editable_modules"] == []
+    assert downgraded.json()["can_manage_member_modules"] is False

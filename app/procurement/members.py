@@ -654,7 +654,7 @@ COMPANY_MODULE_KEYS = frozenset({
     "banking", "payroll", "opening_balances", "financial_close",
     "tax", "cheque_requests", "email", "agents", "copilot", "developer",
     "employees", "hr", "inventory", "items", "procurement_reports",
-    "payment_terms", "company_administration", "company_modules",
+    "payment_terms", "company_administration", "company_modules", "infrastructure",
 })
 
 

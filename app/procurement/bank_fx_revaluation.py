@@ -20,6 +20,7 @@ from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(
     prefix="/procurement/companies/{company_id}/banking/fx-revaluations",
@@ -578,3 +579,6 @@ def prepare_revaluation_reversal(
     db.commit()
     db.refresh(row)
     return _out(row, _company_journal(db, company_id, row.reversal_entry_id))
+
+
+router.dependencies.append(Depends(require_company_module_access("banking")))

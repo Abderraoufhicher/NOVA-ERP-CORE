@@ -33,6 +33,7 @@ from app.procurement.general_ledger_models import (
 from app.procurement.models import Company
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 
 router = APIRouter(
@@ -772,3 +773,6 @@ def update_accounting_audit_finding(
     db.commit()
     db.refresh(row)
     return _serialize_finding(row)
+
+
+router.dependencies.append(Depends(require_company_module_access("accounts")))

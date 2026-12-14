@@ -803,7 +803,7 @@ function displayValue(value) {
   return String(value);
 }
 
-export default function InventoryWorkspace({ company, language = "ar" }) {
+export default function InventoryWorkspace({ company, language = "ar", readOnly = false }) {
   const bt = binWords[language] || binWords.en;
   const t = { ...words.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(words[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
@@ -1033,6 +1033,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   }, [company.id, selectedOrder]);
 
   async function handleCreateWarehouse(event) {
+    if (readOnly) return;
     event.preventDefault();
     setError("");
     setNotice("");
@@ -1066,6 +1067,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   }
 
   async function handleCreateBin(event) {
+    if (readOnly) return;
     event.preventDefault();
     setError("");
     setNotice("");
@@ -1123,6 +1125,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   }
 
   async function handleDeactivateBin(bin) {
+    if (readOnly) return;
     setError("");
     setNotice("");
     setSaving(true);
@@ -1146,6 +1149,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   }
 
   async function handleSetDefaultBin(bin) {
+    if (readOnly) return;
     setError("");
     setNotice("");
     setSaving(true);
@@ -1169,6 +1173,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   }
 
   async function handleCreateItem(event) {
+    if (readOnly) return;
     event.preventDefault();
     setError("");
     setNotice("");
@@ -1228,6 +1233,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   }
 
   async function importCatalogItemsToInventory() {
+    if (readOnly) return;
     setError("");
     setNotice("");
     setImportingCatalog(true);
@@ -1329,6 +1335,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   }
 
   async function handleReceipt(event) {
+    if (readOnly) return;
     event.preventDefault();
     setError("");
     setNotice("");
@@ -1549,9 +1556,9 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
 
   return (
     <>
-      <style>{css}</style>
+      <style>{css}{".nova-inventory.read-only form{display:none!important}.nova-inventory.read-only button:not(.inv-tab):not(.inv-preview-btn):not(.inv-modal-close):not(.inv-readonly-keep){display:none!important}"}</style>
 
-      <section className="nova-inventory" dir={rtl ? "rtl" : "ltr"}>
+      <section className={`nova-inventory${readOnly ? " read-only" : ""}`} dir={rtl ? "rtl" : "ltr"}>
         <header className="inv-head">
           <div>
             <h2>{(NOVA_MODULE_TITLES[language]?.inventory || t.title)}</h2>
@@ -1559,7 +1566,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
           </div>
 
           <button
-            className="inv-btn"
+            className="inv-btn inv-readonly-keep"
             onClick={loadData}
             disabled={loading}
           >

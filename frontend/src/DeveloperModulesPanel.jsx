@@ -17,7 +17,7 @@ const MODULE_CATEGORY_MATCHERS = {
   customerService: /customer.?service|customer.?support|support.?ticket|service.?desk|service client|assistance client|réclamation|complaint|crm|خدمة العملاء|خدمة الزبائن|دعم العملاء|شكوى|شكاوى/i,
 };
 
-export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "", categoryFilter = "", categoryTitle = "", onRequestDevelopment }) {
+export default function DeveloperModulesPanel({ company, language = "ar", titleOverride = "", categoryFilter = "", categoryTitle = "", onRequestDevelopment, readOnly = false }) {
   const ar = language === "ar";
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const fr = language === "fr";
@@ -124,12 +124,15 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     setFields(current=>current.map((field,i)=>i===index?{...field,...patch}:field));
   }
   function addField(){
+    if (readOnly) return;
     setFields(current=>[...current,emptyField()]);
   }
   function removeField(index){
+    if (readOnly) return;
     setFields(current=>current.length>1?current.filter((_,i)=>i!==index):current);
   }
   async function create(event){
+    if (readOnly) return;
     event.preventDefault();setBusy(true);setError("");setMessage("");
     try{
       if(!name.trim())throw new Error(t.nameError);
@@ -156,6 +159,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     }catch(e){setError(e.message||t.error);}
   }
   async function addRecord(event){
+    if (readOnly) return;
     event.preventDefault();if(!selectedModule)return;
     setBusy(true);setError("");setMessage("");
     try{
@@ -178,6 +182,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     }catch(e){setError(e.message||t.error);}finally{setBusy(false);}
   }
   async function archive(id){
+    if (readOnly) return;
     setBusy(true);setError("");setMessage("");
     try{
       await archiveCompanyDeveloperModule(company.id,id);
@@ -194,6 +199,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     setRecordValues(values);setEditingRecordId(row.id);setMessage("");setError("");
   }
   async function removeRecord(recordId){
+    if (readOnly) return;
     if(!selectedModule)return;
     setBusy(true);setError("");setMessage("");
     try{
@@ -204,6 +210,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     }catch(e){setError(e.message||t.error);}finally{setBusy(false);}
   }
   async function reviewLeave(recordId, decision){
+    if (readOnly) return;
     if(!selectedModule)return;
     setBusy(true);setError("");setMessage("");
     try{
@@ -214,6 +221,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     }catch(e){setError(e.message||t.error);}finally{setBusy(false);}
   }
   async function registerBiometricDevice(){
+    if (readOnly) return;
     if(!selectedModule||!deviceName.trim())return;
     setBusy(true);setError("");setMessage("");setDeviceCredential(null);
     try{
@@ -224,6 +232,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     }catch(e){setError(e.message||t.error);}finally{setBusy(false);}
   }
   async function revokeBiometricDevice(deviceId){
+    if (readOnly) return;
     if(!selectedModule||!deviceId)return;
     setBusy(true);setError("");setMessage("");
     try{
@@ -234,6 +243,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
     }catch(e){setError(e.message||t.error);}finally{setBusy(false);}
   }
   async function reviewPayroll(recordId, decision){
+    if (readOnly) return;
     if(!selectedModule)return;
     setBusy(true);setError("");setMessage("");
     try{
@@ -266,7 +276,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
         {onRequestDevelopment && <button type="button" className="primary" onClick={onRequestDevelopment}>{ar ? "فتح مساحة المطوّر" : fr ? "Ouvrir l'espace développeur" : "Open Developer workspace"}</button>}
       </div>
     )}
-    {!isHRWorkspace && !categoryFilter && <form onSubmit={create} style={{display:"grid",gap:10}}>
+    {!readOnly && !isHRWorkspace && !categoryFilter && <form onSubmit={create} style={{display:"grid",gap:10}}>
       <input required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)} aria-label={t.name} placeholder={t.name}/>
       <input maxLength={1000} value={description} onChange={e=>setDescription(e.target.value)} placeholder={t.desc}/>
       <div style={{display:"grid",gap:9}}>
@@ -284,7 +294,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
         <button type="button" onClick={addField}><Plus size={14}/>{t.addField}</button>
         <button className="primary" type="submit" disabled={busy||!company?.id}><Plus size={14}/>{t.create}</button>
       </div>
-    </form>}
+    </form>}}
     {!isHRWorkspace && !categoryFilter && <div style={{display:"grid",gap:8}}>
       <strong>{t.preview}</strong>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
@@ -300,7 +310,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
       {modules.length===0?<div className={isHRWorkspace ? "nova-hr-empty" : ""}><Users size={24}/><p>{isHRWorkspace ? (ar ? "لم يتم إعداد وحدات الموارد البشرية لهذه الشركة بعد." : fr ? "Aucun module RH n’est encore configuré pour cette entreprise." : "No HR modules have been configured for this company yet.") : t.empty}</p></div>:modules.map(m=><article className={isHRWorkspace ? "nova-hr-module-card" : "nova-developer-request"} key={m.id}>
         <div className="nova-developer-request-top"><strong>{m.name}</strong><div style={{display:"flex",gap:6}}>
           <button type="button" className={isHRWorkspace ? "nova-emp-btn" : undefined} onClick={()=>open(m.id)}><Eye size={14}/>{t.open}</button>
-          <button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} onClick={()=>archive(m.id)} disabled={busy}><Archive size={14}/>{t.archive}</button>
+          {!readOnly && <button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} onClick={()=>archive(m.id)} disabled={busy}><Archive size={14}/>{t.archive}</button>}
         </div></div>
         {m.description&&<p>{m.description}</p>}
         <small>{(m.fields||[]).map(f=>f.label).join(" · ")}</small>
@@ -316,7 +326,7 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
         <pre style={{whiteSpace:"pre-wrap",fontSize:10,overflowWrap:"anywhere",margin:0}}>{'{ "employee_code": "E-001", "device_id": "GATE-01", "event_id": "unique-event-id", "timestamp": "2026-12-05T08:00:00+04:00", "event_type": "check_in" }'}</pre>
         <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
           <input value={deviceName} onChange={e=>setDeviceName(e.target.value)} placeholder={t.deviceName} maxLength={120}/>
-          <button type="button" className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} disabled={busy||deviceName.trim().length<2} onClick={registerBiometricDevice}>{t.registerDevice}</button>
+          {!readOnly && <button type="button" className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} disabled={busy||deviceName.trim().length<2} onClick={registerBiometricDevice}>{t.registerDevice}</button>}
         </div>
         {deviceCredential&&<div style={{display:"grid",gap:6}}>
           <strong>{t.deviceToken}</strong>
@@ -328,11 +338,11 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
           {biometricDevices.map(device=><div key={device.id} style={{display:"flex",gap:8,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",padding:7,border:"1px solid var(--border,rgba(130,130,150,.2))",borderRadius:8}}>
             <span>{device.device_name} · {device.is_active?t.active:t.inactive}</span>
             <span className="nova-developer-meta">{device.last_used_at?new Date(device.last_used_at).toLocaleString():"—"}</span>
-            {device.is_active&&<button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} disabled={busy} onClick={()=>revokeBiometricDevice(device.id)}>{t.revokeDevice}</button>}
+            {!readOnly && device.is_active&&<button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} disabled={busy} onClick={()=>revokeBiometricDevice(device.id)}>{t.revokeDevice}</button>}
           </div>)}
         </div>
       </div>}
-      <form onSubmit={addRecord} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:9}}>
+      {!readOnly && <form onSubmit={addRecord} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:9}}>
         {(selectedModule.fields||[]).filter(field=>{
           const leaveSystemField=selectedModule.fields?.some(item=>item.key==="leave_type")&&["status","review_note"].includes(field.key);
           const payrollSystemField=isPayroll&&["status","gross_pay","net_pay","approval_note"].includes(field.key);
@@ -344,22 +354,22 @@ export default function DeveloperModulesPanel({ company, language = "ar", titleO
           <input type={field.type==="number"?"number":field.type==="date"?"date":"text"} required={field.required} value={recordValues[field.key]??""} onChange={e=>setRecordValues(v=>({...v,[field.key]:e.target.value}))}/>}
         </label>)}
         <div style={{gridColumn:"1 / -1",display:"flex",gap:8,flexWrap:"wrap"}}>
-          <button className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} type="submit" disabled={busy}><Plus size={14}/>{editingRecordId?t.editRecord:t.addRecord}</button>
+          {!readOnly && <button className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} type="submit" disabled={busy}><Plus size={14}/>{editingRecordId?t.editRecord:t.addRecord}</button>
           {editingRecordId&&<button type="button" className={isHRWorkspace ? "nova-emp-btn" : undefined} disabled={busy} onClick={()=>{setEditingRecordId(null);setRecordValues({});}}>{t.close}</button>}
         </div>
       </form>
       {records.length===0?<p className="nova-developer-meta">{t.noRecords}</p>:records.map(row=><article className="nova-developer-request" key={row.id}>
         {(selectedModule.fields||[]).map(field=><div key={field.key} style={{display:"flex",gap:8,flexWrap:"wrap"}}><strong>{field.label}:</strong><span>{String(row.data?.[field.key]??"—")}</span></div>)}
         <div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap"}}>
-          <button type="button" className={isHRWorkspace ? "nova-emp-btn" : undefined} disabled={busy} onClick={()=>editRecord(row)}>{t.editRecord}</button>
-          <button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} disabled={busy} onClick={()=>removeRecord(row.id)}>{t.deleteRecord}</button>
+          {!readOnly && <button type="button" className={isHRWorkspace ? "nova-emp-btn" : undefined} disabled={busy} onClick={()=>editRecord(row)}>{t.editRecord}</button>}
+          {!readOnly && <button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} disabled={busy} onClick={()=>removeRecord(row.id)}>{t.deleteRecord}</button>}
         </div>
         {selectedModule.fields?.some(field=>field.key==="status")&&row.data?.status==="Pending"&&selectedModule.fields?.some(field=>field.key==="leave_type")&&<div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap"}}>
-          <button type="button" className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} disabled={busy} onClick={()=>reviewLeave(row.id,"Approved")}>{t.approveLeave}</button>
-          <button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} disabled={busy} onClick={()=>reviewLeave(row.id,"Rejected")}>{t.rejectLeave}</button>
+          {!readOnly && <button type="button" className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} disabled={busy} onClick={()=>reviewLeave(row.id,"Approved")}>{t.approveLeave}</button>}
+          {!readOnly && <button type="button" className={isHRWorkspace ? "nova-emp-btn danger" : undefined} disabled={busy} onClick={()=>reviewLeave(row.id,"Rejected")}>{t.rejectLeave}</button>}
         </div>}
         {isPayroll&&row.data?.status==="Draft"&&<div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap"}}>
-          <button type="button" className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} disabled={busy} onClick={()=>reviewPayroll(row.id,"Approved")}>{t.approvePayroll}</button>
+          {!readOnly && <button type="button" className={isHRWorkspace ? "nova-emp-btn primary" : "primary"} disabled={busy} onClick={()=>reviewPayroll(row.id,"Approved")}>{t.approvePayroll}</button>}
         </div>}
       </article>)}
     </div>}

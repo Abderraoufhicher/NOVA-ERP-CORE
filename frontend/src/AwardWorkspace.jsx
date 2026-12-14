@@ -266,6 +266,7 @@ export default function AwardWorkspace({
   rfq,
   suppliers = [],
   language = "ar",
+  readOnly = false,
 }) {
   const t = translations[language] || translations.ar;
   const rtl = language === "ar";
@@ -375,6 +376,7 @@ export default function AwardWorkspace({
 
   async function submitDecision(event) {
     event.preventDefault();
+    if (readOnly) return;
 
     setError("");
     setNotice("");
@@ -427,6 +429,7 @@ export default function AwardWorkspace({
   }
 
   async function reviewDecision(action) {
+    if (readOnly) return;
     setError("");
     setNotice("");
 
@@ -472,11 +475,11 @@ export default function AwardWorkspace({
   );
 
   const canCreate =
-    rfq?.status === "closed" &&
+    !readOnly && rfq?.status === "closed" &&
     (!currentDecision || currentDecision.status === "rejected");
 
   const canReview =
-    currentDecision?.status === "pending_approval";
+    !readOnly && currentDecision?.status === "pending_approval";
 
   const styles = `
     .nova-award {

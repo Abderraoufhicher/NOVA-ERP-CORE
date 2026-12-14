@@ -23,7 +23,7 @@ from app.procurement.inventory_models import InventoryInvoiceCostSettlement,Inve
 from app.procurement.tax_models import CompanyTaxProfile,CompanyTaxCode,CompanyTaxRuleVersion,CompanyTaxAuditEvent,CompanyTaxReturn,CompanyTaxReturnLine
 from app.procurement.tax_calculator import calculate_tax
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router=APIRouter(prefix="/procurement/companies/{company_id}/tax",tags=["Tax Configuration"])
 READ={"company_admin","accounts_manager","accounts_clerk"}
@@ -36,7 +36,7 @@ def access(db,company_id,user,write=False):
     company=db.get(Company,company_id)
     member=db.scalar(select(CompanyMembership).where(CompanyMembership.company_id==company_id,CompanyMembership.user_id==user.id,CompanyMembership.is_active.is_(True)))
     if company is None or not company.is_active: raise HTTPException(404,"Company not found")
-    if member is None or member.role not in (WRITE if write else READ): raise HTTPException(403,"Insufficient company tax permissions")
+    if member is None or (member.role not in (WRITE if write else READ) and not has_company_module_permission(member, "tax")): raise HTTPException(403,"Insufficient company tax permissions")
     set_tenant_context(db, company_id)
     return company
 

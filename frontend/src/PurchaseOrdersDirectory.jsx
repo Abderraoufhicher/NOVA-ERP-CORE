@@ -1018,7 +1018,7 @@ export default function PurchaseOrdersDirectory({
         </div>
         {workspaceView === "orders" ? <>
         <div className="nova-po-command" role="toolbar" aria-label={t.erp.menu[0]}>
-          {!readOnly && <button type="button" onClick={handleEditSelected} title={t.erp.save}><Save size={13}/>{t.erp.save}</button>
+          {!readOnly && <button type="button" onClick={handleEditSelected} title={t.erp.save}><Save size={13}/>{t.erp.save}</button>}
           {!readOnly && <button type="button" onClick={()=>{setEditingOrder(null);setShowForm(true);}}><Plus size={13}/>{t.erp.new}</button>}
           {!readOnly && <button type="button" onClick={handleCancelSelected} disabled={saving} title={t.erp.del}><Trash2 size={13}/>{t.erp.del}</button>}
           {["Purchase order","Purchase","Receive","Invoice"].map((key,i)=><button type="button" key={key} onClick={()=>{if(key==="Invoice" && onOpenAccounts){onOpenAccounts();return;}if(key==="Receive"&&onOpenInventory){onOpenInventory();return;}setActiveCommandTab(key);}} aria-pressed={activeCommandTab===key}>{t.erp.menu[i]}<ChevronDown size={11}/></button>)}

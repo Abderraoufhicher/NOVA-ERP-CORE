@@ -1,3 +1,5 @@
+import pytest
+from pydantic import ValidationError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -7,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.models import User
 from app.procurement import members
+from app.procurement.member_schemas import MembershipRoleUpdate
 from app.procurement.award_models import MembershipPermissionAudit
 from app.procurement.models import Company, CompanyMembership
 
@@ -137,3 +140,8 @@ def test_company_admin_role_change_records_full_view_delegation_audit():
         client.close()
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
+
+
+def test_company_owner_role_cannot_be_granted_through_membership_updates():
+    with pytest.raises(ValidationError):
+        MembershipRoleUpdate(role="company_admin")

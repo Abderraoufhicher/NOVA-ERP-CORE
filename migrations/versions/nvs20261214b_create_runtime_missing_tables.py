@@ -248,35 +248,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_company_infrastructure_audits_company_id", "company_infrastructure_audits", ["company_id"])
     op.create_index("ix_company_infrastructure_audits_profile_id", "company_infrastructure_audits", ["profile_id"])
-    op.create_table(
-        "company_infrastructure_connectors",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
-        sa.Column("status", sa.String(16), nullable=False),
-        sa.Column("connector_version", sa.String(40)),
-        sa.Column("health_status", sa.String(16), nullable=False),
-        sa.Column("backup_status", sa.String(16), nullable=False),
-        sa.Column("capabilities", sa.JSON(), nullable=False),
-        sa.Column("last_heartbeat_at", sa.DateTime(timezone=True)),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("revoked_at", sa.DateTime(timezone=True)),
-        sa.UniqueConstraint("company_id", name="uq_company_infrastructure_connector"),
-    )
-    op.create_index("ix_company_infrastructure_connectors_company_id", "company_infrastructure_connectors", ["company_id"])
-    op.create_table(
-        "company_infrastructure_connector_audits",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("connector_id", sa.String(36), sa.ForeignKey("company_infrastructure_connectors.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("actor_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
-        sa.Column("action", sa.String(24), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-    )
-    op.create_index("ix_company_infrastructure_connector_audits_company_id", "company_infrastructure_connector_audits", ["company_id"])
-    op.create_index("ix_company_infrastructure_connector_audits_connector_id", "company_infrastructure_connector_audits", ["connector_id"])
-
     # Email sender identity and immutable delivery attempts.
     op.create_table(
         "email_sender_profiles",
@@ -330,8 +301,6 @@ def downgrade() -> None:
         "platform_admin_grants",
         "email_sender_audits",
         "email_sender_profiles",
-        "company_infrastructure_connector_audits",
-        "company_infrastructure_connectors",
         "company_infrastructure_audits",
         "company_infrastructure_profiles",
         "company_hr_notifications",

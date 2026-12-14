@@ -157,18 +157,19 @@ def require_company_module_access(module_key: str):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is not assigned to this member",
             )
-        if request.method not in {"GET", "HEAD", "OPTIONS"}:
-            if membership.role == "company_admin_limited" or visible is not None:
-                if module_key not in editable:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=f"The {module_key} module is read-only for this member",
-                    )
-        if visible is not None:
+        is_write = request.method not in {"GET", "HEAD", "OPTIONS"}
+        can_write = is_write and module_key in editable
+        if is_write and (membership.role == "company_admin_limited" or visible is not None) and not can_write:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"The {module_key} module is read-only for this member",
+            )
+        if visible is not None or membership.role == "company_admin_limited":
             db.info["nova_module_guard"] = {
                 "company_id": company_id,
                 "module_key": module_key,
                 "method": request.method,
+                "can_write": can_write,
             }
 
     return dependency
@@ -178,9 +179,9 @@ def has_company_module_permission(membership: CompanyMembership, module_key: str
     """Check module visibility without bypassing explicit delegated-admin scopes."""
     if membership.role == "company_admin":
         return True
-    if membership.visible_modules is None:
-        return membership.role != "company_admin_limited"
-    return module_key in membership.visible_modules
+    if membership.role == "company_admin_limited" and membership.visible_modules is None:
+        return True
+    return module_key in (membership.visible_modules or [])
 
 
 def get_supplier_or_404(

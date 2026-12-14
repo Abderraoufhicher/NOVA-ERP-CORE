@@ -22,7 +22,7 @@ from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit
 from app.procurement.developer_ecc import attach_engineering_workflow, build_ecc_context
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access, has_company_module_permission
+from app.procurement.router import require_company_module_access, has_company_module_permission, has_company_module_write_permission
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer"])
 
@@ -343,7 +343,7 @@ def list_development_requests(company_id: str, db: Session = Depends(get_db), us
 @router.post("/companies/{company_id}/developer/requests", status_code=201)
 def create_development_request(company_id: str, payload: DevelopmentRequestCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     membership = _membership(db, company_id, user)
-    if membership.role not in REQUEST_ROLES:
+    if membership.role not in REQUEST_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(status_code=403, detail="Only the company owner/admin or procurement manager can submit development requests")
     item = CompanyDevelopmentRequest(
         company_id=company_id,
@@ -467,7 +467,7 @@ def analyze_development_request(company_id: str, request_id: str, db: Session = 
 @router.post("/companies/{company_id}/developer/requests/{request_id}/approve")
 def approve_development_request(company_id: str, request_id: str, payload: DevelopmentDecision, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     membership = _membership(db, company_id, user)
-    if membership.role not in APPROVAL_ROLES:
+    if membership.role not in APPROVAL_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(status_code=403, detail="Only the company owner/admin can approve development work")
     item = db.scalar(select(CompanyDevelopmentRequest).where(
         CompanyDevelopmentRequest.id == request_id,

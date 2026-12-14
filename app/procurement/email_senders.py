@@ -103,7 +103,7 @@ def list_email_senders(company_id: str, db: Session = Depends(get_db), user: Use
         db.commit()
         db.refresh(legacy)
         profiles = [legacy]
-    return {"limit": MAX_SENDERS_PER_COMPANY, "can_manage": membership.role in WRITE_ROLES, "items": [_out(p) for p in profiles]}
+    return {"limit": MAX_SENDERS_PER_COMPANY, "can_manage": membership.role in WRITE_ROLES or has_company_module_write_permission(db, company_id, "email"), "items": [_out(p) for p in profiles]}
 
 
 @router.post("/companies/{company_id}/email-senders", status_code=201)

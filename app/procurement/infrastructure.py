@@ -121,7 +121,7 @@ def get_infrastructure_profile(
     ))
     if profile is None:
         return {"company_id": company_id, "configured": False, "status": "not_configured",
-                "can_manage": membership.role in ADMIN_ROLES}
+                "can_manage": membership.role in ADMIN_ROLES or has_company_module_write_permission(db, company_id, "infrastructure")}
     return {"configured": True, "can_manage": membership.role in ADMIN_ROLES, **_out(profile)}
 
 
@@ -313,7 +313,7 @@ def revoke_infrastructure_connector(
     user: User = Depends(get_current_user),
 ):
     membership = _member(db, company_id, user)
-    if membership.role not in ADMIN_ROLES:
+    if membership.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "infrastructure"):
         raise HTTPException(status_code=403, detail="Only the company owner/admin can revoke an infrastructure connector")
     connector = db.scalar(select(CompanyInfrastructureConnector).where(
         CompanyInfrastructureConnector.company_id == company_id

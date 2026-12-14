@@ -334,11 +334,21 @@ def _service_path_allowed(path: str, method: str) -> bool:
     method = method.upper()
     if path == "/agent-service/companies" and method == "GET":
         return True
-    if path.startswith("/agent-service/companies/") and method == "GET":
+    path_parts = path.split("/")
+    if (
+        method == "GET"
+        and len(path_parts) == 5
+        and path_parts[1] == "agent-service"
+        and path_parts[2] == "companies"
+        and bool(path_parts[3])
+        and path_parts[4] == "historical-prices"
+    ):
         return True
     if path == "/agent-service/events" and method == "POST":
         return True
-    return path == "/auth/me" and method == "GET"
+    if path == "/auth/me" and method == "GET":
+        return True
+    return path == "/auth/service-token/revoke" and method == "POST"
 
 
 def get_current_user(

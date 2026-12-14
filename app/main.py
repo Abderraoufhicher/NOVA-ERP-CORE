@@ -23,7 +23,7 @@ from app.auth_2fa import router as auth_2fa_router
 from app.models import UserSecurity  # noqa: F401
 from app.company_registration import router as company_registration_router
 from app.token_router import router as token_router
-from app.procurement.router import router as procurement_router, require_company_module_access, has_company_module_write_permission
+from app.procurement.router import router as procurement_router, require_company_module_access, has_company_module_write_permission, require_membership
 from app.procurement.agent_service import router as agent_service_router
 from app.procurement.members import router as members_router
 from app.procurement.hr_workflow import router as hr_workflow_router
@@ -737,85 +737,43 @@ def admin_approve_store(
     dependencies=[Depends(require_company_module_access("agents"))],
 )
 def list_agent_events(
-    request: Request,
-    company_id: str | None = None,
+    company_id: str,
     since: datetime | None = None,
     event_type: str | None = None,
     status: str | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Read events only for companies where the caller has active procurement access."""
+    """Read agent events for exactly one company the caller may access."""
     owner_email = (settings.nova_platform_owner_email or "").strip().lower()
     if owner_email and (user.email or "").strip().lower() == owner_email:
         raise HTTPException(status_code=403, detail="The platform owner cannot access private company events.")
-    set_actor_context(db, user.id)
-    memberships = db.scalars(
-        select(CompanyMembership).where(
-            CompanyMembership.user_id == user.id,
-            CompanyMembership.is_active.is_(True),
-        )
+
+    membership = require_membership(company_id, db, user)
+    if membership.role not in {"company_admin", "company_admin_limited", "procurement_manager", "procurement_user"} and "agents" not in (membership.visible_modules or []):
+        raise HTTPException(status_code=403, detail="Agent module access is required")
+
+    query = select(AgentEvent).where(AgentEvent.company_id == company_id)
+    if since is not None:
+        query = query.where(AgentEvent.created_at >= since)
+    if event_type:
+        query = query.where(AgentEvent.event_type == event_type)
+    if status:
+        query = query.where(AgentEvent.payload["status"].as_string() == status)
+    rows = db.scalars(
+        query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
     ).all()
-    legacy_agent_roles = {"company_admin", "procurement_manager", "procurement_user"}
-    company_ids = [
-        membership.company_id
-        for membership in memberships
-        if (
-            membership.role in legacy_agent_roles
-            and membership.visible_modules is None
-        )
-        or membership.role == "company_admin_limited"
-        or "agents" in (membership.visible_modules or [])
-    ]
-    if company_id:
-        company_ids = [item for item in company_ids if item == company_id]
-    if company_id and not company_ids:
-        raise HTTPException(status_code=403, detail="Active procurement company membership is required")
-    if not company_ids:
-        return []
-
-    # RLS has one active company scope per transaction. Read each authorized
-    # company in its own transaction instead of relying on a broad IN query.
-    events = []
-    for authorized_company_id in company_ids:
-        require_company_module_access("agents")(
-            request=request,
-            company_id=authorized_company_id,
-            db=db,
-            user=user,
-        )
-        query = select(AgentEvent).where(
-            AgentEvent.company_id == authorized_company_id
-        )
-        if since is not None:
-            query = query.where(AgentEvent.created_at >= since)
-        if event_type:
-            query = query.where(AgentEvent.event_type == event_type)
-        if status:
-            query = query.where(AgentEvent.payload["status"].as_string() == status)
-        rows = db.scalars(
-            query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
-        ).all()
-        # Copy response fields before commit expires ORM instances and before
-        # the next company scope is installed on this Session.
-        events.extend({
-            "id": row.id,
-            "company_id": row.company_id,
-            "event_key": row.event_key,
-            "event_type": row.event_type,
-            "request_id": row.request_id,
-            "rfq_id": row.rfq_id,
-            "source_agent": row.source_agent,
-            "payload": row.payload,
-            "created_at": row.created_at,
-        } for row in rows)
-        db.commit()
-
-    return sorted(
-        events,
-        key=lambda event: (event["created_at"], event["id"]),
-        reverse=True,
-    )
+    return [{
+        "id": row.id,
+        "company_id": row.company_id,
+        "event_key": row.event_key,
+        "event_type": row.event_type,
+        "request_id": row.request_id,
+        "rfq_id": row.rfq_id,
+        "source_agent": row.source_agent,
+        "payload": row.payload,
+        "created_at": row.created_at,
+    } for row in rows]
 
 
 @app.post(

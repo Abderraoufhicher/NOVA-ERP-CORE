@@ -14,7 +14,7 @@ from app.procurement.developer_runner_queue import (
     enqueue_source_test, read_source_test_result, validate_source_bundle,
 )
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_write_permission
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer Isolated Runner"])
 
@@ -45,7 +45,7 @@ def run_source_tests(
 ):
     """Queue a bounded Python draft for isolated testing; this never publishes code."""
     member = membership(db, company_id, user)
-    if member.role not in ADMIN_ROLES:
+    if member.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Only the company owner/admin can submit source test jobs")
     request_item = _approved_request(db, company_id, request_id)
     try:

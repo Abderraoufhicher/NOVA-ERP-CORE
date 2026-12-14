@@ -28,6 +28,19 @@ def _has_fk(bind, table, name):
     )
 
 
+def _unique_is_referenced(bind, target_table, target_columns):
+    inspector = sa.inspect(bind)
+    expected = tuple(target_columns)
+    for source_table in inspector.get_table_names():
+        for foreign_key in inspector.get_foreign_keys(source_table):
+            if (
+                foreign_key.get("referred_table") == target_table
+                and tuple(foreign_key.get("referred_columns") or ()) == expected
+            ):
+                return True
+    return False
+
+
 def _preflight_company_links(bind, tables):
     checks = {
         "company_employee_profiles.membership_id": (
@@ -395,5 +408,9 @@ def downgrade():
         ("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id"),
         ("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id"),
     ):
-        if table in _tables(bind) and _has_unique(bind, table, columns):
+        if (
+            table in _tables(bind)
+            and _has_unique(bind, table, columns)
+            and not _unique_is_referenced(bind, table, columns)
+        ):
             op.drop_constraint(name, table, type_="unique")

@@ -58,6 +58,7 @@ def require_membership(
     allowed_roles: tuple[str, ...] | None = None,
 ) -> CompanyMembership:
     """Verify active company access and optionally restrict roles."""
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(
@@ -176,6 +177,9 @@ def create_company(
     if settings.nova_platform_owner_email:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Company creation must be submitted through the public approval request form.")
 
+    # This authenticated actor is creating their own initial company and
+    # administrator membership; no tenant context exists yet.
+    set_actor_context(db, user.id)
     company = Company(
         name=payload.name,
         legal_name=payload.legal_name,
@@ -185,7 +189,11 @@ def create_company(
     db.add(company)
 
     try:
+        # The authenticated actor just created this company in this
+        # transaction. Bind its new tenant ID before inserting the initial
+        # administrator membership; this is a narrow bootstrap, not a bypass.
         db.flush()
+        set_tenant_context(db, company.id)
         membership = CompanyMembership(
             company_id=company.id,
             user_id=user.id,
@@ -193,22 +201,10 @@ def create_company(
             is_active=True,
         )
         db.add(membership)
-        # Provision the six company-scoped NOVA workflow roles. These are
-        # profiles for the shared platform runtime, not six new Agentverse agents.
-        for agent_key in (
-            "procurement_manager",
-            "quotation_analysis",
-            "negotiation",
-            "purchase_orders",
-            "supplier_follow_up",
-            "inventory_demand_forecasting",
-        ):
-            db.add(AgentInstructionProfile(
-                company_id=company.id,
-                agent_key=agent_key,
-                instructions="",
-                updated_by=user.id,
-            ))
+        db.flush()
+        # Provision the fixed default agent profiles through the same
+        # idempotent helper used by the two approved-registration paths.
+        provision_default_agent_profiles(db, company.id, user.id)
         db.commit()
         db.refresh(company)
     except IntegrityError:
@@ -226,6 +222,7 @@ def list_companies(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    set_actor_context(db, user.id)
     statement = (
         select(Company)
         .join(
@@ -347,13 +344,13 @@ def update_supplier(
 
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="At least one field must be provided",
         )
 
     if "name" in changes and changes["name"] is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Supplier name cannot be null",
         )
 
@@ -536,13 +533,13 @@ def update_supplier_contact(
 
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="At least one field must be provided",
         )
 
     if "name" in changes and changes["name"] is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Contact name cannot be null",
         )
 
@@ -745,7 +742,20 @@ def create_supplier_category(company_id: str, payload: SupplierCategoryCreate, d
 def get_supplier_category_assignments(company_id: str, supplier_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_membership(company_id, db, user)
     get_supplier_or_404(db, company_id, supplier_id)
-    return list(db.scalars(select(SupplierCategoryLink.category_id).join(SupplierCategory, SupplierCategory.id == SupplierCategoryLink.category_id).where(SupplierCategoryLink.supplier_id == supplier_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True))).all())
+    return list(db.scalars(
+        select(SupplierCategoryLink.category_id)
+        .join(
+            SupplierCategory,
+            (SupplierCategory.id == SupplierCategoryLink.category_id)
+            & (SupplierCategory.company_id == SupplierCategoryLink.company_id),
+        )
+        .where(
+            SupplierCategoryLink.company_id == company_id,
+            SupplierCategoryLink.supplier_id == supplier_id,
+            SupplierCategory.company_id == company_id,
+            SupplierCategory.is_active.is_(True),
+        )
+    ).all())
 
 
 @router.put("/companies/{company_id}/suppliers/{supplier_id}/categories")
@@ -757,10 +767,22 @@ def assign_supplier_categories(company_id: str, supplier_id: str, payload: Suppl
         SupplierCategory.id.in_(payload.category_ids),
         SupplierCategory.is_active.is_(True),
     )).all()) if payload.category_ids else []
-    if len(categories) != len(set(payload.category_ids)):
+    if len(payload.category_ids) != len(set(payload.category_ids)):
+        raise HTTPException(status_code=422, detail="Duplicate category identifiers are not allowed")
+    if len(categories) != len(payload.category_ids):
         raise HTTPException(status_code=422, detail="One or more categories are invalid")
-    db.query(SupplierCategoryLink).filter(SupplierCategoryLink.supplier_id == supplier.id).delete(synchronize_session=False)
-    db.add_all([SupplierCategoryLink(supplier_id=supplier.id, category_id=item.id) for item in categories])
+    db.query(SupplierCategoryLink).filter(
+        SupplierCategoryLink.company_id == company_id,
+        SupplierCategoryLink.supplier_id == supplier.id,
+    ).delete(synchronize_session=False)
+    db.add_all([
+        SupplierCategoryLink(
+            company_id=company_id,
+            supplier_id=supplier.id,
+            category_id=item.id,
+        )
+        for item in categories
+    ])
     db.commit()
     return {"supplier_id": supplier.id, "category_ids": [item.id for item in categories]}
 
@@ -771,11 +793,21 @@ def suppliers_in_category(company_id: str, category_id: str, db: Session = Depen
     category = db.scalar(select(SupplierCategory).where(SupplierCategory.id == category_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True)))
     if category is None:
         raise HTTPException(status_code=404, detail="Supplier category not found")
-    return list(db.scalars(select(ProcurementSupplier).join(SupplierCategoryLink, SupplierCategoryLink.supplier_id == ProcurementSupplier.id).where(
-        SupplierCategoryLink.category_id == category_id,
-        ProcurementSupplier.company_id == company_id,
-        ProcurementSupplier.is_active.is_(True),
-    ).order_by(ProcurementSupplier.name)).all())
+    return list(db.scalars(
+        select(ProcurementSupplier)
+        .join(
+            SupplierCategoryLink,
+            (SupplierCategoryLink.supplier_id == ProcurementSupplier.id)
+            & (SupplierCategoryLink.company_id == ProcurementSupplier.company_id),
+        )
+        .where(
+            SupplierCategoryLink.company_id == company_id,
+            SupplierCategoryLink.category_id == category_id,
+            ProcurementSupplier.company_id == company_id,
+            ProcurementSupplier.is_active.is_(True),
+        )
+        .order_by(ProcurementSupplier.name)
+    ).all())
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/submit", response_model=PurchaseRequestOut)

@@ -282,7 +282,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("company_id", name="uq_company_infrastructure_connector"),
     )
     op.create_index("ix_company_infrastructure_connectors_company_id", "company_infrastructure_connectors", ["company_id"])
-        op.create_table(
+    op.create_table(
         "company_infrastructure_connector_audits",
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("company_id", sa.String(36), sa.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False),

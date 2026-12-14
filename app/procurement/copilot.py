@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import Base, get_db
+from app.db import Base, get_db, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.copilot_models import CompanyCopilotKnowledge, CompanyCopilotMessage
@@ -127,6 +127,7 @@ def _member(db: Session, company_id: str, user: User):
     ))
     if member is None:
         raise HTTPException(status_code=403, detail="Active company membership is required")
+    set_tenant_context(db, member.company_id)
     return company, member
 
 

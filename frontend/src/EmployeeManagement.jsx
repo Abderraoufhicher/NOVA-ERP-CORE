@@ -951,7 +951,7 @@ export default function EmployeeManagement({
                     !isSelf &&
                     member.is_active &&
                     (isAdmin ||
-                      member.role !== "company_admin");
+                      !["company_admin", "company_admin_limited", "company_full_viewer"].includes(member.role));
 
                   const selectedRole =
                     draftRoles[member.id] || member.role;

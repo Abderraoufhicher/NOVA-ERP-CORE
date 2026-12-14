@@ -119,6 +119,7 @@ def submit_company_registration(
             user_id=user.id,
             purpose="company_approval",
             expires_minutes=7 * 24 * 60,
+            company_id=company.id,
         )
         approval_url = (
             f"{settings.frontend_base_url}/?company_approval_token={approval_token}"

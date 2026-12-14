@@ -131,7 +131,7 @@ const translations = {
     theme: "المظهر",
     light: "الوضع الفاتح",
     dark: "الوضع الداكن",
-    footer: "NOVA Enterprises Platform",
+    footer: "",
     rights: "جميع الحقوق محفوظة.",
     account: "الحساب",
     loginSuccess: "مرحباً بك، تم تسجيل الدخول بنجاح.",
@@ -207,7 +207,7 @@ const translations = {
     theme: "Apparence",
     light: "Mode clair",
     dark: "Mode sombre",
-    footer: "NOVA Enterprises Platform",
+    footer: "",
     rights: "Tous droits réservés.",
     account: "Compte",
     loginSuccess: "Bienvenue, connexion réussie.",
@@ -283,7 +283,7 @@ const translations = {
     theme: "Appearance",
     light: "Light mode",
     dark: "Dark mode",
-    footer: "NOVA Enterprises Platform",
+    footer: "",
     rights: "All rights reserved.",
     account: "Account",
     loginSuccess: "Welcome, you have successfully signed in.",
@@ -1049,20 +1049,6 @@ function App() {
 
       <header className="topbar">
         <div className="nova-brand-cluster">
-        <a
-          className="brand"
-          href="/"
-          onClick={(event) => {
-            event.preventDefault();
-
-            if (!user) {
-              changeMode("login");
-            }
-          }}
-        >
-          <span className="brand-symbol">N</span>
-          <span className="brand-name">NOVA</span>
-        </a>
         <div className="nova-color-tools">
           <button type="button" className="nova-color-tools-trigger" aria-label={paletteText.title} title={paletteText.title} aria-expanded={paletteOpen} onClick={() => setPaletteOpen((open) => !open)}>
             {paletteOpen ? <X size={17} /> : <Palette size={17} />}
@@ -1664,12 +1650,7 @@ function App() {
         </main>
       )}
 
-      <footer className="site-footer">
-        <span>
-          {t.footer} © {new Date().getFullYear()}
-        </span>
-        <span>{t.rights}</span>
-      </footer>
+
     </div>
   );
 }

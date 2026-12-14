@@ -145,6 +145,9 @@ app = FastAPI(
     title="Nova Platform API",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if settings.api_docs_enabled else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if settings.api_docs_enabled else None,
     # Preserve compatibility with legacy clients that omit the JSON Content-Type header.
     strict_content_type=False,
 )

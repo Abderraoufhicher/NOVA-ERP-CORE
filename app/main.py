@@ -23,7 +23,7 @@ from app.auth_2fa import router as auth_2fa_router
 from app.models import UserSecurity  # noqa: F401
 from app.company_registration import router as company_registration_router
 from app.token_router import router as token_router
-from app.procurement.router import router as procurement_router
+from app.procurement.router import router as procurement_router, require_company_module_access
 from app.procurement.agent_service import router as agent_service_router
 from app.procurement.members import router as members_router
 from app.procurement.hr_workflow import router as hr_workflow_router
@@ -201,46 +201,46 @@ app.include_router(company_registration_router)
 app.include_router(token_router)
 
 # Procurement
-app.include_router(procurement_router)
+app.include_router(procurement_router, dependencies=[Depends(require_company_module_access("procurement"))])
 app.include_router(agent_service_router)
 app.include_router(members_router)
-app.include_router(hr_workflow_router)
-app.include_router(rfq_router)
-app.include_router(quotations_router)
-app.include_router(inventory_router)
-app.include_router(accounts_router)
-app.include_router(accounting_ai_audit_router)
-app.include_router(general_ledger_router)
-app.include_router(accounts_receivable_router)
-app.include_router(banking_router)
-app.include_router(bank_fx_revaluation_router)
-app.include_router(tax_router)
-app.include_router(payroll_router)
-app.include_router(opening_balances_router)
-app.include_router(email_senders_router)
-app.include_router(agent_control_router)
-app.include_router(developer_router)
-app.include_router(developer_extensions_router)
-app.include_router(developer_runner_router)
-app.include_router(infrastructure_router)
-app.include_router(infrastructure_planning_router)
-app.include_router(infrastructure_execution_router)
-app.include_router(copilot_router)
-app.include_router(material_catalog_router)
+app.include_router(hr_workflow_router, dependencies=[Depends(require_company_module_access("hr"))])
+app.include_router(rfq_router, dependencies=[Depends(require_company_module_access("procurement"))])
+app.include_router(quotations_router, dependencies=[Depends(require_company_module_access("procurement"))])
+app.include_router(inventory_router, dependencies=[Depends(require_company_module_access("inventory"))])
+app.include_router(accounts_router, dependencies=[Depends(require_company_module_access("accounts"))])
+app.include_router(accounting_ai_audit_router, dependencies=[Depends(require_company_module_access("accounts"))])
+app.include_router(general_ledger_router, dependencies=[Depends(require_company_module_access("general_ledger"))])
+app.include_router(accounts_receivable_router, dependencies=[Depends(require_company_module_access("accounts_receivable"))])
+app.include_router(banking_router, dependencies=[Depends(require_company_module_access("banking"))])
+app.include_router(bank_fx_revaluation_router, dependencies=[Depends(require_company_module_access("banking"))])
+app.include_router(tax_router, dependencies=[Depends(require_company_module_access("tax"))])
+app.include_router(payroll_router, dependencies=[Depends(require_company_module_access("payroll"))])
+app.include_router(opening_balances_router, dependencies=[Depends(require_company_module_access("opening_balances"))])
+app.include_router(email_senders_router, dependencies=[Depends(require_company_module_access("email"))])
+app.include_router(agent_control_router, dependencies=[Depends(require_company_module_access("agents"))])
+app.include_router(developer_router, dependencies=[Depends(require_company_module_access("developer"))])
+app.include_router(developer_extensions_router, dependencies=[Depends(require_company_module_access("developer"))])
+app.include_router(developer_runner_router, dependencies=[Depends(require_company_module_access("developer"))])
+app.include_router(infrastructure_router, dependencies=[Depends(require_company_module_access("infrastructure"))])
+app.include_router(infrastructure_planning_router, dependencies=[Depends(require_company_module_access("infrastructure"))])
+app.include_router(infrastructure_execution_router, dependencies=[Depends(require_company_module_access("infrastructure"))])
+app.include_router(copilot_router, dependencies=[Depends(require_company_module_access("copilot"))])
+app.include_router(material_catalog_router, dependencies=[Depends(require_company_module_access("items"))])
 app.include_router(user_preferences_router)
 app.include_router(platform_admin_router)
 
 # Supplier award decisions and approval workflow
-app.include_router(awards_router, prefix="/procurement")
+app.include_router(awards_router, prefix="/procurement", dependencies=[Depends(require_company_module_access("procurement"))])
 
 # Purchase orders generated from approved awards
-app.include_router(purchase_orders_router)
+app.include_router(purchase_orders_router, dependencies=[Depends(require_company_module_access("purchase_orders"))])
 
 # Manual purchase orders independent from RFQ and awards
-app.include_router(manual_purchase_orders_router)
+app.include_router(manual_purchase_orders_router, dependencies=[Depends(require_company_module_access("purchase_orders"))])
 
 # Purchase order audit history
-app.include_router(purchase_order_audit_router)
+app.include_router(purchase_order_audit_router, dependencies=[Depends(require_company_module_access("purchase_orders"))])
 
 
 app.add_middleware(

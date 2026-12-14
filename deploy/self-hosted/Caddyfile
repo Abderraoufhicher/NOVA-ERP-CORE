@@ -1,0 +1,12 @@
+# TLS front for the self-hosted stack. Replace the domain, point DNS at the
+# VPS, run Caddy on the host (or as a container with ports 80/443).
+# Caddy obtains/renews Let's Encrypt certificates automatically.
+nova.example.com {
+	reverse_proxy 127.0.0.1:8080
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}

@@ -1,0 +1,17 @@
+-- App DB role template: run once as the database owner BEFORE first migration,
+-- replacing the password placeholder via your secrets tooling (never commit it).
+-- The API must connect as this role so fail-closed RLS actually applies:
+-- NOSUPERUSER + NOBYPASSRLS are mandatory.
+-- CREATE ROLE nova_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE
+--   PASSWORD 'REPLACE_VIA_SECRETS_MANAGER';
+-- GRANT CONNECT ON DATABASE nova TO nova_app;
+-- GRANT USAGE ON SCHEMA public TO nova_app;
+-- Then set in deploy/self-hosted/.env:
+--   DATABASE_URL=postgresql+psycopg://nova_app:<password>@db:5432/nova
+--   NOVA_APP_DB_ROLE=nova_app
+-- Migrations create tables as the connecting role; if you migrate as owner
+-- instead, afterwards GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN
+-- SCHEMA public TO nova_app; and GRANT USAGE,SELECT ON ALL SEQUENCES IN
+-- SCHEMA public TO nova_app; plus ALTER DEFAULT PRIVILEGES equivalents.
+-- Verify: SELECT rolname, rolsuper, rolbypassrls FROM pg_roles
+--         WHERE rolname='nova_app';  -- expect f, f

@@ -732,21 +732,21 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   function renderSectionContent(sectionId) {
     switch (sectionId) {
       case "dashboard": return <DashboardOverview company={selectedCompany} language={language} role={currentMembershipRole} isPlatformOwner={user?.is_platform_owner} onNavigate={selectSection} />;
-      case "copilot": return <CopilotWorkspace company={selectedCompany} language={language} />;
-      case "vendors": return <VendorsDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenPurchaseOrders={() => setActiveSection("purchaseOrders")} />;
-      case "items": return <ItemsManagement company={selectedCompany} language={language} />;
+      case "copilot": return <CopilotWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("copilot") === "viewer"} />;
+      case "vendors": return <VendorsDirectory company={selectedCompany} language={language} readOnly={effectiveModuleRole("procurement") === "viewer"} onOpenAccounts={() => setActiveSection("accounts")} onOpenPurchaseOrders={() => setActiveSection("purchaseOrders")} />;
+      case "items": return <ItemsManagement company={selectedCompany} language={language} readOnly={effectiveModuleRole("items") === "viewer"} />;
       case "procurementReports": return <ProcurementReports company={selectedCompany} language={language} />;
-      case "paymentTerms": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="terms" />;
-      case "paymentTerm": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="term" />;
-      case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} />;
-      case "awards": return <AwardsWorkspace company={selectedCompany} language={language} />;
-      case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
-      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "paymentTerms": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="terms" readOnly={effectiveModuleRole("items") === "viewer"} />;
+      case "paymentTerm": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="term" readOnly={effectiveModuleRole("items") === "viewer"} />;
+      case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} readOnly={effectiveModuleRole("procurement") === "viewer"} />;
+      case "awards": return <AwardsWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("procurement") === "viewer"} />;
+      case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} />;
+      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} onRequestDevelopment={() => setActiveSection("developer")} />;
-      case "sales": return <SalesWorkspace company={selectedCompany} language={language} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "sales": return <SalesWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
+      case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} readOnly={effectiveModuleRole("purchase_orders") === "viewer"} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
       case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("accounts")} />;
       case "generalLedger": return <GeneralLedgerWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("general_ledger")} />;
       case "receivables": return <AccountsReceivableWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("accounts_receivable")} />;
@@ -756,17 +756,17 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "financialClose": return <FinanceControlsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "taxConfiguration": return <TaxConfigurationWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("tax")} />;
       case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("accounts")} />;
-      case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
-      case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
-      case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;
-      case "infrastructure": return <InfrastructurePreferencesPanel company={selectedCompany} language={language} />;
+      case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("email") === "viewer"} />;
+      case "agents": return <AgentControlCenter company={selectedCompany} language={language} readOnly={effectiveModuleRole("agents") === "viewer"} onNavigate={selectSection} />;
+      case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} />;
+      case "infrastructure": return <InfrastructurePreferencesPanel company={selectedCompany} language={language} readOnly={effectiveModuleRole("infrastructure") === "viewer"} />;
       case "companyAdministration": return <CompanyAdministration company={selectedCompany} language={language} userRole={currentMembershipRole} currentUserId={user?.id} />;
       case "platformAdministration": return user?.is_platform_owner ? <PlatformAdministration language={language} /> : null;
-      case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;
+      case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("agents") === "viewer"} />;
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
 
-      case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} />;
+      case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("inventory") === "viewer"} />;
       default: return null;
     }
   }

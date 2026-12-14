@@ -654,7 +654,7 @@ COMPANY_MODULE_KEYS = frozenset({
     "banking", "payroll", "opening_balances", "financial_close",
     "tax", "cheque_requests", "email", "agents", "copilot", "developer",
     "employees", "hr", "inventory", "items", "procurement_reports",
-    "payment_terms", "company_administration", "company_modules", "infrastructure", "infrastructure",
+    "payment_terms", "company_administration", "company_modules", "infrastructure",
 })
 
 
@@ -698,7 +698,7 @@ def update_member_module_access(
         raise HTTPException(status_code=422, detail={"message": "Unknown company module key", "modules": sorted(unknown)})
     if not set(editable).issubset(visible):
         raise HTTPException(status_code=422, detail="Every editable module must also be visible")
-    before = {"visible_modules": list(target.visible_modules or []), "editable_modules": list(target.editable_modules or [])}
+    before = {"visible_modules": list(target.visible_modules) if target.visible_modules is not None else None, "editable_modules": list(target.editable_modules) if target.editable_modules is not None else None}
     after = {"visible_modules": visible, "editable_modules": editable}
     if before != after:
         target.visible_modules = visible

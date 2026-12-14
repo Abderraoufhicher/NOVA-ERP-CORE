@@ -195,7 +195,7 @@ def approve_infrastructure_execution(
     user: User = Depends(get_current_user),
 ):
     membership = _member(db, company_id, user)
-    if membership.role not in ADMIN_ROLES:
+    if membership.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "infrastructure"):
         raise HTTPException(status_code=403, detail="Only the company admin can approve infrastructure execution")
     row = db.scalar(select(CompanyInfrastructureExecution).where(
         CompanyInfrastructureExecution.company_id == company_id,

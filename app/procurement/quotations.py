@@ -27,6 +27,7 @@ from app.procurement.schemas import (
     ProcurementQuotationOut,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Procurement Quotations"])
 
@@ -134,7 +135,13 @@ def require_company_access(db, company_id, user, write=False):
             "You are not an active member of this company",
         )
 
-    if write and membership.role not in WRITE_ROLES:
+    module_guard = db.info.get("nova_module_guard")
+    guarded_module_write = (
+        isinstance(module_guard, dict)
+        and module_guard.get("company_id") == company_id
+        and module_guard.get("method") not in {"GET", "HEAD", "OPTIONS"}
+    )
+    if write and membership.role not in WRITE_ROLES and not guarded_module_write:
         raise HTTPException(
             403,
             "You do not have permission to manage quotations",
@@ -783,3 +790,6 @@ def compare_quotations(
 from app.procurement.awards import router as awards_router
 
 router.include_router(awards_router)
+
+
+router.dependencies.append(Depends(require_company_module_access("procurement")))

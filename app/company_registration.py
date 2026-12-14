@@ -108,6 +108,8 @@ def submit_company_registration(
 
     try:
         db.flush()
+        company.owner_user_id = user.id
+        db.flush()
         db.add(CompanyMembership(
             company_id=company.id,
             user_id=user.id,

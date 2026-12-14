@@ -18,7 +18,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
   const [notice,setNotice] = useState("");
   const label = key => ({
     company_admin:tr("مالك/مدير الشركة","Propriétaire / administrateur","Company Owner/Admin"),
-    company_admin_limited:tr("مسؤول شركة بصلاحيات محدودة","Administrateur avec droits limités","Limited Company Admin"),
+    company_admin_limited:tr("مدير مفوض: يرى جميع أقسام الشركة مع صلاحيات إدارية محدودة","Administrateur délégué : voit tous les modules de l’entreprise avec des droits administratifs limités","Delegated Admin: sees all company modules with limited administrative rights"),
     procurement_manager:tr("مدير المشتريات","Responsable achats","Procurement Manager"),
     procurement_user:tr("مستخدم المشتريات","Utilisateur achats","Procurement User"),
     requester:tr("مقدم طلبات","Demandeur","Requester"),

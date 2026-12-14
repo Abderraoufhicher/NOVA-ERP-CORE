@@ -28,6 +28,8 @@ def require_scope(scope: str):
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
         owner_email = (settings.nova_platform_owner_email or "").strip().lower()
         if owner_email and (user.email or "").strip().lower() == owner_email:
+            if scope in {"companies_read", "registrations_read", "users_read"}:
+                raise HTTPException(status_code=403, detail="The platform owner cannot access private company or tenant-user data.")
             return user
         # Resolve only the delegated user's own grant before control-plane access.
         set_actor_context(db, user.id)
@@ -160,28 +162,19 @@ def list_company_registration_requests(user: User = Depends(get_current_user), d
     from app.procurement.models import Company, CompanyMembership
     # Pending requests remain visible even when their applicant link expires
     # or is a legacy unbound token; the owner decision is the control-plane authority.
-    rows = db.execute(
-        select(Company, CompanyMembership, User)
-        .join(CompanyMembership, CompanyMembership.company_id == Company.id)
-        .join(User, User.id == CompanyMembership.user_id)
-        .where(
-            Company.is_active.is_(False),
-            CompanyMembership.is_active.is_(False),
-        )
+    rows = db.scalars(
+        select(Company)
+        .where(Company.is_active.is_(False))
         .order_by(Company.created_at.desc())
     ).all()
     requests = []
-    for company, membership, applicant in rows:
+    for company in rows:
+        # The control-plane decision uses an opaque request reference only.
+        # Applicant identity, contact details and company business information remain private.
         requests.append({
             "company_id": company.id,
-            "company_name": company.name,
-            "legal_name": company.legal_name,
-            "country": company.country,
-            "currency": company.currency,
-            "applicant": applicant.full_name,
-            "email": applicant.email,
-            "phone": applicant.phone,
             "submitted_at": company.created_at.isoformat() if company.created_at else None,
+            "status": "pending",
         })
     return requests
 

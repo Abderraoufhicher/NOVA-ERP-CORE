@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import LedgerAccount, JournalEntry, JournalLine
 from app.procurement.quotations import require_company_access
@@ -98,7 +99,7 @@ def check_membership(
         db, company_id, user, write=False
     )
 
-    if roles and member.role not in roles:
+    if roles and member.role not in roles and not has_company_module_permission(member, "inventory"):
         raise HTTPException(
             status_code=403,
             detail="You do not have permission for this inventory action",
@@ -1721,3 +1722,6 @@ def get_inventory_reconciliation(
             "A nonzero difference requires source-document review before any journal adjustment.",
         ],
     }
+
+
+router.dependencies.append(Depends(require_company_module_access("inventory")))

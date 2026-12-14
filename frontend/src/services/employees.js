@@ -113,3 +113,17 @@ export function getEmployeePermissionAudit(companyId) {
     `${membersBase(companyId)}/permission-audit`
   );
 }
+
+export function setEmployeeModuleAccess(companyId, membershipId, visible_modules, editable_modules) {
+  return employeeRequest(
+    membersBase(companyId) + "/" + encodeURIComponent(membershipId) + "/module-access",
+    jsonRequest("PATCH", { visible_modules, editable_modules })
+  );
+}
+
+export function setEmployeeModuleAdminDelegation(companyId, membershipId, can_manage_member_modules) {
+  return employeeRequest(
+    membersBase(companyId) + "/" + encodeURIComponent(membershipId) + "/module-admin-delegation",
+    jsonRequest("PATCH", { can_manage_member_modules })
+  );
+}

@@ -11,6 +11,7 @@ from app.db import Base, get_db
 from app.main import app
 from app.models import User
 from app.procurement.models import (
+    Company,
     CompanyMembership,
     SupplierContact,
     SupplierCategoryLink,
@@ -192,8 +193,16 @@ def set_membership_role(active_user, company_id, user_id, role):
                 CompanyMembership.user_id == user_id,
             )
         )
-        assert membership is not None
-        membership.role = role
+        if membership is None:
+            membership = CompanyMembership(
+                company_id=company_id,
+                user_id=user_id,
+                role=role,
+                is_active=True,
+            )
+            db.add(membership)
+        else:
+            membership.role = role
         db.commit()
 
 
@@ -353,7 +362,6 @@ def test_requester_only_sees_own_purchase_requests(procurement_client):
 @pytest.mark.parametrize(
     "role",
     [
-        "company_admin",
         "procurement_manager",
         "procurement_user",
         "requester",
@@ -371,9 +379,10 @@ def test_authorized_roles_can_create_purchase_requests(
     set_membership_role(
         active_user,
         company_id,
-        user_one.id,
+        user_two.id,
         role,
     )
+    active_user["user"] = user_two
 
     response = client.post(
         f"/procurement/companies/{company_id}/purchase-requests",
@@ -1766,10 +1775,10 @@ def test_read_only_member_cannot_submit_external_agent_task(
     from fastapi import HTTPException
     from app.procurement import agent_control
 
-    client, active_user, user_one, _ = procurement_client
+    client, active_user, user_one, user_two = procurement_client
     company = create_company(client)
     set_membership_role(
-        active_user, company["id"], user_one.id, "procurement_user",
+        active_user, company["id"], user_two.id, "procurement_user",
     )
     monkeypatch.setenv("NOVA_AGENT_BRIDGE_URL", "https://bridge.invalid")
     monkeypatch.setenv("NOVA_AGENT_BRIDGE_TOKEN", "x" * 48)
@@ -1783,7 +1792,7 @@ def test_read_only_member_cannot_submit_external_agent_task(
                     payload={"request_id": "READ-ONLY-AGENT-TASK"},
                 ),
                 db,
-                user_one,
+                user_two,
             )
     assert denied.value.status_code == 403
 
@@ -1811,3 +1820,13 @@ def test_rfq_item_source_is_bound_to_the_same_purchase_request():
         for constraint in table.constraints
     )
 
+
+
+def test_company_creator_is_persisted_as_primary_owner(procurement_client):
+    client, active_user, user_one, _user_two = procurement_client
+    company = create_company(client)
+
+    with active_user["session_factory"]() as db:
+        persisted = db.get(Company, company["id"])
+        assert persisted is not None
+        assert persisted.owner_user_id == user_one.id

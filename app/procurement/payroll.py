@@ -20,6 +20,7 @@ from app.procurement.hr_workflow import EmployeeProfile
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.payroll_models import PayrollCompensation, PayrollRun, PayrollRunLine, ExpenseClaim
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/people-finance", tags=["Payroll & Employee Expenses"])
 Q4 = Decimal("0.0001")
@@ -54,7 +55,7 @@ def _company_currency(db, company_id):
 
 
 def _require(member, roles, message="You do not have permission for this action"):
-    if member.role not in roles:
+    if member.role not in roles and not has_company_module_permission(member, "payroll"):
         raise HTTPException(403, message)
 
 
@@ -330,7 +331,7 @@ def prepare_payroll_journal(company_id:str,run_id:str,payload:PrepareJournal,use
 def list_expense_claims(company_id:str,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
     member=_member(db,company_id,user)
     stmt=select(ExpenseClaim).where(ExpenseClaim.company_id==company_id)
-    if member.role not in FINANCE_ROLES:
+    if member.role not in FINANCE_ROLES and not has_company_module_permission(member, "payroll"):
         stmt=stmt.where(ExpenseClaim.membership_id==member.id)
     rows=db.scalars(stmt.order_by(ExpenseClaim.expense_date.desc(),ExpenseClaim.created_at.desc()).limit(250)).all()
     return [_claim_out(x) for x in rows]
@@ -398,3 +399,6 @@ def prepare_expense_journal(company_id:str,claim_id:str,payload:PrepareJournal,u
     row.status="pending_post";row.journal_entry_id=journal.id
     db.commit();db.refresh(row)
     return {"expense_claim":_claim_out(row),"journal_entry_id":journal.id,"journal_status":journal.status}
+
+
+router.dependencies.append(Depends(require_company_module_access("payroll")))

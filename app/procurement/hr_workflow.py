@@ -12,6 +12,7 @@ from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_extensions import CompanyCustomModule, CompanyCustomRecord, resolve_hr_employee_module
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/hr", tags=["Human Resources Workflow"])
 
@@ -158,7 +159,7 @@ def active_member(db: Session, company_id: str, user: User) -> CompanyMembership
 
 
 def manager_only(member: CompanyMembership):
-    if member.role not in ("company_admin", "hr_manager"):
+    if member.role not in ("company_admin", "hr_manager") and not has_company_module_permission(member, "hr"):
         raise HTTPException(403, "Only authorized company HR or management roles can configure reporting lines")
 
 
@@ -199,7 +200,7 @@ def out(row: LeaveWorkflowRequest, db: Session):
 @router.get("/employees")
 def list_employee_profiles(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = active_member(db, company_id, user)
-    if member.role not in ("company_admin", "hr_manager"):
+    if member.role not in ("company_admin", "hr_manager") and not has_company_module_permission(member, "hr"):
         raise HTTPException(403, "Not allowed to view the employee directory")
     rows = db.scalars(select(CompanyMembership).where(
         CompanyMembership.company_id == company_id, CompanyMembership.is_active.is_(True)
@@ -438,9 +439,12 @@ def leave_history(company_id: str, request_id: str,
         LeaveWorkflowRequest.id == request_id, LeaveWorkflowRequest.company_id == company_id))
     if row is None:
         raise HTTPException(404, "Leave request not found")
-    if member.id not in (row.requester_membership_id, row.manager_membership_id) and member.role not in ("hr_manager", "company_admin"):
+    if member.id not in (row.requester_membership_id, row.manager_membership_id) and member.role not in ("hr_manager", "company_admin") and not has_company_module_permission(member, "hr"):
         raise HTTPException(403, "Not allowed to view this request history")
     events = db.scalars(select(LeaveWorkflowAudit).where(
         LeaveWorkflowAudit.company_id == company_id, LeaveWorkflowAudit.request_id == request_id
     ).order_by(LeaveWorkflowAudit.created_at)).all()
     return [{"action": e.action, "actor_id": e.actor_id, "note": e.note, "created_at": e.created_at} for e in events]
+
+
+router.dependencies.append(Depends(require_company_module_access("hr")))

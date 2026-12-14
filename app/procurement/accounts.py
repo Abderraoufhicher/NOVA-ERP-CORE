@@ -41,6 +41,7 @@ from app.procurement.inventory_costing import _company_currency, _assert_cost_tr
 from app.procurement.purchase_orders import PurchaseOrder
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/accounts", tags=["Accounts"])
 
@@ -232,7 +233,7 @@ def _supplier_payment_out(row: AccountsInstallmentPayment, journal: JournalEntry
 
 def _member(db: Session, company_id: str, user: User, roles=CLERK_ROLES):
     member = require_company_access(db, company_id, user, write=False)
-    if member.role not in roles:
+    if member.role not in roles and not has_company_module_permission(member, "accounts"):
         raise HTTPException(403, "You do not have permission to access accounts")
     return member
 
@@ -3658,7 +3659,7 @@ class ChequeRequestExecution(BaseModel):
 
 def _cheque_member(db: Session, company_id: str, user: User, roles):
     member = require_company_access(db, company_id, user, write=False)
-    if member.role not in roles:
+    if member.role not in roles and not has_company_module_permission(member, "accounts"):
         raise HTTPException(403, "You do not have permission to perform this cheque request action")
     return member
 
@@ -4092,3 +4093,6 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     db.commit()
     db.refresh(row)
     return _cheque_out(db, row)
+
+
+router.dependencies.append(Depends(require_company_module_access("accounts")))

@@ -74,7 +74,7 @@ function readableAgentDetail(value, language, fallback) {
   return String(report);
 }
 
-export default function AgentControlCenter({ company, language = "ar", onNavigate }) {
+export default function AgentControlCenter({ company, language = "ar", onNavigate, readOnly = false }) {
   const t = { ...labels.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(labels[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const [control, setControl] = useState(null);
@@ -88,6 +88,7 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
   const [commandAgent, setCommandAgent] = useState("procurement_manager");
   const [commandBusy, setCommandBusy] = useState(false);
   const [commandResult, setCommandResult] = useState(null);
+  const canManage = !readOnly && Boolean(control?.can_manage);
 
   const load = useCallback(async () => {
     if (!company?.id) return;
@@ -106,6 +107,7 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
   useEffect(() => { load(); }, [load]);
 
   async function testAgentTeam() {
+    if (readOnly) return;
     if (!company?.id || testing) return;
     setTesting(true); setError(""); setNotice("");
     const testId = "NOVA-AGENT-CHECK-" + Date.now();
@@ -174,6 +176,7 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
   }
 
   async function save(agentKey) {
+    if (readOnly) return;
     setSavingKey(agentKey); setError(""); setNotice("");
     try {
       const result = await updateAgentInstructions(company.id, agentKey, drafts[agentKey] || "");
@@ -190,7 +193,8 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
 
 
   async function runCommand() {
-    if (!company?.id || !command.trim() || commandBusy || !control?.can_manage) return;
+    if (readOnly) return;
+    if (readOnly || !company?.id || !command.trim() || commandBusy || !control?.can_manage) return;
     setCommandBusy(true); setError(""); setNotice(""); setCommandResult(null);
     try {
       const result = await executeAgentCommand(company.id, command.trim(), commandAgent, language);
@@ -260,7 +264,7 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
       <div className="nova-agent-head">
         <div><h2>{(NOVA_MODULE_TITLES[language]?.agentControl || t.title)}</h2><p>{t.subtitle}</p></div>
         <div className="nova-agent-actions">
-          <button className="nova-agent-btn" onClick={testAgentTeam} disabled={testing || loading || !company?.id}><BrainCircuit size={14}/>{testing ? t.testing : t.testAgents}</button>
+          {!readOnly && <button className="nova-agent-btn" onClick={testAgentTeam} disabled={testing || loading || !company?.id}><BrainCircuit size={14}/>{testing ? t.testing : t.testAgents}</button>}
           <button className="nova-agent-btn" onClick={load} disabled={loading || testing}><RefreshCw size={14}/>{t.refresh}</button>
         </div>
       </div>
@@ -289,16 +293,16 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
               : "Describe a small or end-to-end task. The manager can split it into stages and delegate to specialists, or you can command any agent directly."}
         </div>
         <label className="nova-agent-meta" htmlFor="nova-command-agent">{language === "ar" ? "الوكيل المستلم" : language === "fr" ? "Agent destinataire" : "Target agent"}</label>
-        <select id="nova-command-agent" value={commandAgent} onChange={e => {setCommandAgent(e.target.value);setCommandResult(null);}} disabled={!control?.can_manage || commandBusy} style={{display:"block",width:"100%",maxWidth:420,margin:"6px 0 10px",padding:9,borderRadius:8,border:"1px solid var(--border,rgba(130,130,150,.25))",background:"var(--surface,transparent)",color:"inherit"}}>
+        <select id="nova-command-agent" value={commandAgent} onChange={e => {setCommandAgent(e.target.value);setCommandResult(null);}} disabled={!canManage || commandBusy} style={{display:"block",width:"100%",maxWidth:420,margin:"6px 0 10px",padding:9,borderRadius:8,border:"1px solid var(--border,rgba(130,130,150,.25))",background:"var(--surface,transparent)",color:"inherit"}}>
           {(control?.agents || []).map(agent => <option key={agent.agent_key} value={agent.agent_key}>{agent.name}</option>)}
         </select>
         <label className="nova-agent-meta" htmlFor="nova-agent-command">{language === "ar" ? "الأمر" : language === "fr" ? "Commande" : "Command"}</label>
         <textarea id="nova-agent-command" value={command} onChange={e => setCommand(e.target.value)} disabled={!control?.can_manage || commandBusy} placeholder={language === "ar" ? "مثال: حلل عروض الأسعار المسجلة لحديد التسليح وقارن السعر ومدة التوريد..." : language === "fr" ? "Exemple : analysez les offres enregistrées pour les barres d'armature..." : "Example: Analyze the recorded rebar quotations and compare price and lead time..."} style={{width:"100%",minHeight:92,margin:"6px 0 10px",padding:10,border:"1px solid var(--border,rgba(130,130,150,.25))",borderRadius:8,background:"var(--surface,transparent)",color:"inherit",font:"inherit",lineHeight:1.6}}/>
         <div className="nova-agent-actions">
-          <button className="nova-agent-btn" onClick={runCommand} disabled={!control?.can_manage || commandBusy || !command.trim()}>
+          {canManage && <button className="nova-agent-btn" onClick={runCommand} disabled={!control?.can_manage || commandBusy || !command.trim()}>
             <BrainCircuit size={14}/>{commandBusy ? (language === "ar" ? "جارٍ التنفيذ..." : language === "fr" ? "Exécution..." : "Executing...") : (language === "ar" ? "إرسال الأمر" : language === "fr" ? "Exécuter" : "Execute command")}
           </button>
-          {!control?.can_manage && <span className="nova-agent-meta">{t.noAccess}</span>}
+          {!canManage && <span className="nova-agent-meta">{t.noAccess}</span>}
         </div>
         {commandResult && <div className="nova-agent-runtime" style={{marginTop:12}}>
           <strong>{commandResult.status === "completed" ? (language === "ar" ? "اكتمل التنفيذ" : language === "fr" ? "Exécution terminée" : "Execution completed") : (language === "ar" ? "مطلوب توضيح" : language === "fr" ? "Précisions requises" : "More information required")}</strong>
@@ -325,8 +329,8 @@ export default function AgentControlCenter({ company, language = "ar", onNavigat
               {agent.last_rfq_number && <div className="nova-agent-meta">RFQ: {agent.last_rfq_number}</div>}
               <div className="nova-agent-meta">{formatDate(agent.last_seen_at)}</div>
               <label className="nova-agent-meta" htmlFor={`agent-instruction-${agent.agent_key}`}>{t.instructions}</label>
-              <textarea id={`agent-instruction-${agent.agent_key}`} value={drafts[agent.agent_key] || ""} disabled={!control?.can_manage} onChange={e => setDrafts(current => ({...current,[agent.agent_key]:e.target.value}))} placeholder={language === "ar" ? "أدخل التوجيهات التشغيلية..." : "Enter operating instructions..."}/>
-              {control?.can_manage ? <button className="nova-agent-btn" onClick={() => save(agent.agent_key)} disabled={savingKey === agent.agent_key || !(drafts[agent.agent_key] || "").trim()}><Save size={13}/>{savingKey === agent.agent_key ? "…" : t.save}</button> : <div className="nova-agent-meta">{t.noAccess}</div>}
+              <textarea id={`agent-instruction-${agent.agent_key}`} value={drafts[agent.agent_key] || ""} disabled={!canManage} onChange={e => setDrafts(current => ({...current,[agent.agent_key]:e.target.value}))} placeholder={language === "ar" ? "أدخل التوجيهات التشغيلية..." : "Enter operating instructions..."}/>
+              {canManage ? <button className="nova-agent-btn" onClick={() => save(agent.agent_key)} disabled={savingKey === agent.agent_key || !(drafts[agent.agent_key] || "").trim()}><Save size={13}/>{savingKey === agent.agent_key ? "…" : t.save}</button> : <div className="nova-agent-meta">{t.noAccess}</div>}
             </article>
           ))}
         </div>

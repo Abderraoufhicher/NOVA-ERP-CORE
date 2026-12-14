@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    JSON,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -36,6 +37,9 @@ class Company(Base):
         String(36), primary_key=True, default=generate_id
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     legal_name: Mapped[str | None] = mapped_column(String(250))
     country: Mapped[str] = mapped_column(
         String(2), default="AE", nullable=False
@@ -78,6 +82,9 @@ class CompanyMembership(Base):
     can_approve_awards: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    visible_modules: Mapped[list[str] | None] = mapped_column(JSON, default=None, nullable=True)
+    editable_modules: Mapped[list[str] | None] = mapped_column(JSON, default=None, nullable=True)
+    can_manage_member_modules: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
     )

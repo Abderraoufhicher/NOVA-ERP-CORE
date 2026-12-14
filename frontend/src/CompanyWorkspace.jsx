@@ -40,6 +40,7 @@ import {
 import { getCompanies, createCompany } from "./services/api";
 const EmployeeManagement = lazy(() => import("./EmployeeManagement"));
 const CompanyAdministration = lazy(() => import("./CompanyAdministration"));
+const InfrastructurePreferencesPanel = lazy(() => import("./InfrastructurePreferencesPanel"));
 const PlatformAdministration = lazy(() => import("./PlatformAdministration"));
 const InventoryWorkspace = lazy(() => import("./InventoryWorkspace"));
 const PurchaseOrdersDirectory = lazy(() => import("./PurchaseOrdersDirectory"));
@@ -107,6 +108,7 @@ const translations = {
     copilot: "مساعد الشركة الذكي",
     developer: "مطور الشركة الذكي",
     companyAdministration: "إدارة الشركة",
+    infrastructure: "البنية التحتية",
     platformAdministration: "إدارة المنصة",
     agentReports: "تقارير الوكلاء",
     dashboard: "لوحة التحكم",
@@ -173,6 +175,7 @@ const translations = {
     copilot: "Copilot de l’entreprise",
     developer: "Développeur IA de l’entreprise",
     companyAdministration: "Administration de l’entreprise",
+    infrastructure: "Infrastructure",
     platformAdministration: "Administration de la plateforme",
     agentReports: "Rapports des agents",
     dashboard: "Tableau de bord",
@@ -239,6 +242,7 @@ const translations = {
     copilot: "Company Copilot",
     developer: "Company AI Developer",
     companyAdministration: "Company Administration",
+    infrastructure: "Infrastructure",
     platformAdministration: "Platform Administration",
     agentReports: "Agent Report",
     dashboard: "Dashboard",
@@ -442,6 +446,12 @@ const sections = [
     mobile: false,
   },
   {
+    id: "infrastructure",
+    icon: Building2,
+    label: "infrastructure",
+    mobile: false,
+  },
+  {
     id: "companyAdministration",
     icon: ShieldCheck,
     label: "companyAdministration",
@@ -461,7 +471,7 @@ const workspaceGroups = [
   { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "production", "quality", "customerService", "sales", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
-  { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
+  { id: "platform", label: "platform", sections: ["email", "developer", "infrastructure", "companyAdministration", "platformAdministration"] },
 ];
 
 const workspaceGroupLabels = {
@@ -561,16 +571,77 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     window.addEventListener("nova:open-floating-window", openCurrentSection);
     return () => window.removeEventListener("nova:open-floating-window", openCurrentSection);
   }, [selectedCompany, activeSection]);
-  const currentMembershipRole = (user?.company_memberships || []).find(
+  const currentMembership = (user?.company_memberships || []).find(
     (membership) => String(membership.company_id) === String(selectedId) && membership.is_active
-  )?.role || "viewer";
-  const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
-  const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  const visibleSections = sections.filter((section) =>
-    (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
-    (section.id !== "companyAdministration" || canAdministerCompany) &&
-    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
   );
+  const currentMembershipRole = currentMembership?.role || "viewer";
+  const isPlatformOwner = Boolean(user?.is_platform_owner);
+  const isFullCompanyAdmin = currentMembershipRole === "company_admin";
+  const hasFullCompanyView = isFullCompanyAdmin || currentMembershipRole === "company_admin_limited";
+  const canAdministerCompany = isFullCompanyAdmin;
+  const canViewEmployees = isFullCompanyAdmin || currentMembershipRole === "procurement_manager" || Boolean(currentMembership?.can_manage_member_modules);
+  const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
+  const assignedVisibleModules = currentMembership?.visible_modules;
+  const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
+  const assignedEditableModules = currentMembership?.editable_modules || [];
+  const effectiveModuleRole = (moduleKey) => {
+    if (isFullCompanyAdmin) return "company_admin";
+    if (currentMembershipRole === "company_admin_limited") {
+      return assignedEditableModules.includes(moduleKey) ? "company_admin" : "viewer";
+    }
+    if (hasExplicitModuleScope) {
+      return assignedVisibleModules.includes(moduleKey) && assignedEditableModules.includes(moduleKey)
+        ? "company_admin"
+        : "viewer";
+    }
+    return currentMembershipRole;
+  };
+  const sectionModuleKeys = {
+    dashboard: "procurement", copilot: "copilot", inventory: "inventory",
+    humanResources: "hr", vendors: "procurement",
+    supplierQuotations: "procurement", awards: "procurement",
+    companyModules: "developer", production: "developer",
+    quality: "developer", customerService: "developer",
+    sales: "developer", purchaseOrders: "purchase_orders",
+    items: "items", procurementReports: "procurement",
+    agentReports: "agents", accountingAIAudit: "accounts",
+    paymentTerms: "items", accounts: "accounts",
+    generalLedger: "general_ledger", receivables: "accounts_receivable",
+    banking: "banking", payrollExpenses: "payroll",
+    openingBalances: "opening_balances", financialClose: "accounts",
+    taxConfiguration: "tax", chequeRequests: "accounts",
+    email: "email", agents: "agents", developer: "developer", infrastructure: "infrastructure",
+  };
+  const activeModuleKey = sectionModuleKeys[activeSection];
+  const activeModuleReadOnly = Boolean(activeModuleKey) && (
+    currentMembershipRole === "company_admin_limited"
+      ? !assignedEditableModules.includes(activeModuleKey)
+      : hasExplicitModuleScope && assignedVisibleModules.includes(activeModuleKey) && !assignedEditableModules.includes(activeModuleKey)
+  );
+
+
+  // The platform owner operates the control plane only; company tenant data is not exposed.
+  const visibleSections = isPlatformOwner
+    ? sections.filter((section) => section.id === "platformAdministration")
+    : isFullCompanyAdmin
+      ? sections.filter((section) => section.id !== "platformAdministration")
+      : hasExplicitModuleScope
+        ? sections.filter((section) =>
+            section.id !== "platformAdministration" &&
+            (section.id === "companyAdministration"
+              ? canAdministerCompany
+              : section.id === "employees"
+                ? canViewEmployees
+                : assignedVisibleModules.includes(sectionModuleKeys[section.id]))
+          )
+        : hasFullCompanyView
+          ? sections.filter((section) => section.id !== "platformAdministration" && (section.id !== "companyAdministration" || canAdministerCompany) && (section.id !== "employees" || canViewEmployees))
+          : sections.filter((section) =>
+              section.id !== "platformAdministration" &&
+              (section.id !== "companyAdministration" || canAdministerCompany) &&
+              (section.id !== "employees" || canViewEmployees) &&
+              (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+            );
 
   async function loadCompanies() {
     setLoading(true);
@@ -668,40 +739,41 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   function renderSectionContent(sectionId) {
     switch (sectionId) {
       case "dashboard": return <DashboardOverview company={selectedCompany} language={language} role={currentMembershipRole} isPlatformOwner={user?.is_platform_owner} onNavigate={selectSection} />;
-      case "copilot": return <CopilotWorkspace company={selectedCompany} language={language} />;
-      case "vendors": return <VendorsDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenPurchaseOrders={() => setActiveSection("purchaseOrders")} />;
-      case "items": return <ItemsManagement company={selectedCompany} language={language} />;
+      case "copilot": return <CopilotWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("copilot") === "viewer"} />;
+      case "vendors": return <VendorsDirectory company={selectedCompany} language={language} readOnly={effectiveModuleRole("procurement") === "viewer"} onOpenAccounts={() => setActiveSection("accounts")} onOpenPurchaseOrders={() => setActiveSection("purchaseOrders")} />;
+      case "items": return <ItemsManagement company={selectedCompany} language={language} readOnly={effectiveModuleRole("items") === "viewer"} />;
       case "procurementReports": return <ProcurementReports company={selectedCompany} language={language} />;
-      case "paymentTerms": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="terms" />;
-      case "paymentTerm": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="term" />;
-      case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} />;
-      case "awards": return <AwardsWorkspace company={selectedCompany} language={language} />;
-      case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
-      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "paymentTerms": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="terms" readOnly={effectiveModuleRole("items") === "viewer"} />;
+      case "paymentTerm": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="term" readOnly={effectiveModuleRole("items") === "viewer"} />;
+      case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} readOnly={effectiveModuleRole("procurement") === "viewer"} />;
+      case "awards": return <AwardsWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("procurement") === "viewer"} />;
+      case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} />;
+      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} onRequestDevelopment={() => setActiveSection("developer")} />;
-      case "sales": return <SalesWorkspace company={selectedCompany} language={language} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "sales": return <SalesWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
-      case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "generalLedger": return <GeneralLedgerWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "receivables": return <AccountsReceivableWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} readOnly={effectiveModuleRole("purchase_orders") === "viewer"} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
+      case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("accounts")} />;
+      case "generalLedger": return <GeneralLedgerWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("general_ledger")} />;
+      case "receivables": return <AccountsReceivableWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("accounts_receivable")} />;
+      case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("banking")} />;
+      case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("payroll")} />;
+      case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("opening_balances")} />;
       case "financialClose": return <FinanceControlsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "taxConfiguration": return <TaxConfigurationWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} />;
-      case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
-      case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
-      case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;
+      case "taxConfiguration": return <TaxConfigurationWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("tax")} />;
+      case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} userRole={effectiveModuleRole("accounts")} />;
+      case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("email") === "viewer"} />;
+      case "agents": return <AgentControlCenter company={selectedCompany} language={language} readOnly={effectiveModuleRole("agents") === "viewer"} onNavigate={selectSection} />;
+      case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("developer") === "viewer"} />;
+      case "infrastructure": return <InfrastructurePreferencesPanel company={selectedCompany} language={language} readOnly={effectiveModuleRole("infrastructure") === "viewer"} />;
       case "companyAdministration": return <CompanyAdministration company={selectedCompany} language={language} userRole={currentMembershipRole} currentUserId={user?.id} />;
       case "platformAdministration": return user?.is_platform_owner ? <PlatformAdministration language={language} /> : null;
-      case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;
+      case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("agents") === "viewer"} />;
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
 
-      case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} />;
+      case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} readOnly={effectiveModuleRole("inventory") === "viewer"} />;
       default: return null;
     }
   }
@@ -1515,6 +1587,10 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
           <section className="nova-company-loading" aria-live="polite">
             {t.loading}
           </section>
+        ) : isPlatformOwner ? (
+          <section className="nova-company-panel">
+            <PlatformAdministration language={language} />
+          </section>
         ) : !selectedCompany ? (
           <section className="nova-company-panel">
             <div className="nova-company-form-heading">
@@ -1641,6 +1717,11 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
 
               <section className="nova-company-content">
                 <Suspense fallback={<div className="nova-card" role="status" aria-live="polite">{language === "ar" ? "جارٍ تحميل الوحدة..." : language === "fr" ? "Chargement du module..." : "Loading module..."}</div>}>
+                  {activeModuleReadOnly && (
+                    <div role="status" style={{margin:"0 0 14px",padding:"10px 14px",borderRadius:10,background:"var(--surface-muted,rgba(120,120,120,.08))",color:"var(--text-secondary,var(--text,inherit))",fontSize:13}}>
+                      {language === "ar" ? "هذا القسم متاح للعرض فقط. لا يمكنك الإضافة أو التعديل أو الحذف أو اعتماد العمليات." : language === "fr" ? "Ce module est en lecture seule. L’ajout, la modification, la suppression et l’approbation sont désactivés." : "This module is read-only. Adding, editing, deleting and approving actions are not permitted."}
+                    </div>
+                  )}
                   {renderSectionContent(activeSection)}
                 </Suspense>
               </section>

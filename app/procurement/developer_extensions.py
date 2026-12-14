@@ -21,6 +21,7 @@ from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_models import CompanyDevelopmentRequest, CompanyDevelopmentAudit, CompanyDeveloperWorkspace
 from app.procurement.developer_execution import build_workspace, verify_workspace, ENGINE_ID
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission, has_company_module_write_permission
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Developer Modules"])
 READ_ROLES = ("company_admin", "procurement_manager", "procurement_user", "hr_manager")
@@ -173,7 +174,7 @@ def membership(db: Session, company_id: str, user: User):
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
     ))
-    if member is None or member.role not in READ_ROLES:
+    if member is None or (member.role not in READ_ROLES and not has_company_module_permission(member, "developer")):
         raise HTTPException(403, "Active company membership is required")
     # Bind the request Session only after validating active company membership.
     set_tenant_context(db, member.company_id)
@@ -339,7 +340,7 @@ def list_modules(company_id: str, db: Session = Depends(get_db), user: User = De
 @router.post("/companies/{company_id}/developer/modules", status_code=201)
 def create_module(company_id: str, payload: ModuleCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in ADMIN_ROLES:
+    if member.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Only the company owner/admin can create modules")
     item = CompanyCustomModule(company_id=company_id, created_by=user.id, name=payload.name.strip(),
         description=payload.description, fields=[field.model_dump() for field in payload.fields])
@@ -352,7 +353,7 @@ def create_module(company_id: str, payload: ModuleCreate, db: Session = Depends(
 @router.delete("/companies/{company_id}/developer/modules/{module_id}", status_code=204)
 def archive_module(company_id: str, module_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in ADMIN_ROLES:
+    if member.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Only the company owner/admin can archive modules")
     item = module_or_404(db, company_id, module_id)
     item.is_active = False
@@ -375,7 +376,7 @@ def list_records(company_id: str, module_id: str, db: Session = Depends(get_db),
 @router.post("/companies/{company_id}/developer/modules/{module_id}/records", status_code=201)
 def create_record(company_id: str, module_id: str, payload: RecordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
+    if member.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Not allowed to add records")
     module = module_or_404(db, company_id, module_id)
     raw_data = dict(payload.data)
@@ -400,7 +401,7 @@ def create_record(company_id: str, module_id: str, payload: RecordPayload, db: S
 @router.put("/companies/{company_id}/developer/modules/{module_id}/records/{record_id}")
 def update_record(company_id: str, module_id: str, record_id: str, payload: RecordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
+    if member.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Not allowed to update records")
     module = module_or_404(db, company_id, module_id)
     item = db.scalar(select(CompanyCustomRecord).where(
@@ -439,7 +440,7 @@ def decide_leave_request(
 ):
     raise HTTPException(410, "This legacy one-step approval endpoint is retired. Use the two-stage HR workflow.")
     member = membership(db, company_id, user)
-    if member.role not in ADMIN_ROLES and member.role != "procurement_manager":
+    if member.role not in ADMIN_ROLES and member.role != "procurement_manager" and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Only a company admin or manager can review leave requests")
     module = module_or_404(db, company_id, module_id)
     if not any(field.get("key") == "status" for field in module.fields):
@@ -803,7 +804,7 @@ def decide_payroll_record(
 @router.delete("/companies/{company_id}/developer/modules/{module_id}/records/{record_id}", status_code=204)
 def delete_record(company_id: str, module_id: str, record_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
+    if member.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Not allowed to delete records")
     item = db.scalar(select(CompanyCustomRecord).where(
         CompanyCustomRecord.id == record_id,
@@ -1628,3 +1629,6 @@ def publish_company_developer_sandbox(
     for module in modules:
         db.refresh(module)
     return {"published": True, "already_published": False, "modules": [module_out(row) for row in modules]}
+
+
+router.dependencies.append(Depends(require_company_module_access("developer")))

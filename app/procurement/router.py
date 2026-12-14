@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -59,6 +59,12 @@ def require_membership(
     allowed_roles: tuple[str, ...] | None = None,
 ) -> CompanyMembership:
     """Verify active company access and optionally restrict roles."""
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The platform owner cannot access private company or tenant data.",
+        )
     set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
@@ -81,7 +87,37 @@ def require_membership(
             detail="You are not an active member of this company",
         )
 
-    if allowed_roles is not None and membership.role not in allowed_roles:
+    # The creator recorded on companies is the sole primary administrator.
+    # For pre-migration rows without an owner pointer, fall back to the oldest
+    # company_admin membership until the migration/backfill has been applied.
+    primary_admin_id = company.owner_user_id
+    if primary_admin_id is None:
+        primary_admin_id = db.scalar(
+            select(CompanyMembership.user_id)
+            .where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.role == "company_admin",
+            )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
+            .limit(1)
+        )
+    if membership.role == "company_admin" and membership.user_id != primary_admin_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the account that created this company is its primary administrator",
+        )
+    if primary_admin_id is not None and membership.user_id == primary_admin_id and membership.role != "company_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The original company administrator role cannot be reassigned",
+        )
+
+    module_guard = db.info.get("nova_module_guard")
+    guarded_module_request = (
+        isinstance(module_guard, dict)
+        and module_guard.get("company_id") == company_id
+    )
+    if allowed_roles is not None and membership.role not in allowed_roles and not guarded_module_request:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to perform this action",
@@ -90,6 +126,64 @@ def require_membership(
     # Set tenant scope only after company status and active membership checks.
     set_tenant_context(db, membership.company_id)
     return membership
+
+
+def require_company_module_access(module_key: str):
+    """Enforce explicit module visibility and write scope at the router boundary."""
+    def dependency(
+        request: Request,
+        company_id: str | None = None,
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> None:
+        # Shared procurement routers also contain company-discovery endpoints.
+        if not company_id:
+            return
+        membership = require_membership(company_id, db, user)
+        if membership.role == "company_admin":
+            return
+
+        # NULL preserves legacy role-based access for existing non-delegated
+        # memberships. Explicit lists, including [], are authoritative.
+        visible = membership.visible_modules
+        editable = membership.editable_modules or []
+        if membership.role == "company_admin_limited" and visible is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The original company administrator has not assigned module visibility to this delegated administrator",
+            )
+        if visible is not None and module_key not in visible:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"The {module_key} module is not assigned to this member",
+            )
+        is_write = request.method not in {"GET", "HEAD", "OPTIONS"}
+        can_write = is_write and module_key in editable
+        if is_write and (membership.role == "company_admin_limited" or visible is not None) and not can_write:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"The {module_key} module is read-only for this member",
+            )
+        if visible is not None or membership.role == "company_admin_limited":
+            db.info["nova_module_guard"] = {
+                "company_id": company_id,
+                "module_key": module_key,
+                "method": request.method,
+                "can_write": can_write,
+            }
+
+    return dependency
+
+
+def has_company_module_permission(membership: CompanyMembership, module_key: str) -> bool:
+    """Check module visibility without bypassing explicit delegated-admin scopes."""
+    if membership.role == "company_admin":
+        return True
+    if membership.role == "company_admin_limited" and membership.visible_modules is None:
+        return False
+    if membership.visible_modules is None:
+        return True
+    return module_key in membership.visible_modules
 
 
 def get_supplier_or_404(
@@ -183,6 +277,7 @@ def create_company(
     set_actor_context(db, user.id)
     company = Company(
         name=payload.name,
+        owner_user_id=user.id,
         legal_name=payload.legal_name,
         country=payload.country,
         currency=payload.currency,
@@ -223,6 +318,9 @@ def list_companies(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
+    if owner_email and (user.email or "").strip().lower() == owner_email:
+        return []
     set_actor_context(db, user.id)
     statement = (
         select(Company)
@@ -868,3 +966,17 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
     return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+
+
+router.dependencies.append(Depends(require_company_module_access("procurement")))
+
+
+def has_company_module_write_permission(db: Session, company_id: str, module_key: str) -> bool:
+    """Whether the current request passed the matching module write guard."""
+    guard = db.info.get("nova_module_guard")
+    return (
+        isinstance(guard, dict)
+        and guard.get("company_id") == company_id
+        and guard.get("module_key") == module_key
+        and guard.get("can_write") is True
+    )

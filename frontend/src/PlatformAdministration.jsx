@@ -52,9 +52,8 @@ export default function PlatformAdministration({ language = "en" }) {
       {!registrations.length ? <p style={{fontSize:13,color:"var(--muted)"}}>{tr("لا توجد طلبات إنشاء شركات معلقة حالياً.","Aucune demande de création en attente.","There are no pending company registration requests.")}</p> :
         <div style={{display:"grid",gap:10,marginTop:12}}>
           {registrations.map(r=><article key={r.company_id} style={{padding:13,border:"1px solid var(--border)",borderRadius:10,background:"var(--surface)",display:"grid",gap:7}}>
-            <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}><strong>{r.company_name}</strong><span style={{fontSize:11,color:"var(--muted)"}}>{r.submitted_at ? new Date(r.submitted_at).toLocaleString() : ""}</span></div>
-            <div style={{fontSize:13,color:"var(--muted)"}}>{r.legal_name || "—"} · {r.country} · {r.currency}</div>
-            <div style={{fontSize:13}}>{r.applicant} · {r.email}{r.phone ? " · "+r.phone : ""}</div>
+            <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}><strong>{tr("طلب تسجيل معرّف","Demande d’inscription identifiée","Registration request reference")}</strong><span style={{fontSize:11,color:"var(--muted)"}}>{r.submitted_at ? new Date(r.submitted_at).toLocaleString() : ""}</span></div>
+            <div style={{fontSize:12,color:"var(--muted)"}}>{tr("المعرّف الداخلي للطلب","Référence interne de la demande","Internal request reference")}: {r.company_id}</div>
             <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:4}}>
               <button type="button" disabled={busy} className="submit-button" onClick={()=>decideRegistration(r.company_id,"approve")}>{tr("قبول وتفعيل الشركة","Approuver et activer","Approve & activate")}</button>
               <button type="button" disabled={busy} className="nova-menu-action" onClick={()=>decideRegistration(r.company_id,"reject")}>{tr("رفض الطلب","Refuser","Reject request")}</button>

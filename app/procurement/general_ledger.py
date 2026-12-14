@@ -22,6 +22,7 @@ from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/ledger", tags=["General Ledger"])
 READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
@@ -59,7 +60,7 @@ DEFAULT_ACCOUNTS = (
 def _member(db: Session, company_id: str, user: User, write: bool = False):
     member = require_company_access(db, company_id, user, write=False)
     allowed = WRITE_ROLES if write else READ_ROLES
-    if member.role not in allowed:
+    if member.role not in allowed and not has_company_module_permission(member, "general_ledger"):
         raise HTTPException(403, "You do not have permission to access the general ledger")
     return member
 
@@ -3126,3 +3127,6 @@ def tax_summary(company_id: str, from_date: date, to_date: date,
         "net_tax_position": str(output_tax - recoverable_tax),
         "scope": "Posted general-ledger tax-control accounts only",
         "disclaimer": "Management summary only. Tax codes, jurisdiction-specific rules, filing formats, e-invoicing, and legal compliance are not implemented."}
+
+
+router.dependencies.append(Depends(require_company_module_access("general_ledger")))

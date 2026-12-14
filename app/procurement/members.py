@@ -18,6 +18,8 @@ from app.procurement.member_schemas import (
     MembershipOut,
     MembershipPermissionUpdate,
     MembershipRoleUpdate,
+    MembershipModuleAccessUpdate,
+    MembershipModuleAdminDelegationUpdate,
 )
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.router import require_membership
@@ -62,6 +64,9 @@ def membership_data(
         "can_approve_awards": bool(
             membership.can_approve_awards
         ),
+        "visible_modules": list(membership.visible_modules) if membership.visible_modules is not None else None,
+        "editable_modules": list(membership.editable_modules) if membership.editable_modules is not None else None,
+        "can_manage_member_modules": bool(membership.can_manage_member_modules),
         "is_active": membership.is_active,
         "created_at": membership.created_at,
     }
@@ -133,18 +138,25 @@ def require_membership_manager(
     db: Session,
     user: User,
 ) -> CompanyMembership:
-    """Only company admins and procurement managers may manage staff."""
-
+    """Only the primary company admin and procurement managers manage membership records."""
     return require_membership(
-        company_id,
-        db,
-        user,
-        allowed_roles=(
-            "company_admin",
-            "company_admin_limited",
-            "procurement_manager",
-        ),
+        company_id, db, user,
+        allowed_roles=("company_admin", "procurement_manager"),
     )
+
+
+def require_employee_module_manager(company_id: str, db: Session, user: User) -> CompanyMembership:
+    """Allow roster visibility for a limited admin only after module-management delegation."""
+    actor = require_membership(
+        company_id, db, user,
+        allowed_roles=("company_admin", "company_admin_limited", "procurement_manager"),
+    )
+    if actor.role == "company_admin_limited" and not actor.can_manage_member_modules:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The original company administrator has not delegated employee department management",
+        )
+    return actor
 
 
 def record_permission_change(
@@ -175,7 +187,7 @@ def list_members(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership_manager(company_id, db, user)
+    require_employee_module_manager(company_id, db, user)
 
     statement = (
         select(CompanyMembership)
@@ -296,6 +308,8 @@ def add_registered_employee(
         user_id=employee.id,
         role=payload.role,
         can_approve_awards=payload.can_approve_awards,
+        visible_modules=[],
+        editable_modules=[],
         is_active=True,
     )
 
@@ -359,6 +373,18 @@ def update_member_role(
         company_id,
         membership_id,
     )
+
+    # The account that created the company remains its sole full company admin.
+    # Delegate company-wide module visibility with company_admin_limited instead
+    # of promoting another member to company_admin.
+    if payload.role == "company_admin" and target.role != "company_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "The original company administrator cannot be reassigned. "
+                "Use company_admin_limited to delegate full company module visibility."
+            ),
+        )
 
     if target.role in ("accounts_manager", "accounts_clerk", "hr_manager", "company_admin_limited") and actor.role != "company_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the full company admin can modify administrator, HR or accounting roles")
@@ -428,6 +454,54 @@ def update_member_role(
             after_state={
                 "role": payload.role,
                 "can_approve_awards": False,
+            },
+        )
+
+    if payload.role == "company_admin_limited" and target.role != "company_admin_limited":
+        before_module_access = {
+            "visible_modules": list(target.visible_modules) if target.visible_modules is not None else None,
+            "editable_modules": list(target.editable_modules) if target.editable_modules is not None else None,
+            "can_manage_member_modules": bool(target.can_manage_member_modules),
+        }
+        # Promotion to delegated admin starts with no module rights. The primary
+        # admin must explicitly assign visibility/write scopes and delegation.
+        target.visible_modules = []
+        target.editable_modules = []
+        target.can_manage_member_modules = False
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=target,
+            actor=user,
+            action="delegated_admin_created_with_no_module_access",
+            before_state=before_module_access,
+            after_state={
+                "visible_modules": [],
+                "editable_modules": [],
+                "can_manage_member_modules": False,
+            },
+        )
+
+    if target.role == "company_admin_limited" and payload.role != "company_admin_limited":
+        before_module_access = {
+            "visible_modules": list(target.visible_modules) if target.visible_modules is not None else None,
+            "editable_modules": list(target.editable_modules) if target.editable_modules is not None else None,
+            "can_manage_member_modules": bool(target.can_manage_member_modules),
+        }
+        target.can_manage_member_modules = False
+        target.visible_modules = []
+        target.editable_modules = []
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=target,
+            actor=user,
+            action="delegated_admin_access_revoked_on_role_change",
+            before_state=before_module_access,
+            after_state={
+                "visible_modules": [],
+                "editable_modules": [],
+                "can_manage_member_modules": False,
             },
         )
 
@@ -539,11 +613,7 @@ def list_permission_audit(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership_manager(
-        company_id,
-        db,
-        user,
-    )
+    require_employee_module_manager(company_id, db, user)
 
     statement = (
         select(MembershipPermissionAudit)
@@ -568,9 +638,8 @@ def deactivate_member(
         company_id,
         db,
         user,
-        allowed_roles=("company_admin", "company_admin_limited"),
+        allowed_roles=("company_admin",),
     )
-
     target = get_membership_or_404(
         db,
         company_id,
@@ -596,6 +665,7 @@ def deactivate_member(
             target,
         )
         target.is_active = False
+        target.can_manage_member_modules = False
 
     # Remove delegated approval as soon as the membership is deactivated.
     if target.can_approve_awards:
@@ -622,4 +692,113 @@ def deactivate_member(
     db.commit()
     db.refresh(target)
 
+    return membership_data(db, target)
+
+
+COMPANY_MODULE_KEYS = frozenset({
+    "procurement",
+    "purchase_orders",
+    "accounts",
+    "general_ledger",
+    "accounts_receivable",
+    "banking",
+    "payroll",
+    "opening_balances",
+    "tax",
+    "email",
+    "agents",
+    "copilot",
+    "developer",
+    "hr",
+    "inventory",
+    "items",
+    "infrastructure",
+})
+
+
+def require_module_assignment_manager(company_id: str, db: Session, user: User) -> CompanyMembership:
+    actor = require_membership(
+        company_id, db, user,
+        allowed_roles=("company_admin", "company_admin_limited"),
+    )
+    if actor.role == "company_admin_limited" and not actor.can_manage_member_modules:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The original company administrator has not delegated employee module assignment to you",
+        )
+    return actor
+
+
+@router.patch("/{membership_id}/module-access", response_model=MembershipOut)
+def update_member_module_access(
+    company_id: str,
+    membership_id: str,
+    payload: MembershipModuleAccessUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_module_assignment_manager(company_id, db, user)
+    target = get_membership_or_404(db, company_id, membership_id)
+    if target.user_id == actor.user_id or target.role == "company_admin":
+        raise HTTPException(status_code=403, detail="Cannot change your own access or the original company administrator")
+    if actor.role == "company_admin_limited" and target.role == "company_admin_limited":
+        raise HTTPException(status_code=403, detail="A delegated administrator cannot manage another company administrator")
+    if actor.role == "company_admin_limited":
+        assignable_visible_modules = set(actor.visible_modules or [])
+        assignable_write_modules = set(actor.editable_modules or [])
+        if not set(payload.visible_modules).issubset(assignable_visible_modules):
+            raise HTTPException(status_code=403, detail="You may assign visibility only to departments delegated to your own account by the original company administrator")
+        if not set(payload.editable_modules).issubset(assignable_write_modules):
+            raise HTTPException(status_code=403, detail="You may grant write access only to departments delegated to your own account by the original company administrator")
+    if not target.is_active:
+        raise HTTPException(status_code=409, detail="Cannot assign modules to an inactive employee")
+    requested_visible = list(dict.fromkeys(payload.visible_modules))
+    editable = list(dict.fromkeys(payload.editable_modules))
+    if len(requested_visible) != len(payload.visible_modules) or len(editable) != len(payload.editable_modules):
+        raise HTTPException(status_code=422, detail="Duplicate module keys are not allowed")
+    unknown = (set(requested_visible) | set(editable)) - COMPANY_MODULE_KEYS
+    if unknown:
+        raise HTTPException(status_code=422, detail={"message": "Unknown company module key", "modules": sorted(unknown)})
+    # Company-wide visibility is granted only when the primary admin
+    # explicitly assigns the complete module set to this delegated admin.
+    visible = requested_visible
+    if not set(editable).issubset(visible):
+        raise HTTPException(status_code=422, detail="Every editable module must also be visible")
+    before = {"visible_modules": list(target.visible_modules) if target.visible_modules is not None else None, "editable_modules": list(target.editable_modules) if target.editable_modules is not None else None}
+    after = {"visible_modules": visible, "editable_modules": editable}
+    if before != after:
+        target.visible_modules = visible
+        target.editable_modules = editable
+        record_permission_change(db, company_id, target, user, "employee_module_access_updated", before, after)
+        db.commit()
+        db.refresh(target)
+    return membership_data(db, target)
+
+
+@router.patch("/{membership_id}/module-admin-delegation", response_model=MembershipOut)
+def update_member_module_admin_delegation(
+    company_id: str,
+    membership_id: str,
+    payload: MembershipModuleAdminDelegationUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user, allowed_roles=("company_admin",))
+    target = get_membership_or_404(db, company_id, membership_id)
+    if target.user_id == actor.user_id or target.role != "company_admin_limited":
+        raise HTTPException(status_code=409, detail="Delegation can only be granted to another limited company administrator")
+    if not target.is_active and payload.can_manage_member_modules:
+        raise HTTPException(status_code=409, detail="Cannot delegate module assignment to an inactive administrator")
+    old = bool(target.can_manage_member_modules)
+    new = bool(payload.can_manage_member_modules)
+    if old != new:
+        target.can_manage_member_modules = new
+        record_permission_change(
+            db, company_id, target, user,
+            "module_assignment_delegation_granted" if new else "module_assignment_delegation_revoked",
+            {"can_manage_member_modules": old},
+            {"can_manage_member_modules": new},
+        )
+        db.commit()
+        db.refresh(target)
     return membership_data(db, target)

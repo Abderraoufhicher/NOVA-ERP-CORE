@@ -49,7 +49,8 @@ const labels = {
   },
 };
 
-export default function AccountsReceivableWorkspace({ company, language = "en", salesMode = false }) {
+export default function AccountsReceivableWorkspace({ company, language = "en", salesMode = false, userRole = "viewer" }) {
+  const canWrite = ["company_admin", "accounts_manager"].includes(userRole);
   const baseLabels = labels[language] || labels.en;
   const t = salesMode ? {
     ...baseLabels,
@@ -115,11 +116,13 @@ export default function AccountsReceivableWorkspace({ company, language = "en", 
       <div className="nova-card" style={{padding:16}}>
         <h3>{t.customers}</h3>
         <form onSubmit={e=>{e.preventDefault();run(()=>createARCustomer(company.id,customer)).then(r=>{if(r)setCustomer({customer_code:"",name:"",email:"",phone:""});});}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
+          <fieldset disabled={!canWrite} style={{border:0,padding:0,margin:0,display:"contents"}}>
           <input required placeholder={t.code} value={customer.customer_code} onChange={e=>setCustomer(v=>({...v,customer_code:e.target.value}))}/>
           <input required placeholder={t.name} value={customer.name} onChange={e=>setCustomer(v=>({...v,name:e.target.value}))}/>
           <input type="email" placeholder={t.email} value={customer.email} onChange={e=>setCustomer(v=>({...v,email:e.target.value}))}/>
           <input placeholder={t.phone} value={customer.phone} onChange={e=>setCustomer(v=>({...v,phone:e.target.value}))}/>
-          <button disabled={busy} type="submit">{t.addCustomer}</button>
+          <button disabled={busy || !canWrite} type="submit">{t.addCustomer}</button>
+          </fieldset>
         </form>
         <div style={{overflowX:"auto",marginTop:12}}><table style={{width:"100%"}}><thead><tr><th>{t.code}</th><th>{t.name}</th><th>{t.email}</th><th>{t.phone}</th><th>{t.statement}</th></tr></thead><tbody>
           {customers.map(x=><tr key={x.id}><td>{x.customer_code}</td><td>{x.name}</td><td>{x.email || "—"}</td><td>{x.phone || "—"}</td><td><button type="button" disabled={busy} onClick={()=>run(()=>getARCustomerStatement(company.id,x.id)).then(setCustomerStatement)}>{t.viewStatement}</button></td></tr>)}
@@ -151,6 +154,7 @@ export default function AccountsReceivableWorkspace({ company, language = "en", 
       <div className="nova-card" style={{padding:16}}>
         <h3>{t.invoices}</h3>
         <form onSubmit={e=>{e.preventDefault();const payload={...invoice,lines:invoice.lines.map(line=>({...line,tax_code_id:line.tax_code_id||null,discount_amount:Number(line.discount_amount||0),price_inclusive:line.price_inclusive==="default"?null:line.price_inclusive==="true"}))};run(()=>createARInvoice(company.id,payload)).then(r=>{if(r)setInvoice(v=>({...v,invoice_number:"",notes:"",lines:[{description:"",quantity:"1",unit:"pcs",unit_price:"0",tax_amount:"0",tax_code_id:"",discount_amount:"0",price_inclusive:"default"}]}));});}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
+          <fieldset disabled={!canWrite} style={{border:0,padding:0,margin:0,display:"contents"}}>
           <select required value={invoice.customer_id} onChange={e=>setInvoice(v=>({...v,customer_id:e.target.value}))}><option value="">{t.chooseCustomer}</option>{customers.filter(x=>x.status==="active").map(x=><option key={x.id} value={x.id}>{x.customer_code} — {x.name}</option>)}</select>
           <input required placeholder={t.invoiceNo} value={invoice.invoice_number} onChange={e=>setInvoice(v=>({...v,invoice_number:e.target.value}))}/>
           <input required type="date" aria-label={t.date} value={invoice.invoice_date} onChange={e=>setInvoice(v=>({...v,invoice_date:e.target.value}))}/>
@@ -162,9 +166,10 @@ export default function AccountsReceivableWorkspace({ company, language = "en", 
           <input required type="number" min="0" step="0.0001" aria-label={t.price} value={invoice.lines[0].unit_price} onChange={e=>updateLine("unit_price",e.target.value)}/>
           {taxConfig?.profile?.status==="active" ? <><select required aria-label={t.taxCode} value={invoice.lines[0].tax_code_id} onChange={e=>updateLine("tax_code_id",e.target.value)}><option value="">{t.chooseTax}</option>{(taxConfig.tax_codes||[]).filter(x=>x.status==="active").map(x=><option key={x.id} value={x.id}>{x.code} — {x.name}</option>)}</select><input type="number" min="0" step="0.0001" aria-label={t.discount} placeholder={t.discount} value={invoice.lines[0].discount_amount} onChange={e=>updateLine("discount_amount",e.target.value)}/><select aria-label={t.priceInclusive} value={invoice.lines[0].price_inclusive} onChange={e=>updateLine("price_inclusive",e.target.value)}><option value="default">Default</option><option value="true">{t.priceInclusive}</option><option value="false">Exclusive</option></select></> : <input type="number" min="0" step="0.0001" aria-label={t.tax} value={invoice.lines[0].tax_amount} onChange={e=>updateLine("tax_amount",e.target.value)}/>}
           <button type="submit" disabled={busy || !customers.length || (taxConfig?.profile?.status==="active" && (!(taxConfig.tax_codes||[]).length || !invoice.lines[0].tax_code_id))}>{t.createInvoice}</button>
+          </fieldset>
         </form>
         <div style={{overflowX:"auto",marginTop:12}}><table style={{width:"100%"}}><thead><tr><th>{t.invoiceNo}</th><th>{t.customer}</th><th>{t.date}</th><th>{t.total}</th><th>{t.outstanding}</th><th>{t.status}</th><th></th></tr></thead><tbody>
-          {invoices.map(x=><tr key={x.id}><td>{x.invoice_number}</td><td>{customers.find(c=>c.id===x.customer_id)?.name || "—"}</td><td>{x.invoice_date}</td><td>{x.total_amount} {x.currency}</td><td>{x.outstanding_amount} {x.currency}</td><td>{t[x.status] || x.status}</td><td>{x.status==="draft" && <button type="button" disabled={busy} onClick={()=>run(()=>issueARInvoice(company.id,x.id))}>{t.issue}</button>}</td></tr>)}
+          {invoices.map(x=><tr key={x.id}><td>{x.invoice_number}</td><td>{customers.find(c=>c.id===x.customer_id)?.name || "—"}</td><td>{x.invoice_date}</td><td>{x.total_amount} {x.currency}</td><td>{x.outstanding_amount} {x.currency}</td><td>{t[x.status] || x.status}</td><td>{x.status==="draft" && canWrite && <button type="button" disabled={busy} onClick={()=>run(()=>issueARInvoice(company.id,x.id))}>{t.issue}</button>}</td></tr>)}
           {!invoices.length && <tr><td colSpan="7">{t.noInvoices}</td></tr>}
         </tbody></table></div>
       </div>
@@ -178,6 +183,7 @@ export default function AccountsReceivableWorkspace({ company, language = "en", 
           lines:[{invoice_line_id:creditNote.invoice_line_id,quantity:creditNote.quantity}],
         })).then(r=>{if(r)setCreditNote(v=>({...v,credit_note_number:"",reason_note:""}));});}}
           style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
+          <fieldset disabled={!canWrite} style={{border:0,padding:0,margin:0,display:"contents"}}>
           <select required value={creditNote.invoice_id} onChange={e=>{
             const selected=invoices.find(x=>x.id===e.target.value);
             const line=selected?.lines?.[0];
@@ -194,10 +200,11 @@ export default function AccountsReceivableWorkspace({ company, language = "en", 
           <input required type="number" min="0.0001" step="0.0001" aria-label={t.creditQty} placeholder={t.creditQty} value={creditNote.quantity} onChange={e=>setCreditNote(v=>({...v,quantity:e.target.value}))}/>
           <input placeholder={t.creditNoteNote} value={creditNote.reason_note} onChange={e=>setCreditNote(v=>({...v,reason_note:e.target.value}))}/>
           <button type="submit" disabled={busy || !creditNote.invoice_id || !creditNote.invoice_line_id}>{t.createCreditNote}</button>
+          </fieldset>
         </form>
-        <input required minLength="5" maxLength="1000" aria-label={t.voidReason} placeholder={t.voidReason} value={voidReason} onChange={e=>setVoidReason(e.target.value)} />
+        <input disabled={!canWrite} required minLength="5" maxLength="1000" aria-label={t.voidReason} placeholder={t.voidReason} value={voidReason} onChange={e=>setVoidReason(e.target.value)} />
         <div style={{overflowX:"auto",marginTop:12}}><table style={{width:"100%"}}><thead><tr><th>{t.creditNoteNo}</th><th>{t.invoiceNo}</th><th>{t.date}</th><th>{t.total}</th><th>{t.status}</th><th></th></tr></thead><tbody>
-          {creditNotes.map(x=><tr key={x.id}><td>{x.credit_note_number}</td><td>{invoices.find(i=>i.id===x.invoice_id)?.invoice_number || "—"}</td><td>{x.credit_note_date}</td><td>{x.total_amount} {x.currency}</td><td>{t[x.status] || x.status}</td><td>{x.status==="draft" && <><button type="button" disabled={busy} onClick={()=>run(()=>issueARCreditNote(company.id,x.id))}>{t.issueCreditNote}</button> <button type="button" disabled={busy || voidReason.trim().length<5} onClick={()=>run(()=>voidARCreditNote(company.id,x.id,voidReason))}>{t.voidCreditNote}</button></>}</td></tr>)}
+          {creditNotes.map(x=><tr key={x.id}><td>{x.credit_note_number}</td><td>{invoices.find(i=>i.id===x.invoice_id)?.invoice_number || "—"}</td><td>{x.credit_note_date}</td><td>{x.total_amount} {x.currency}</td><td>{t[x.status] || x.status}</td><td>{x.status==="draft" && canWrite && <><button type="button" disabled={busy} onClick={()=>run(()=>issueARCreditNote(company.id,x.id))}>{t.issueCreditNote}</button> <button type="button" disabled={busy || voidReason.trim().length<5} onClick={()=>run(()=>voidARCreditNote(company.id,x.id,voidReason))}>{t.voidCreditNote}</button></>}</td></tr>)}
           {!creditNotes.length && <tr><td colSpan="6">—</td></tr>}
         </tbody></table></div>
         <small className="nova-muted">{language==="ar" ? "يتطلب إصدار الإشعار اعتماد مستخدم مالي آخر. لا يمكن تجاوز رصيد الفاتورة أو الكميات التي سبق إرجاعها." : language==="fr" ? "L’émission exige l’approbation d’un autre utilisateur financier. Les quantités et soldes déjà crédités sont réservés." : "Issuance requires a different finance user. Previously credited quantities and invoice balances are reserved."}</small>
@@ -206,6 +213,7 @@ export default function AccountsReceivableWorkspace({ company, language = "en", 
       <div className="nova-card" style={{padding:16}}>
         <h3>{t.receipts}</h3>
         <form onSubmit={e=>{e.preventDefault();run(()=>createARPayment(company.id,{payment_reference:payment.payment_reference,customer_id:payment.customer_id,payment_date:payment.payment_date,currency:payment.currency,exchange_rate:payment.exchange_rate,amount:payment.amount,settlement_account_id:payment.settlement_account_id,allocations:[{invoice_id:payment.invoice_id,amount:payment.amount}]})).then(r=>{if(r)setPayment(v=>({...v,payment_reference:"",amount:""}));});}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
+          <fieldset disabled={!canWrite} style={{border:0,padding:0,margin:0,display:"contents"}}>
           <select required value={payment.customer_id} onChange={e=>setPayment(v=>({...v,customer_id:e.target.value,invoice_id:""}))}><option value="">{t.chooseCustomer}</option>{customers.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>
           <select required value={payment.invoice_id} onChange={e=>{const x=invoices.find(i=>i.id===e.target.value);setPayment(v=>({...v,invoice_id:e.target.value,currency:x?.currency || v.currency,exchange_rate:x?.exchange_rate || "1",amount:x?.outstanding_amount || ""}));}}><option value="">{t.chooseInvoice}</option>{invoices.filter(x=>x.status==="posted" && x.customer_id===payment.customer_id && Number(x.outstanding_amount)>0).map(x=><option key={x.id} value={x.id}>{x.invoice_number} — {x.outstanding_amount} {x.currency}</option>)}</select>
           <input required placeholder={t.reference} value={payment.payment_reference} onChange={e=>setPayment(v=>({...v,payment_reference:e.target.value}))}/>
@@ -215,6 +223,7 @@ export default function AccountsReceivableWorkspace({ company, language = "en", 
             <option value="">—</option>{ledgerAccounts.filter(x=>x.is_active && ["cash","bank"].includes(x.system_key)).map(x=><option key={x.id} value={x.id}>{x.code} · {x.name} · {x.system_key}</option>)}
           </select>
           <button type="submit" disabled={busy || !payment.invoice_id || !payment.settlement_account_id}>{t.record}</button>
+          </fieldset>
         </form>
         <div style={{overflowX:"auto",marginTop:12}}><table style={{width:"100%"}}><thead><tr><th>{t.reference}</th><th>{t.date}</th><th>{t.amount}</th><th>{t.status}</th></tr></thead><tbody>
           {payments.map(x=><tr key={x.id}><td>{x.payment_reference}</td><td>{x.payment_date}</td><td>{x.amount} {x.currency}</td><td>{t[x.status] || x.status}</td></tr>)}

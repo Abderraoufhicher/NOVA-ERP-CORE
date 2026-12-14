@@ -22,6 +22,8 @@ import {
   setEmployeeAwardPermission,
   deactivateEmployee,
   getEmployeePermissionAudit,
+  setEmployeeModuleAccess,
+  setEmployeeModuleAdminDelegation,
 } from "./services/employees";
 
 const translations = {
@@ -37,6 +39,7 @@ const translations = {
     registered: "يجب أن يكون الموظف قد أنشأ حساب NOVA وفعّل بريده الإلكتروني أولاً.",
     roles: {
       company_admin: "مدير الشركة",
+      company_admin_limited: "مدير مفوض — يرى جميع أقسام الشركة",
       procurement_manager: "مدير المشتريات",
       procurement_user: "موظف مشتريات",
       requester: "مقدم طلبات",
@@ -66,6 +69,7 @@ const translations = {
     self: "حسابك الحالي",
     invitation: "لم يتم إرسال بريد دعوة؛ تتم إضافة حساب مسجل ومفعّل فقط.",
     adminOnly: "إدارة الموظفين متاحة لمدير الشركة ومدير المشتريات فقط.",
+    delegatedRoleHint: "يمنح هذا الدور رؤية جميع أقسام الشركة، دون صلاحيات مالك المنصة أو تجاوز صلاحيات الخادم.",
     save: "حفظ",
     permissionNote: "يمكن منح هذه الصلاحية لموظف المشتريات فقط.",
     preview: "معاينة",
@@ -84,6 +88,7 @@ const translations = {
     memberRole: "الدور الحالي",
     unknown: "غير محدد",
     saveChanges: "حفظ التغييرات",
+    moduleAccess: "صلاحيات الأقسام", view: "مشاهدة", edit: "تعديل", saveAccess: "حفظ صلاحيات الأقسام", delegateModules: "تخويله بإدارة صلاحيات أقسام الموظفين", limitedAdminReadAll: "لديه صلاحية مشاهدة جميع الأقسام؛ حدّد فقط الأقسام التي يُسمح له بتعديلها.",
   },
 
   fr: {
@@ -98,6 +103,7 @@ const translations = {
     registered: "L'employé doit d'abord créer un compte NOVA et vérifier son adresse e-mail.",
     roles: {
       company_admin: "Administrateur",
+      company_admin_limited: "Administrateur délégué — accès visuel à tous les modules",
       procurement_manager: "Responsable des achats",
       procurement_user: "Agent des achats",
       requester: "Demandeur",
@@ -127,6 +133,7 @@ const translations = {
     self: "Votre compte",
     invitation: "Aucun e-mail d'invitation n'est envoyé. Seuls les comptes vérifiés peuvent être ajoutés.",
     adminOnly: "Gestion réservée à l'administrateur et au responsable des achats.",
+    delegatedRoleHint: "Ce rôle affiche tous les modules de l’entreprise, sans droits de propriétaire de plateforme ni contournement des contrôles serveur.",
     save: "Enregistrer",
     permissionNote: "Cette autorisation est réservée aux agents des achats.",
     preview: "Aperçu",
@@ -145,6 +152,7 @@ const translations = {
     memberRole: "Rôle actuel",
     unknown: "Non défini",
     saveChanges: "Enregistrer les modifications",
+    moduleAccess: "Accès aux départements", view: "Lecture", edit: "Modification", saveAccess: "Enregistrer les accès", delegateModules: "Autoriser la gestion des accès des employés", limitedAdminReadAll: "Lecture sur tous les modules ; sélectionnez uniquement les modules modifiables.",
   },
 
   en: {
@@ -159,6 +167,7 @@ const translations = {
     registered: "The employee must first register a NOVA account and verify their email.",
     roles: {
       company_admin: "Company Admin",
+      company_admin_limited: "Delegated Company Admin — all company modules visible",
       procurement_manager: "Procurement Manager",
       procurement_user: "Procurement User",
       requester: "Requester",
@@ -188,6 +197,7 @@ const translations = {
     self: "Your account",
     invitation: "No invitation email is sent. Only registered and verified accounts can be added.",
     adminOnly: "Only company admins and procurement managers can manage employees.",
+    delegatedRoleHint: "This role shows every company module, but does not grant platform-owner rights or bypass server authorization.",
     save: "Save",
     permissionNote: "This permission is available only to procurement users.",
     preview: "Preview",
@@ -206,10 +216,12 @@ const translations = {
     memberRole: "Current role",
     unknown: "Not specified",
     saveChanges: "Save changes",
+    moduleAccess: "Department access", view: "View", edit: "Edit", saveAccess: "Save access", delegateModules: "May manage employee department access", limitedAdminReadAll: "Read access to all modules; select only the modules this admin may edit.",
   },
 };
 
 const roleValues = [
+  "company_admin_limited",
   "procurement_manager",
   "procurement_user",
   "requester",
@@ -228,6 +240,9 @@ const styles = `
 .nova-employees * {
   box-sizing: border-box;
 }
+.nova-emp-module-access { margin-top: 10px; padding: 10px; border: 1px solid var(--border, #ddd); border-radius: 8px; display: grid; gap: 7px; min-width: 220px; }
+.nova-emp-module-row { display: grid; grid-template-columns: minmax(90px,1fr) auto auto; align-items: center; gap: 8px; }
+.nova-emp-module-row label { display: inline-flex; align-items: center; gap: 3px; }
 .nova-emp-panel {
   border: 1px solid var(--border-color, rgba(130,130,150,.22));
   background: var(--card-bg, rgba(120,120,140,.05));
@@ -535,6 +550,7 @@ export default function EmployeeManagement({
   const [notice, setNotice] = useState("");
   const [draftRoles, setDraftRoles] = useState({});
   const [previewMember, setPreviewMember] = useState(null);
+  const [moduleDrafts, setModuleDrafts] = useState({});
 
   const companyId = company?.id;
 
@@ -549,9 +565,14 @@ export default function EmployeeManagement({
 
   const isAdmin = ownMembership?.role === "company_admin";
 
-  const canManage =
+  const canManageModuleAssignments =
     isAdmin ||
-    ownMembership?.role === "procurement_manager";
+    (ownMembership?.role === "company_admin_limited" && ownMembership?.can_manage_member_modules);
+
+  const canManageMembers = isAdmin || ownMembership?.role === "procurement_manager";
+  const canManage = canManageMembers || canManageModuleAssignments;
+
+  const canDelegateModuleManagement = isAdmin;
 
   const load = useCallback(async () => {
     if (!companyId) return;
@@ -672,6 +693,93 @@ export default function EmployeeManagement({
     try {
       await deactivateEmployee(companyId, member.id);
 
+      setNotice(t.successUpdate);
+      await load();
+    } catch (err) {
+      setError(err.message || t.error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+
+  const moduleOptions = [
+    ["procurement", language === "ar" ? "المشتريات والموردون والعروض" : language === "fr" ? "Achats, fournisseurs et devis" : "Procurement, vendors and quotations"],
+    ["purchase_orders", language === "ar" ? "أوامر الشراء" : language === "fr" ? "Commandes d’achat" : "Purchase orders"],
+    ["accounts", language === "ar" ? "الحسابات والشيكات والإقفال المالي" : language === "fr" ? "Comptabilité, chèques et clôture" : "Accounts, cheques and financial close"],
+    ["general_ledger", language === "ar" ? "دفتر الأستاذ العام" : language === "fr" ? "Grand livre" : "General ledger"],
+    ["accounts_receivable", language === "ar" ? "الذمم المدينة" : language === "fr" ? "Créances clients" : "Accounts receivable"],
+    ["banking", language === "ar" ? "البنوك وإعادة تقييم العملات" : language === "fr" ? "Banque et réévaluation FX" : "Banking and FX revaluation"],
+    ["payroll", language === "ar" ? "الرواتب" : language === "fr" ? "Paie" : "Payroll"],
+    ["opening_balances", language === "ar" ? "الأرصدة الافتتاحية" : language === "fr" ? "Soldes d’ouverture" : "Opening balances"],
+    ["tax", language === "ar" ? "الضرائب" : language === "fr" ? "Fiscalité" : "Tax"],
+    ["email", language === "ar" ? "إعدادات البريد" : language === "fr" ? "Paramètres e-mail" : "Email settings"],
+    ["agents", language === "ar" ? "وكلاء المشتريات" : language === "fr" ? "Agents achats" : "Procurement agents"],
+    ["copilot", "Copilot"],
+    ["developer", language === "ar" ? "المطور والوحدات المخصصة" : language === "fr" ? "Développeur et modules personnalisés" : "Developer and custom modules"],
+    ["hr", language === "ar" ? "الموارد البشرية والموظفون" : language === "fr" ? "Ressources humaines" : "Human resources"],
+    ["inventory", language === "ar" ? "المخزون" : language === "fr" ? "Stocks" : "Inventory"],
+    ["items", language === "ar" ? "دليل المواد وشروط الدفع" : language === "fr" ? "Catalogue des articles et conditions" : "Item catalog and payment terms"],
+    ["infrastructure", language === "ar" ? "البنية التحتية" : language === "fr" ? "Infrastructure" : "Infrastructure"],
+  ];
+
+  const assignableModuleOptions = moduleOptions;
+
+  function moduleDraft(member) {
+    return moduleDrafts[member.id] || {
+      visible: member.role === "company_admin_limited"
+        ? moduleOptions.map(([key]) => key)
+        : (member.visible_modules || []),
+      editable: member.editable_modules || [],
+    };
+  }
+
+  function changeModuleDraft(member, moduleKey, permission, checked) {
+    setModuleDrafts((current) => {
+      const existing = current[member.id] || {
+        visible: member.visible_modules || [],
+        editable: member.editable_modules || [],
+      };
+      let visible = [...existing.visible];
+      let editable = [...existing.editable];
+      if (permission === "visible") {
+        visible = checked ? [...new Set([...visible, moduleKey])] : visible.filter((key) => key !== moduleKey);
+        if (!checked) editable = editable.filter((key) => key !== moduleKey);
+      } else {
+        editable = checked ? [...new Set([...editable, moduleKey])] : editable.filter((key) => key !== moduleKey);
+        if (checked && !visible.includes(moduleKey)) visible.push(moduleKey);
+      }
+      return { ...current, [member.id]: { visible, editable } };
+    });
+  }
+
+  async function handleModuleAccessSave(member) {
+    const draft = moduleDraft(member);
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await setEmployeeModuleAccess(companyId, member.id, draft.visible, draft.editable);
+      setNotice(t.successUpdate);
+      setModuleDrafts((current) => {
+        const next = { ...current };
+        delete next[member.id];
+        return next;
+      });
+      await load();
+    } catch (err) {
+      setError(err.message || t.error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleModuleAdminDelegation(member, enabled) {
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await setEmployeeModuleAdminDelegation(companyId, member.id, enabled);
       setNotice(t.successUpdate);
       await load();
     } catch (err) {
@@ -865,10 +973,12 @@ export default function EmployeeManagement({
           </p>
         ) : (
           <>
-            <form
-              className="nova-emp-form"
-              onSubmit={handleAdd}
-            >
+            {canManageMembers && (
+              <>
+                <form
+                  className="nova-emp-form"
+                  onSubmit={handleAdd}
+                >
               <div className="nova-emp-field">
                 <label htmlFor="nova-employee-email">
                   {t.email}
@@ -902,7 +1012,7 @@ export default function EmployeeManagement({
                     .filter(
                       (role) =>
                         isAdmin ||
-                        role !== "procurement_manager"
+                        !["procurement_manager", "company_admin_limited"].includes(role)
                     )
                     .map((role) => (
                       <option key={role} value={role}>
@@ -910,6 +1020,9 @@ export default function EmployeeManagement({
                       </option>
                     ))}
                 </select>
+                {newRole === "company_admin_limited" && (
+                  <span className="nova-emp-small">{t.delegatedRoleHint}</span>
+                )}
               </div>
 
               <button
@@ -922,12 +1035,14 @@ export default function EmployeeManagement({
               </button>
             </form>
 
-            <p
-              className="nova-emp-muted"
-              style={{ marginTop: 8 }}
-            >
-              {t.registered} {t.invitation}
-            </p>
+                <p
+                  className="nova-emp-muted"
+                  style={{ marginTop: 8 }}
+                >
+                  {t.registered} {t.invitation}
+                </p>
+              </>
+            )}
 
             <div className="nova-emp-list">
               {members.length === 0 ? (
@@ -946,8 +1061,7 @@ export default function EmployeeManagement({
                   const canEdit =
                     !isSelf &&
                     member.is_active &&
-                    (isAdmin ||
-                      member.role !== "company_admin");
+                    (isAdmin || ownMembership?.role === "procurement_manager");
 
                   const selectedRole =
                     draftRoles[member.id] || member.role;
@@ -1012,7 +1126,7 @@ export default function EmployeeManagement({
                               ...roleValues.filter(
                                 (role) =>
                                   isAdmin ||
-                                  role !== "procurement_manager"
+                                  !["procurement_manager", "company_admin_limited"].includes(role)
                               ),
                             ]),
                           ]
@@ -1023,6 +1137,9 @@ export default function EmployeeManagement({
                               </option>
                             ))}
                         </select>
+                        {selectedRole === "company_admin_limited" && (
+                          <span className="nova-emp-small">{t.delegatedRoleHint}</span>
+                        )}
 
                         {selectedRole !== member.role && (
                           <button
@@ -1037,6 +1154,55 @@ export default function EmployeeManagement({
                           </button>
                         )}
                       </div>
+
+                      {canDelegateModuleManagement && member.role === "company_admin_limited" && (
+                        <label className="nova-emp-permission">
+                          <input
+                            type="checkbox"
+                            checked={!!member.can_manage_member_modules}
+                            disabled={!member.is_active || saving}
+                            onChange={(event) => handleModuleAdminDelegation(member, event.target.checked)}
+                          />
+                          <span>{t.delegateModules}</span>
+                        </label>
+                      )}
+
+                      {canManageModuleAssignments && !isSelf && member.role !== "company_admin" && (isAdmin || member.role !== "company_admin_limited") && member.is_active && (
+                        <div className="nova-emp-module-access">
+                          <strong>{t.moduleAccess}</strong>
+                          {member.role === "company_admin_limited" ? (
+                            <span className="nova-emp-small">{t.limitedAdminReadAll}</span>
+                          ) : member.visible_modules === null ? (
+                            <span className="nova-emp-small">Legacy role-based access — choose modules to set explicit access.</span>
+                          ) : null}
+                          {assignableModuleOptions.map(([key, label]) => {
+                            const draft = moduleDraft(member);
+                            return (
+                              <div className="nova-emp-module-row" key={key}>
+                                <span>{label}</span>
+                                {member.role !== "company_admin_limited" && (
+                                  <label>
+                                    <input type="checkbox" checked={draft.visible.includes(key)} disabled={saving}
+                                      onChange={(event) => changeModuleDraft(member, key, "visible", event.target.checked)} />
+                                    {t.view}
+                                  </label>
+                                )}
+                                <label>
+                                  <input type="checkbox" checked={draft.editable.includes(key)}
+                                    disabled={saving || (!isAdmin && !(ownMembership?.editable_modules || []).includes(key) && !draft.editable.includes(key))}
+                                    onChange={(event) => changeModuleDraft(member, key, "editable", event.target.checked)} />
+                                  {t.edit}
+                                </label>
+                              </div>
+                            );
+                          })}
+                          {!isAdmin && (
+                            <span className="nova-emp-small">{t.noAssignableModules}</span>
+                          )}
+                          <button className="nova-emp-btn" type="button" disabled={saving}
+                            onClick={() => handleModuleAccessSave(member)}>{t.saveAccess}</button>
+                        </div>
+                      )}
 
                       <div>
                         <label className="nova-emp-permission">
@@ -1110,7 +1276,7 @@ export default function EmployeeManagement({
         )}
       </div>
 
-      {canManage && (
+      {canManageMembers && (
         <div className="nova-emp-panel">
           <div className="nova-emp-head">
             <h2>

@@ -17,6 +17,8 @@ from app.db import get_db, set_actor_context, set_tenant_context
 from app.models import User
 from app.procurement.models import Company, CompanyMembership, EmailSenderProfile, EmailSenderAudit, ProcurementRFQ
 from app.security import get_current_user
+from app.procurement.router import has_company_module_write_permission
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Email Settings"])
 MAX_SENDERS_PER_COMPANY = 20
@@ -49,7 +51,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
     ))
     if membership is None:
         raise HTTPException(status_code=403, detail="Active company membership is required")
-    if write and membership.role not in WRITE_ROLES:
+    if write and membership.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "email"):
         raise HTTPException(status_code=403, detail="Only company admins and procurement managers can manage sender settings")
     set_tenant_context(db, company_id)
     return membership
@@ -101,7 +103,7 @@ def list_email_senders(company_id: str, db: Session = Depends(get_db), user: Use
         db.commit()
         db.refresh(legacy)
         profiles = [legacy]
-    return {"limit": MAX_SENDERS_PER_COMPANY, "can_manage": membership.role in WRITE_ROLES, "items": [_out(p) for p in profiles]}
+    return {"limit": MAX_SENDERS_PER_COMPANY, "can_manage": membership.role in WRITE_ROLES or has_company_module_write_permission(db, company_id, "email"), "items": [_out(p) for p in profiles]}
 
 
 @router.post("/companies/{company_id}/email-senders", status_code=201)
@@ -235,3 +237,6 @@ def list_email_sender_audit(company_id: str, db: Session = Depends(get_db), user
         "sender_email": audit.sender_email, "recipient_email": audit.recipient_email,
         "status": audit.status, "created_at": audit.created_at, "sent_at": audit.sent_at,
     } for audit, rfq_number in rows]
+
+
+router.dependencies.append(Depends(require_company_module_access("email")))

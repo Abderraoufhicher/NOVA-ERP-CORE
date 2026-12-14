@@ -20,6 +20,8 @@ from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
 from app.security import get_current_user
+from app.procurement.router import has_company_module_permission
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(
     prefix="/procurement/companies/{company_id}/banking/fx-revaluations",
@@ -35,7 +37,7 @@ MAX_FX_RATE = Decimal("9999999999.99999999")
 def _member(db: Session, company_id: str, user: User, write: bool = False):
     member = require_company_access(db, company_id, user, write=False)
     allowed = WRITE_ROLES if write else ("company_admin", "accounts_manager", "accounts_clerk")
-    if member.role not in allowed:
+    if member.role not in allowed and not has_company_module_permission(member, "banking"):
         raise HTTPException(403, "You do not have permission to access bank FX revaluation")
     return member
 
@@ -578,3 +580,6 @@ def prepare_revaluation_reversal(
     db.commit()
     db.refresh(row)
     return _out(row, _company_journal(db, company_id, row.reversal_entry_id))
+
+
+router.dependencies.append(Depends(require_company_module_access("banking")))

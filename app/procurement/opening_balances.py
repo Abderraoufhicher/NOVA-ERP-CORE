@@ -20,6 +20,7 @@ from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, Jo
 from app.procurement.opening_balance_models import OpeningBalanceBatch, OpeningBalanceLine
 from app.procurement.bank_models import BankAccount
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router=APIRouter(prefix="/procurement/companies/{company_id}/opening-balance-batches",tags=["Opening Balances"])
 Q4=Decimal("0.0001")
@@ -31,7 +32,7 @@ BLOCKED_SYSTEM_KEYS={"inventory","accounts_receivable","accounts_payable","accru
 
 def _member(db,company_id,user,write=False):
     member=require_company_access(db,company_id,user,write=False)
-    if member.role not in (WRITE_ROLES if write else READ_ROLES):
+    if member.role not in (WRITE_ROLES if write else READ_ROLES) and not has_company_module_permission(member, "opening_balances"):
         raise HTTPException(403,"You do not have permission to manage opening balances")
     return member
 
@@ -329,3 +330,6 @@ def prepare_opening_journal(company_id:str,batch_id:str,payload:PrepareInput,use
     row.status="pending_post";row.journal_entry_id=journal.id
     db.commit();db.refresh(row)
     return {"batch":_out(db,row),"journal_entry_id":journal.id,"journal_status":"draft"}
+
+
+router.dependencies.append(Depends(require_company_module_access("opening_balances")))

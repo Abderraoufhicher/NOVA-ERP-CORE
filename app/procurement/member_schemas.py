@@ -70,6 +70,9 @@ class MembershipOut(BaseModel):
     full_name: str | None = None
     role: MembershipRole
     can_approve_awards: bool = False
+    visible_modules: list[str] | None = None
+    editable_modules: list[str] | None = None
+    can_manage_member_modules: bool = False
     is_active: bool
     created_at: datetime
 
@@ -78,3 +81,12 @@ class MembershipInviteOut(BaseModel):
     membership: MembershipOut
     message: str
     invitation_sent: bool = False
+
+
+class MembershipModuleAccessUpdate(BaseModel):
+    visible_modules: list[str] = Field(default_factory=list, max_length=40)
+    editable_modules: list[str] = Field(default_factory=list, max_length=40)
+
+
+class MembershipModuleAdminDelegationUpdate(BaseModel):
+    can_manage_member_modules: bool

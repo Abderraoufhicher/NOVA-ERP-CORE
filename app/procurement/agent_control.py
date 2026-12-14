@@ -35,6 +35,8 @@ from app.procurement.models import (
 )
 from app.procurement.purchase_orders import PurchaseOrder, PurchaseOrderItem
 from app.security import get_current_user
+from app.procurement.router import has_company_module_permission, has_company_module_write_permission
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement", tags=["Agent Control"])
 
@@ -75,9 +77,9 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
         CompanyMembership.user_id == user.id,
         CompanyMembership.is_active.is_(True),
     ))
-    if membership is None or membership.role not in READ_ROLES:
+    if membership is None or (membership.role not in READ_ROLES and not has_company_module_permission(membership, "agents")):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
-    if write and membership.role not in WRITE_ROLES:
+    if write and membership.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "agents"):
         raise HTTPException(status_code=403, detail="Only company admins and procurement managers can change agent instructions")
     # Bind this request Session to the company only after its active membership
     # and role have been verified; never trust the path parameter by itself.
@@ -235,7 +237,7 @@ def get_agent_control(company_id: str, db: Session = Depends(get_db), user: User
         "company_id": company_id,
         "agents": agents,
         "recent_events": [_event_out(event) for event in events[:40]],
-        "can_manage": membership.role in WRITE_ROLES,
+        "can_manage": membership.role in WRITE_ROLES or has_company_module_write_permission(db, company_id, "agents"),
         "runtime": {
             "configured": True,
             "status": "native_workflows",
@@ -616,3 +618,6 @@ def get_historical_prices(
     )
     records.sort(key=lambda item: item["date"], reverse=True)
     return records[:limit]
+
+
+router.dependencies.append(Depends(require_company_module_access("agents")))

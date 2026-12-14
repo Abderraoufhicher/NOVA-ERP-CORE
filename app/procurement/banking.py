@@ -25,6 +25,7 @@ from app.procurement.quotations import require_company_access
 from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, JournalLine, LedgerAccount
 from app.procurement.bank_models import BankAccount, BankStatement, BankStatementLine
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access, has_company_module_permission
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/banking", tags=["Banking & Reconciliation"])
 READ_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
@@ -34,7 +35,7 @@ Q4 = Decimal("0.0001")
 
 def _member(db: Session, company_id: str, user: User, write: bool = False):
     member = require_company_access(db, company_id, user, write=False)
-    if member.role not in (WRITE_ROLES if write else READ_ROLES):
+    if member.role not in (WRITE_ROLES if write else READ_ROLES) and not has_company_module_permission(member, "banking"):
         raise HTTPException(403, "You do not have permission to access banking")
     return member
 
@@ -1185,3 +1186,6 @@ async def import_statement_mt940(
     lines = _parse_statement_mt940(raw)
     return _create_imported_statement(company_id, bank_account_id, statement_number,
         period_start, period_end, opening_balance, closing_balance, lines, user, db)
+
+
+router.dependencies.append(Depends(require_company_module_access("banking")))

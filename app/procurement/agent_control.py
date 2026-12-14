@@ -66,6 +66,7 @@ class AgentInstructionUpdate(BaseModel):
 
 
 def _membership(db: Session, company_id: str, user: User, write: bool = False):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(status_code=404, detail="Company not found")
@@ -472,7 +473,9 @@ def execute_agent_command(
 
 @router.post("/companies/{company_id}/agent-tasks/{task}")
 def submit_agent_task(company_id: str, task: str, request: AgentTaskRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _membership(db, company_id, user)
+    # Agent tasks can trigger external workflows and downstream writes. Require
+    # the same company write role as the command-execution endpoint.
+    _membership(db, company_id, user, write=True)
     if task not in TASKS:
         raise HTTPException(status_code=404, detail="Unknown or disallowed procurement agent task")
     bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")

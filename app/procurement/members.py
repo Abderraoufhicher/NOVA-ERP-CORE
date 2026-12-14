@@ -431,7 +431,27 @@ def update_member_role(
             },
         )
 
+    previous_role = target.role
     target.role = payload.role
+
+    if previous_role != payload.role and (
+        previous_role == "company_full_viewer"
+        or payload.role == "company_full_viewer"
+    ):
+        granted = payload.role == "company_full_viewer"
+        record_permission_change(
+            db=db,
+            company_id=company_id,
+            target=target,
+            actor=user,
+            action=(
+                "company_full_view_granted"
+                if granted
+                else "company_full_view_revoked"
+            ),
+            before_state={"role": previous_role},
+            after_state={"role": payload.role},
+        )
 
     db.commit()
     db.refresh(target)

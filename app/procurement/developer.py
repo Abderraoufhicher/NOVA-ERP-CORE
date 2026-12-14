@@ -369,7 +369,7 @@ def create_development_request(company_id: str, payload: DevelopmentRequestCreat
 @router.post("/companies/{company_id}/developer/requests/{request_id}/analyze")
 def analyze_development_request(company_id: str, request_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     membership = _membership(db, company_id, user)
-    if membership.role not in REQUEST_ROLES:
+    if membership.role not in REQUEST_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(status_code=403, detail="Only company admins and procurement managers can analyze development requests")
     item = db.scalar(select(CompanyDevelopmentRequest).where(
         CompanyDevelopmentRequest.id == request_id,
@@ -496,7 +496,7 @@ def approve_development_request(company_id: str, request_id: str, payload: Devel
 @router.post("/companies/{company_id}/developer/requests/{request_id}/reject")
 def reject_development_request(company_id: str, request_id: str, payload: DevelopmentDecision, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     membership = _membership(db, company_id, user)
-    if membership.role not in APPROVAL_ROLES:
+    if membership.role not in APPROVAL_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(status_code=403, detail="Only the company owner/admin can reject development work")
     item = db.scalar(select(CompanyDevelopmentRequest).where(
         CompanyDevelopmentRequest.id == request_id,

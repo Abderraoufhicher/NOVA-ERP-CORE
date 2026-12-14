@@ -81,7 +81,7 @@ def upgrade() -> None:
         op.create_table(
             "revoked_access_tokens",
             sa.Column("id", sa.Integer(), primary_key=True),
-            sa.Column("jti", sa.String(64), nullable=False, unique=True),
+            sa.Column("jti", sa.String(64), nullable=False),
             sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
             sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("created_at", sa.DateTime(), nullable=False),

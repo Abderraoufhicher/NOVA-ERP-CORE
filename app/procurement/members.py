@@ -724,13 +724,16 @@ def update_member_module_access(
             raise HTTPException(status_code=403, detail="You may assign only departments and write permissions delegated to your own account by the original company administrator")
     if not target.is_active:
         raise HTTPException(status_code=409, detail="Cannot assign modules to an inactive employee")
-    visible = list(dict.fromkeys(payload.visible_modules))
+    requested_visible = list(dict.fromkeys(payload.visible_modules))
     editable = list(dict.fromkeys(payload.editable_modules))
-    if len(visible) != len(payload.visible_modules) or len(editable) != len(payload.editable_modules):
+    if len(requested_visible) != len(payload.visible_modules) or len(editable) != len(payload.editable_modules):
         raise HTTPException(status_code=422, detail="Duplicate module keys are not allowed")
-    unknown = (set(visible) | set(editable)) - COMPANY_MODULE_KEYS
+    unknown = (set(requested_visible) | set(editable)) - COMPANY_MODULE_KEYS
     if unknown:
         raise HTTPException(status_code=422, detail={"message": "Unknown company module key", "modules": sorted(unknown)})
+    # A limited admin always has company-wide read visibility. Only write
+    # permissions are scoped by the primary company administrator.
+    visible = sorted(COMPANY_MODULE_KEYS) if target.role == "company_admin_limited" else requested_visible
     if not set(editable).issubset(visible):
         raise HTTPException(status_code=422, detail="Every editable module must also be visible")
     before = {"visible_modules": list(target.visible_modules) if target.visible_modules is not None else None, "editable_modules": list(target.editable_modules) if target.editable_modules is not None else None}

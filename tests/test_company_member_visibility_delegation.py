@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.models import User
 from app.procurement.members import router as members_router
+from app.procurement.router import require_company_module_access
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.router import require_company_module_access, require_membership
 from app.security import get_current_user
@@ -99,6 +100,17 @@ def member_client():
     actor_state = {"user": load_user(engine, 7001)}
     application = FastAPI()
     application.include_router(members_router)
+    module_test_router = APIRouter()
+
+    @module_test_router.get("/module-test/{company_id}", dependencies=[Depends(require_company_module_access("inventory"))])
+    def module_test_read(company_id: str):
+        return {"ok": True, "mode": "read"}
+
+    @module_test_router.post("/module-test/{company_id}", dependencies=[Depends(require_company_module_access("inventory"))])
+    def module_test_write(company_id: str):
+        return {"ok": True, "mode": "write"}
+
+    application.include_router(module_test_router)
     application.include_router(module_probe_router)
     application.dependency_overrides[get_db] = override_get_db
     application.dependency_overrides[get_current_user] = lambda: actor_state["user"]
@@ -297,3 +309,36 @@ def test_unassigned_module_is_denied_and_limited_admin_is_read_only_by_default(m
     delegated_write = client.post(f"/probe/companies/{company_id}/accounts")
     assert delegated_read.status_code == 200
     assert delegated_write.status_code == 403
+
+
+def test_module_guard_enforces_read_only_and_multi_module_access(member_client):
+    client, engine, actor_state, company_id, delegated_id, employee_id = member_client
+    employee_membership_id = next_membership_id(engine, company_id, employee_id)
+    with Session(engine) as db:
+        membership = db.get(CompanyMembership, employee_membership_id)
+        membership.visible_modules = ["accounts", "inventory"]
+        membership.editable_modules = ["inventory"]
+        db.commit()
+
+    actor_state["user"] = load_user(engine, employee_id)
+    readable = client.get(f"/module-test/{company_id}")
+    assert readable.status_code == 200
+
+    write_denied = client.post(f"/module-test/{company_id}")
+    assert write_denied.status_code == 403
+
+
+def test_limited_admin_module_visibility_is_limited_when_explicitly_assigned(member_client):
+    client, engine, actor_state, company_id, delegated_id, _employee_id = member_client
+    with Session(engine) as db:
+        membership = db.scalar(select(CompanyMembership).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.user_id == delegated_id,
+        ))
+        membership.visible_modules = ["inventory"]
+        membership.editable_modules = []
+        db.commit()
+
+    actor_state["user"] = load_user(engine, delegated_id)
+    visible = client.get(f"/module-test/{company_id}")
+    assert visible.status_code == 200

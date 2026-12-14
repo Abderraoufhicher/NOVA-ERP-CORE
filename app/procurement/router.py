@@ -112,17 +112,6 @@ def require_company_module_access(module_key: str):
         if membership.role == "company_admin":
             return
 
-        # Delegated admins can inspect every company module, but can mutate only
-        # modules explicitly granted as editable by the original company admin.
-        if membership.role == "company_admin_limited":
-            if request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in (membership.editable_modules or []):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"Write access is not delegated for the {module_key} module",
-                )
-            db.info["nova_module_guard"] = {"company_id": company_id, "module_key": module_key, "method": request.method}
-            return
-
         # NULL preserves legacy role-based access; an explicit empty list denies access.
         visible = membership.visible_modules
         editable = membership.editable_modules
@@ -136,15 +125,22 @@ def require_company_module_access(module_key: str):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"The {module_key} module is read-only for this employee",
             )
-        if visible is not None:
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and module_key not in (editable or []):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"The {module_key} module is read-only for this employee",
+            )
+        if visible is not None or membership.role == "company_admin_limited":
             db.info["nova_module_guard"] = {"company_id": company_id, "module_key": module_key, "method": request.method}
 
     return dependency
 
 
 def has_company_module_permission(membership: CompanyMembership, module_key: str) -> bool:
-    """Whether a member has explicit visibility (or delegated admin read access)."""
-    if membership.role in {"company_admin", "company_admin_limited"}:
+    """Check explicit module visibility while preserving legacy limited-admin read access."""
+    if membership.role == "company_admin":
+        return True
+    if membership.role == "company_admin_limited" and membership.visible_modules is None:
         return True
     return membership.visible_modules is not None and module_key in membership.visible_modules
 

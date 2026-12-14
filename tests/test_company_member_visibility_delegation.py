@@ -264,9 +264,7 @@ def test_limited_admin_can_assign_only_modules_delegated_by_primary_admin(member
         f"/procurement/companies/{company_id}/members/{employee_membership_id}/module-access",
         json={"visible_modules": ["banking"], "editable_modules": []},
     )
-    assert read_only_assignment.status_code == 200
-    assert read_only_assignment.json()["visible_modules"] == ["banking"]
-    assert read_only_assignment.json()["editable_modules"] == []
+    assert read_only_assignment.status_code == 403
 
 
 def test_limited_admin_without_delegation_cannot_access_employee_management(member_client):
@@ -328,7 +326,7 @@ def test_unassigned_module_is_denied_and_limited_admin_is_read_only_by_default(m
     actor_state["user"] = load_user(engine, delegated_id)
     delegated_read = client.get(f"/probe/companies/{company_id}/accounts")
     delegated_write = client.post(f"/probe/companies/{company_id}/accounts")
-    assert delegated_read.status_code == 200
+    assert delegated_read.status_code == 403
     assert delegated_write.status_code == 403
 
 
@@ -349,7 +347,7 @@ def test_module_guard_enforces_read_only_and_multi_module_access(member_client):
     assert inventory_write.status_code == 200
 
 
-def test_limited_admin_retains_company_wide_read_visibility_but_not_write(member_client):
+def test_limited_admin_visibility_is_limited_to_explicitly_assigned_modules(member_client):
     client, engine, actor_state, company_id, delegated_id, _employee_id = member_client
     with Session(engine) as db:
         membership = db.scalar(select(CompanyMembership).where(
@@ -365,7 +363,7 @@ def test_limited_admin_retains_company_wide_read_visibility_but_not_write(member
     accounts_read = client.get(f"/probe/companies/{company_id}/accounts")
     accounts_write = client.post(f"/probe/companies/{company_id}/accounts")
     assert inventory_read.status_code == 200
-    assert accounts_read.status_code == 200
+    assert accounts_read.status_code == 403
     assert accounts_write.status_code == 403
 
 

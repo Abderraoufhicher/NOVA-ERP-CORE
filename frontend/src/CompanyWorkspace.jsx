@@ -574,10 +574,18 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
   const assignedEditableModules = currentMembership?.editable_modules || [];
-  const effectiveModuleRole = (moduleKey) =>
-    isFullCompanyAdmin || assignedEditableModules.includes(moduleKey)
-      ? "company_admin"
-      : currentMembershipRole;
+  const effectiveModuleRole = (moduleKey) => {
+    if (isFullCompanyAdmin) return "company_admin";
+    if (currentMembershipRole === "company_admin_limited") {
+      return assignedEditableModules.includes(moduleKey) ? "company_admin" : "viewer";
+    }
+    if (hasExplicitModuleScope) {
+      return assignedVisibleModules.includes(moduleKey) && assignedEditableModules.includes(moduleKey)
+        ? "company_admin"
+        : "viewer";
+    }
+    return currentMembershipRole;
+  };
   const sectionModuleKeys = {
     dashboard: "procurement", copilot: "copilot", inventory: "inventory",
     humanResources: "hr", vendors: "procurement",

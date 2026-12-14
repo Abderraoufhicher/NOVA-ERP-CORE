@@ -74,20 +74,19 @@ test("preview Pages host forwards only to its explicitly configured staging API"
   }
 });
 
-test("preview Pages host defaults to the dedicated staging API when no binding is configured", async () => {
+test("preview Pages host fails closed when no staging binding is configured", async () => {
   const originalFetch = globalThis.fetch;
-  let capturedUrl;
-  globalThis.fetch = async (url) => {
-    capturedUrl = String(url);
-    return Response.json({ environment: "staging" }, { status: 200 });
+  let fetchCalled = false;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    return Response.json({ unexpected: true }, { status: 200 });
   };
 
   try {
     const request = new Request("https://feature-preview.nova-erp-core.pages.dev/api/health");
     const response = await onRequest({ request, env: {} });
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { environment: "staging" });
-    assert.equal(capturedUrl, "https://nova-erp-staging-api.onrender.com/health");
+    assert.equal(response.status, 503);
+    assert.equal(fetchCalled, false);
   } finally {
     globalThis.fetch = originalFetch;
   }

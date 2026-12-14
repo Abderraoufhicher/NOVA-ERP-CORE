@@ -687,6 +687,75 @@ def test_user_can_opt_out_of_mfa_with_password_and_recovery_code(client, monkeyp
     assert "challenge_token" not in next_login.json()
 
 
+def test_platform_owner_can_sign_in_with_only_inactive_company_memberships(client, monkeypatch):
+    from sqlalchemy.orm import Session
+    from app.procurement.models import Company, CompanyMembership
+
+    registration = verify_registered_user(client, monkeypatch)
+    monkeypatch.setattr(
+        auth_router.settings,
+        "nova_platform_owner_email",
+        "test@example.com",
+    )
+
+    with Session(client.app.state.test_engine) as db:
+        company = Company(name="Inactive membership test")
+        db.add(company)
+        db.flush()
+        db.add(
+            CompanyMembership(
+                company_id=company.id,
+                user_id=registration["id"],
+                is_active=False,
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    assert "access_token" in response.json()
+    assert "challenge_token" not in response.json()
+
+
+def test_non_owner_with_only_inactive_company_memberships_cannot_sign_in(client, monkeypatch):
+    from sqlalchemy.orm import Session
+    from app.procurement.models import Company, CompanyMembership
+
+    registration = verify_registered_user(client, monkeypatch)
+    monkeypatch.setattr(
+        auth_router.settings,
+        "nova_platform_owner_email",
+        "different-owner@example.com",
+    )
+
+    with Session(client.app.state.test_engine) as db:
+        company = Company(name="Inactive membership test")
+        db.add(company)
+        db.flush()
+        db.add(
+            CompanyMembership(
+                company_id=company.id,
+                user_id=registration["id"],
+                is_active=False,
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        "/auth/login",
+        data={"username": "test@example.com", "password": TEST_PASSWORD},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "Your company registration is awaiting NOVA platform approval."
+    )
+
+
 def test_mfa_disable_rate_limits_incorrect_password(client, monkeypatch):
     import app.auth_2fa as auth_2fa_module
     import pyotp

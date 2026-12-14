@@ -970,5 +970,5 @@ def has_company_module_write_permission(db: Session, company_id: str, module_key
         isinstance(guard, dict)
         and guard.get("company_id") == company_id
         and guard.get("module_key") == module_key
-        and guard.get("method") not in {"GET", "HEAD", "OPTIONS"}
+        and guard.get("can_write") is True
     )

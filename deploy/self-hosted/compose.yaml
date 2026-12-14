@@ -6,14 +6,37 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-nova}
       POSTGRES_USER: ${POSTGRES_USER:-nova}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/self-hosted/.env}
+      NOVA_MIGRATOR_PASSWORD: ${NOVA_MIGRATOR_PASSWORD:?Set NOVA_MIGRATOR_PASSWORD in deploy/self-hosted/.env}
+      NOVA_RUNTIME_PASSWORD: ${NOVA_RUNTIME_PASSWORD:?Set NOVA_RUNTIME_PASSWORD in deploy/self-hosted/.env}
     volumes:
       - nova_postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot schema migration uses a separate credential. It must be granted
+  # migration/DDL rights; it is never passed to the API service.
+  migrate:
+    image: nova-api:selfhost-test
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL to the dedicated migration login}
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL to the dedicated migration login}
+      # Settings validation requires SECRET_KEY even though Alembic does not use it.
+      SECRET_KEY: ${SECRET_KEY:?Set a unique SECRET_KEY in deploy/self-hosted/.env}
+    depends_on:
+      db:
+        condition: service_healthy
     security_opt:
       - no-new-privileges:true
 
@@ -36,7 +59,8 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/self-hosted/.env}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the least-privilege API runtime login}
+      PORT: "8000"
       SECRET_KEY: ${SECRET_KEY:?Set a unique SECRET_KEY in deploy/self-hosted/.env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
@@ -70,6 +94,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       developer-runner-queue-init:
         condition: service_completed_successfully
     expose:

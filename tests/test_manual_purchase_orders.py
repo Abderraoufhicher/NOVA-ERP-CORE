@@ -672,14 +672,9 @@ def test_manual_po_partial_receipt_rejects_overreceipt_and_closes_on_final_recei
             purchase_order_type="manual",
             receipt_number="GRN-STAGED-002",
             lines=[
-                {
-                    "purchase_order_item_id": po_line["id"],
-                    "quantity": "0.25",
-                },
-                {
-                    "purchase_order_item_id": issued["items"][1]["id"],
-                    "quantity": issued["items"][1]["quantity"],
-                },
+                {"purchase_order_item_id": po_line["id"], "quantity": "0.25"},
+                {"purchase_order_item_id": issued["items"][1]["id"],
+                 "quantity": str(issued["items"][1]["quantity"])},
             ],
         ),
         user=context["manager"],
@@ -1023,21 +1018,14 @@ def test_invoice_lines_match_po_price_and_posted_manual_receipts(
     _refresh_match(db, invoice)
     assert invoice.match_status == "matched"
     assert "Three-way match passed" in invoice.match_notes
-
     receive_purchase_order(
         company_id=context["company"].id,
         data=ReceiptCreate(
-            warehouse_id=warehouse.id,
-            purchase_order_id=issued["id"],
-            purchase_order_type="manual",
-            receipt_number="GRN-3WAY-002",
-            lines=[{
-                "purchase_order_item_id": po_line["id"],
-                "quantity": "1",
-            }],
+            warehouse_id=warehouse.id, purchase_order_id=issued["id"],
+            purchase_order_type="manual", receipt_number="GRN-3WAY-002",
+            lines=[{"purchase_order_item_id": po_line["id"], "quantity": "2"}],
         ),
-        user=context["manager"],
-        db=db,
+        user=context["manager"], db=db,
     )
     post_pending_receipt_cost_journals(context)
 
@@ -1286,30 +1274,32 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
             db=db,
             user=context["manager"],
         )
+        posting_payload = InvoiceLedgerPosting(
+            period_id=period.id,
+            payable_account_id=payable.id,
+            exchange_rate=invoice_rate,
+            allocations=[{
+                "invoice_line_id": db.scalar(select(AccountsInvoiceLine.id).where(
+                    AccountsInvoiceLine.invoice_id == invoice.id
+                )),
+                "account_id": db.scalar(select(LedgerAccount.id).where(
+                    LedgerAccount.company_id == context["company"].id,
+                    LedgerAccount.system_key == "inventory",
+                )),
+                "amount": Decimal("5"),
+            }],
+        )
         if index == 1:
-            with pytest.raises(HTTPException) as pending_receipt:
+            with pytest.raises(HTTPException) as preparation_error:
                 prepare_invoice_ledger_posting(
                     company_id=context["company"].id,
                     invoice_id=invoice.id,
-                    payload=InvoiceLedgerPosting(
-                        period_id=period.id,
-                        payable_account_id=payable.id,
-                        exchange_rate=invoice_rate,
-                        allocations=[{
-                            "invoice_line_id": db.scalar(select(AccountsInvoiceLine.id).where(
-                                AccountsInvoiceLine.invoice_id == invoice.id
-                            )),
-                            "account_id": db.scalar(select(LedgerAccount.id).where(
-                                LedgerAccount.company_id == context["company"].id,
-                                LedgerAccount.system_key == "inventory",
-                            )),
-                            "amount": Decimal("5"),
-                        }],
-                    ),
+                    payload=posting_payload,
                     db=db,
                     user=context["manager"],
                 )
-            assert pending_receipt.value.status_code == 409
+            assert preparation_error.value.status_code == 409
+            db.rollback()
             receipt_journals = db.scalars(select(JournalEntry).where(
                 JournalEntry.company_id == context["company"].id,
                 JournalEntry.reference_type == "inventory_cost",
@@ -1322,25 +1312,10 @@ def test_supplier_invoice_clears_grni_by_exact_receipt_and_records_price_varianc
                     user=context["manager"],
                     db=db,
                 )
-
         result = prepare_invoice_ledger_posting(
             company_id=context["company"].id,
             invoice_id=invoice.id,
-            payload=InvoiceLedgerPosting(
-                period_id=period.id,
-                payable_account_id=payable.id,
-                exchange_rate=invoice_rate,
-                allocations=[{
-                    "invoice_line_id": db.scalar(select(AccountsInvoiceLine.id).where(
-                        AccountsInvoiceLine.invoice_id == invoice.id
-                    )),
-                    "account_id": db.scalar(select(LedgerAccount.id).where(
-                        LedgerAccount.company_id == context["company"].id,
-                        LedgerAccount.system_key == "inventory",
-                    )),
-                    "amount": Decimal("5"),
-                }],
-            ),
+            payload=posting_payload,
             db=db,
             user=context["manager"],
         )

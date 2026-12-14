@@ -771,12 +771,14 @@ def test_inventory_reconciliation_reports_physical_to_valuation_mismatch(costing
 
 
 
-def test_inventory_cost_journal_replay_rejects_reversed_and_missing_links():
+@pytest.mark.parametrize("movement_type", ["issue", "receipt"])
+def test_inventory_cost_journal_replay_rejects_reversed_and_missing_links(movement_type):
     from types import SimpleNamespace
 
     tx = SimpleNamespace(
         journal_entry_id="journal-1", movement_id="movement-1",
-        company_id="company-1", currency="AED", movement_type="receipt", accounting_status="posted",
+        company_id="company-1", currency="AED", movement_type=movement_type,
+        accounting_status="posted",
     )
     journal = SimpleNamespace(
         id="journal-1", reference_type="inventory_cost",

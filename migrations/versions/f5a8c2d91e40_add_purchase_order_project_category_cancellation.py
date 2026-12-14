@@ -127,11 +127,34 @@ def upgrade() -> None:
         for name in MANUAL_PO_TABLES
     ]
 
-    Base.metadata.create_all(
-        bind=bind,
-        tables=manual_tables,
-        checkfirst=True,
-    )
+    # The manual PO item model already declares its composite catalog FK,
+    # but material_catalog_items is created by a later Alembic revision.
+    # Defer only FKs whose target tables do not exist yet; the catalog-link
+    # migration installs and validates the deferred relationship later.
+    selected_names = {table.name for table in manual_tables}
+    existing_names = set(inspector.get_table_names())
+    deferred_constraints = []
+    for table in manual_tables:
+        for constraint in list(table.foreign_key_constraints):
+            missing_targets = {
+                element.column.table.name
+                for element in constraint.elements
+                if element.column.table.name not in existing_names
+                and element.column.table.name not in selected_names
+            }
+            if missing_targets:
+                table.constraints.remove(constraint)
+                deferred_constraints.append((table, constraint))
+
+    try:
+        Base.metadata.create_all(
+            bind=bind,
+            tables=manual_tables,
+            checkfirst=True,
+        )
+    finally:
+        for table, constraint in deferred_constraints:
+            table.append_constraint(constraint)
 
     # Add project and cancellation fields to both PO types.
     _ensure_columns(

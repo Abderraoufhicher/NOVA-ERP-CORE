@@ -51,11 +51,13 @@ def ar_context(monkeypatch):
     period = FiscalPeriod(company_id=company.id, name="AR Test Period",
                           start_date=today - timedelta(days=30),
                           end_date=today + timedelta(days=30), status="open")
-    db.add(period)
+    cash_gl = LedgerAccount(company_id=company.id, code="1000", name="Cash",
+        account_type="asset", normal_balance="debit", system_key="cash", is_active=True)
+    db.add_all([period, cash_gl])
     db.commit()
     monkeypatch.setattr(ar, "require_company_access", lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
     monkeypatch.setattr(general_ledger, "require_company_access", lambda *args, **kwargs: SimpleNamespace(role="company_admin"))
-    yield {"db": db, "user": user, "company": company, "other_company": other_company, "period": period, "bank_aed": bank_aed, "bank_usd": bank_usd}
+    yield {"db": db, "user": user, "company": company, "other_company": other_company, "period": period, "cash_gl": cash_gl, "bank_gl": bank_gl, "bank_aed": bank_aed, "bank_usd": bank_usd}
     db.close()
     Base.metadata.drop_all(engine)
     engine.dispose()
@@ -202,7 +204,7 @@ def test_customer_receipt_posts_realized_fx_gain_against_invoice_carrying_value(
         ar.PaymentCreate(
             payment_reference="FX-RCPT-001", customer_id=customer["id"],
             payment_date=date.today(), currency="USD", exchange_rate=Decimal("3.7"),
-            bank_account_id=ctx["bank_usd"].id, amount=Decimal("100"),
+            amount=Decimal("100"),
             allocations=[ar.PaymentAllocationInput(invoice_id=invoice["id"], amount=Decimal("100"))],
         ),
         ctx["user"], ctx["db"],
@@ -210,6 +212,8 @@ def test_customer_receipt_posts_realized_fx_gain_against_invoice_carrying_value(
     lines = ctx["db"].scalars(select(JournalLine).where(
         JournalLine.entry_id == receipt["journal_entry_id"]
     )).all()
+    settlement_line = next(x for x in lines if not x.is_base_only_valuation and x.debit > 0)
+    assert settlement_line.account_id == ctx["bank_gl"].id
     gain = next(x for x in lines if x.is_base_only_valuation)
     assert Decimal(str(gain.base_credit)) == Decimal("20.0000")
     assert Decimal(str(gain.base_debit)) == 0
@@ -246,7 +250,7 @@ def test_customer_receipt_calculates_each_invoice_carrying_rate_separately(ar_co
         ar.PaymentCreate(
             payment_reference="FX-RCPT-002", customer_id=customer["id"],
             payment_date=date.today(), currency="USD", exchange_rate=Decimal("3.7"),
-            amount=Decimal("100"),
+            amount=Decimal("100"), settlement_account_id=ctx["cash_gl"].id,
             allocations=[
                 ar.PaymentAllocationInput(invoice_id=invoice_ids[0], amount=Decimal("50")),
                 ar.PaymentAllocationInput(invoice_id=invoice_ids[1], amount=Decimal("50")),

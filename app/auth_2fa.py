@@ -48,28 +48,17 @@ def _security_row(db: Session, user_id: int) -> UserSecurity:
 
 
 def mfa_required_for_user(db: Session, user: User) -> bool:
-    owner_email = (settings.nova_platform_owner_email or "").strip().lower()
-    if owner_email and (user.email or "").strip().lower() == owner_email:
-        return True
-    from app.platform_admin_models import PlatformAdminGrant
-    grant = db.scalar(select(PlatformAdminGrant.id).where(
-        PlatformAdminGrant.user_id == user.id, PlatformAdminGrant.is_active.is_(True)
-    ))
-    if grant is not None:
-        return True
-    from app.procurement.models import CompanyMembership
-    privileged = db.scalar(select(CompanyMembership.id).where(
-        CompanyMembership.user_id == user.id,
-        CompanyMembership.is_active.is_(True),
-        CompanyMembership.role.in_(["company_owner", "company_admin", "company_admin_limited", "owner", "admin"]),
-    ).limit(1))
-    return privileged is not None
+    """MFA is opt-in for every account, regardless of platform or company role.
+
+    Keep this helper for the status API and callers that need to expose policy,
+    but never infer a mandatory MFA requirement from privileged roles.
+    """
+    return False
 
 
 def issue_login_challenge(db: Session, user: User) -> dict:
     row = _security_row(db, user.id)
-    required = mfa_required_for_user(db, user)
-    if not required and not row.totp_enabled:
+    if not row.totp_enabled:
         return {"access_token": create_access_token(str(user.id)), "token_type": "bearer"}
     jti = secrets.token_hex(24)
     row.last_challenge_jti = jti
@@ -115,6 +104,63 @@ def status(user: User = Depends(get_current_user), db: Session = Depends(get_db)
             "backup_codes_remaining": len(row.backup_code_hashes) if row else 0}
 
 
+class MfaDisableInput(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=6, max_length=20)
+
+
+@router.post("/disable")
+def disable_mfa(
+    data: MfaDisableInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allow a user to turn off opt-in MFA only after rate-limited fresh verification."""
+    rate_key = f"mfa-disable:{user.id}"
+    # Apply the same failure window to password and factor verification. Checking
+    # the password before the limiter previously allowed unthrottled guessing.
+    check_login_attempts([rate_key])
+    if not verify_password(data.password, user.hashed_password):
+        record_login_failure([rate_key])
+        raise HTTPException(401, "Password confirmation failed")
+
+    row = db.scalar(
+        select(UserSecurity)
+        .where(UserSecurity.user_id == user.id)
+        .with_for_update()
+    )
+    if row is None or not row.totp_enabled:
+        raise HTTPException(409, "Two-factor authentication is not enabled")
+
+    code = data.code.strip().replace(" ", "")
+    backup_hash = hashlib.sha256(code.upper().encode()).hexdigest()
+    if backup_hash in (row.backup_code_hashes or []):
+        row.backup_code_hashes = [x for x in row.backup_code_hashes if x != backup_hash]
+    else:
+        secret = _decrypt(row.totp_secret_enc)
+        now_step = int(datetime.now(timezone.utc).timestamp() // 30)
+        matched = next(
+            (step for step in range(now_step - 1, now_step + 2)
+             if step > row.last_totp_counter and secret
+             and pyotp.TOTP(secret).verify(code, for_time=step * 30)),
+            None,
+        )
+        if matched is None:
+            record_login_failure([rate_key])
+            raise HTTPException(401, "Invalid or already-used authenticator or recovery code")
+        row.last_totp_counter = matched
+
+    clear_login_failures(rate_key)
+    row.totp_enabled = False
+    row.totp_secret_enc = None
+    row.pending_secret_enc = None
+    row.backup_code_hashes = []
+    row.last_totp_counter = 0
+    row.last_challenge_jti = None
+    db.commit()
+    return {"enabled": False, "required": False, "message": "Two-factor authentication disabled"}
+
+
 class SelfSetupInput(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
@@ -131,7 +177,10 @@ def regenerate_backup_codes(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    rate_key = f"mfa-backup-regenerate:{user.id}"
+    check_login_attempts([rate_key])
     if not verify_password(data.password, user.hashed_password):
+        record_login_failure([rate_key])
         raise HTTPException(401, "Password confirmation failed")
 
     row = db.scalar(
@@ -142,8 +191,6 @@ def regenerate_backup_codes(
     if row is None or not row.totp_enabled:
         raise HTTPException(409, "Two-factor authentication is not enabled")
 
-    rate_key = f"mfa-backup-regenerate:{user.id}"
-    check_login_attempts([rate_key])
     secret = _decrypt(row.totp_secret_enc)
     code = data.code.strip().replace(" ", "")
     now_step = int(datetime.now(timezone.utc).timestamp() // 30)
@@ -167,8 +214,13 @@ def regenerate_backup_codes(
 @router.post("/self-setup")
 def self_setup(data: SelfSetupInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     # Require fresh proof of the account password before changing a security factor.
+    # Rate-limit password confirmation failures just like other MFA mutations.
+    rate_key = f"mfa-self-setup:{user.id}"
+    check_login_attempts([rate_key])
     if not verify_password(data.password, user.hashed_password):
+        record_login_failure([rate_key])
         raise HTTPException(401, "Password confirmation failed")
+    clear_login_failures(rate_key)
     row = _security_row(db, user.id)
     if row.totp_enabled:
         raise HTTPException(409, "Two-factor authentication is already enabled")

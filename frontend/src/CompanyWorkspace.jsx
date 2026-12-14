@@ -1,5 +1,6 @@
 
-import { useEffect, useRef, useState } from "react";
+import "./design-system/nova-workspace.css";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Building2,
   BookOpen,
@@ -33,33 +34,33 @@ import {
 } from "lucide-react";
 
 import { getCompanies, createCompany } from "./services/api";
-import EmployeeManagement from "./EmployeeManagement";
-import CompanyAdministration from "./CompanyAdministration";
-import PlatformAdministration from "./PlatformAdministration";
-import InventoryWorkspace from "./InventoryWorkspace";
-import PurchaseOrdersDirectory from "./PurchaseOrdersDirectory";
-import AccountsWorkspace from "./AccountsWorkspace";
-import GeneralLedgerWorkspace from "./GeneralLedgerWorkspace";
-import AccountsReceivableWorkspace from "./AccountsReceivableWorkspace";
-import BankingWorkspace from "./BankingWorkspace";
-import PayrollExpensesWorkspace from "./PayrollExpensesWorkspace";
-import OpeningBalancesWorkspace from "./OpeningBalancesWorkspace";
-import FinanceControlsWorkspace from "./FinanceControlsWorkspace";
-import TaxConfigurationWorkspace from "./TaxConfigurationWorkspace";
-import VendorsDirectory from "./VendorsDirectory";
-import EmailSendersWorkspace from "./EmailSendersWorkspace";
-import AgentControlCenter from "./AgentControlCenter";
-import AgentReportsWorkspace from "./AgentReportsWorkspace";
-import DeveloperWorkspace from "./DeveloperWorkspace";
-import CopilotWorkspace from "./CopilotWorkspace";
-import DeveloperModulesPanel from "./DeveloperModulesPanel";
-import EmployeeRequestsPanel from "./EmployeeRequestsPanel";
-import DashboardOverview from "./DashboardOverview";
-import ItemsManagement from "./ItemsManagement";
-import ChequeRequestsWorkspace from "./ChequeRequestsWorkspace";
-import PaymentTermsWorkspace from "./PaymentTermsWorkspace";
-import ProcurementReports from "./ProcurementReports";
-import SupplierQuotationsDirectory from "./SupplierQuotationsDirectory";
+const EmployeeManagement = lazy(() => import("./EmployeeManagement"));
+const CompanyAdministration = lazy(() => import("./CompanyAdministration"));
+const PlatformAdministration = lazy(() => import("./PlatformAdministration"));
+const InventoryWorkspace = lazy(() => import("./InventoryWorkspace"));
+const PurchaseOrdersDirectory = lazy(() => import("./PurchaseOrdersDirectory"));
+const AccountsWorkspace = lazy(() => import("./AccountsWorkspace"));
+const GeneralLedgerWorkspace = lazy(() => import("./GeneralLedgerWorkspace"));
+const AccountsReceivableWorkspace = lazy(() => import("./AccountsReceivableWorkspace"));
+const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
+const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
+const OpeningBalancesWorkspace = lazy(() => import("./OpeningBalancesWorkspace"));
+const FinanceControlsWorkspace = lazy(() => import("./FinanceControlsWorkspace"));
+const TaxConfigurationWorkspace = lazy(() => import("./TaxConfigurationWorkspace"));
+const VendorsDirectory = lazy(() => import("./VendorsDirectory"));
+const EmailSendersWorkspace = lazy(() => import("./EmailSendersWorkspace"));
+const AgentControlCenter = lazy(() => import("./AgentControlCenter"));
+const AgentReportsWorkspace = lazy(() => import("./AgentReportsWorkspace"));
+const DeveloperWorkspace = lazy(() => import("./DeveloperWorkspace"));
+const CopilotWorkspace = lazy(() => import("./CopilotWorkspace"));
+const DeveloperModulesPanel = lazy(() => import("./DeveloperModulesPanel"));
+const EmployeeRequestsPanel = lazy(() => import("./EmployeeRequestsPanel"));
+const DashboardOverview = lazy(() => import("./DashboardOverview"));
+const ItemsManagement = lazy(() => import("./ItemsManagement"));
+const ChequeRequestsWorkspace = lazy(() => import("./ChequeRequestsWorkspace"));
+const PaymentTermsWorkspace = lazy(() => import("./PaymentTermsWorkspace"));
+const ProcurementReports = lazy(() => import("./ProcurementReports"));
+const SupplierQuotationsDirectory = lazy(() => import("./SupplierQuotationsDirectory"));
 import { NOVA_COMMON_TRANSLATIONS, NOVA_WORKSPACE_TITLES } from "./i18n/common";
 
 const translations = {
@@ -683,7 +684,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
 
   const styles = `
     .nova-company {
-      width: min(1500px, calc(100% - 48px));
+      width: 100%;
+      max-width: none;
       margin: 22px auto 48px;
       color: var(--text-primary, var(--text, inherit));
       min-width: 0;
@@ -1383,13 +1385,13 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
             </div>
 
             <div>
-              <h2>{user?.is_platform_owner ? "NOVA Enterprises Platform" : (selectedCompany?.name || NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
+              <h2>{user?.is_platform_owner ? "NOVA Enterprises" : (NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
               <p>{user?.is_platform_owner ? (language === "ar" ? "الإدارة المركزية" : language === "fr" ? "Administration centrale" : "Central Administration") : t.subtitle}</p>
             </div>
           </div>
 
           <div className="nova-company-header-actions">
-            {companies.length > 1 && (
+            {companies.length > 0 && (
               <div className="nova-company-picker">
                 <select
                   aria-label={t.choose}
@@ -1606,7 +1608,9 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
               </aside>
 
               <section className="nova-company-content">
-                {renderSectionContent(activeSection)}
+                <Suspense fallback={<div className="nova-card" role="status" aria-live="polite">{language === "ar" ? "جارٍ تحميل الوحدة..." : language === "fr" ? "Chargement du module..." : "Loading module..."}</div>}>
+                  {renderSectionContent(activeSection)}
+                </Suspense>
               </section>
             </div>
 
@@ -1666,7 +1670,9 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                 </header>
                 {!floatingWindowMinimized && (
                   <div className="nova-floating-window-body" dir={rtl ? "rtl" : "ltr"}>
-                    {renderSectionContent(floatingWindowSection)}
+                    <Suspense fallback={<div className="nova-card" role="status" aria-live="polite">{language === "ar" ? "جارٍ تحميل الوحدة..." : language === "fr" ? "Chargement du module..." : "Loading module..."}</div>}>
+                      {renderSectionContent(floatingWindowSection)}
+                    </Suspense>
                   </div>
                 )}
               </section>

@@ -1,0 +1,266 @@
+/* Central platform responsive corrections.
+   Loaded last so these focused overrides take precedence over legacy visual layers. */
+@media (max-width: 600px) {
+  html,
+  body,
+  #root,
+  .app-shell.nova-core-ui {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  .app-shell.nova-core-ui .topbar {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    gap: 8px;
+    padding-inline: 10px !important;
+  }
+
+  .app-shell.nova-core-ui .nova-brand-cluster,
+  .app-shell.nova-core-ui .brand {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell.nova-core-ui .brand-name {
+    max-width: clamp(58px, 19vw, 86px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 16px;
+    letter-spacing: .08em;
+  }
+
+  .app-shell.nova-core-ui .top-actions,
+  .app-shell.nova-core-ui .nova-auth-top-actions {
+    min-width: 0;
+    max-width: 100%;
+    flex: 0 1 auto;
+    gap: 6px;
+  }
+
+  .app-shell.nova-core-ui .topbar :is(select, .language-button) {
+    min-width: 0;
+    max-width: min(132px, 34vw);
+  }
+
+  .app-shell.nova-core-ui .auth-layout {
+    width: calc(100% - 20px);
+    max-width: calc(100% - 20px);
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  /* Put the task-critical login/registration form before the decorative hero. */
+  .app-shell.nova-core-ui .auth-panel {
+    order: 1;
+    min-width: 0;
+    width: 100%;
+    padding: 24px 16px 28px;
+  }
+
+  .app-shell.nova-core-ui .auth-card,
+  .app-shell.nova-core-ui .auth-form,
+  .app-shell.nova-core-ui .input-wrap {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell.nova-core-ui .intro-panel {
+    order: 2;
+    min-width: 0;
+    width: 100%;
+    min-height: 0;
+    padding: 18px 18px 16px;
+  }
+
+  .app-shell.nova-core-ui .intro-heading {
+    margin-top: 14px;
+  }
+
+  .app-shell.nova-core-ui .intro-heading h1 {
+    font-size: clamp(21px, 6vw, 25px);
+    line-height: 1.3;
+  }
+
+  .app-shell.nova-core-ui .intro-heading p {
+    font-size: 12px;
+    line-height: 1.65;
+  }
+
+  .app-shell.nova-core-ui .intro-visual {
+    height: 56px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+
+  .app-shell.nova-core-ui .visual-core {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .app-shell.nova-core-ui .visual-core span {
+    font-size: 28px;
+  }
+
+  .app-shell.nova-core-ui .orbit-one {
+    width: 110px;
+    height: 48px;
+  }
+
+  .app-shell.nova-core-ui .orbit-two {
+    width: 140px;
+    height: 62px;
+  }
+
+  .app-shell.nova-core-ui .floating-tile {
+    width: 29px;
+    height: 29px;
+    border-radius: 9px;
+  }
+}
+
+@media (max-width: 380px) {
+  .app-shell.nova-core-ui .topbar {
+    padding-inline: 7px !important;
+  }
+
+  .app-shell.nova-core-ui .brand-name {
+    max-width: 54px;
+    font-size: 14px;
+  }
+
+  .app-shell.nova-core-ui .topbar :is(.icon-button, .language-button) {
+    min-width: 34px;
+    width: 34px;
+    height: 36px;
+    padding-inline: 5px;
+  }
+}
+
+/* The language label wraps a 116-option native select; constrain the label itself. */
+@media (max-width: 600px) {
+  .app-shell.nova-core-ui .nova-auth-top-actions .language-button {
+    flex: 0 1 min(132px, 34vw);
+    width: min(132px, 34vw);
+    min-width: 0;
+    max-width: min(132px, 34vw);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .app-shell.nova-core-ui .nova-auth-top-actions .language-button select {
+    flex: 1 1 auto;
+    width: 1px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-shell.nova-core-ui .nova-auth-top-actions .icon-button {
+    flex: 0 0 36px;
+  }
+}
+
+
+/* Keep the language control usable on narrow phones. The legacy topbar
+   injects a second NOVA wordmark via ::before; on the public entry screen
+   that duplicate consumes the space needed by the language selector. */
+@media (max-width: 600px) {
+  #root .app-shell.nova-core-ui:has(.auth-layout) .topbar::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions {
+    flex: 0 0 156px !important;
+    width: 156px !important;
+    min-width: 156px !important;
+    max-width: 156px !important;
+    gap: 6px !important;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions .language-button {
+    flex: 0 0 114px !important;
+    width: 114px !important;
+    min-width: 114px !important;
+    max-width: 114px !important;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions .language-button select {
+    flex: 1 1 0% !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 380px) {
+  #root .app-shell.nova-core-ui .topbar {
+    gap: 6px !important;
+  }
+
+  #root .app-shell.nova-core-ui .nova-auth-top-actions .icon-button {
+    flex: 0 0 36px !important;
+    width: 36px !important;
+    min-width: 36px !important;
+  }
+}
+
+
+/* At 320px Chromium places the RTL vertical scrollbar on the left and
+   shifts the 100%-wide app shell by its 15px gutter. Keep the sticky entry
+   header inside the visible viewport instead of under that gutter. */
+@media (max-width: 340px) {
+  html[dir="rtl"] #root .app-shell.nova-core-ui:has(.auth-layout) .topbar {
+    transform: translateX(15px);
+  }
+}
+
+
+/* WCAG AA contrast corrections for the public sign-in surface. These
+   selectors intentionally outrank older theme overrides in the cascade. */
+html body #root .app-shell .auth-panel .form-heading > p,
+html body #root .app-shell .auth-panel .auth-form label,
+html body #root .app-shell .auth-panel .form-security span,
+html body #root .app-shell .site-footer span {
+  color: #536174 !important;
+}
+
+html body #root .app-shell .auth-panel .forgot-row button {
+  color: #6652c2 !important;
+}
+
+html body #root .app-shell .auth-panel .auth-form .submit-button {
+  background: #2f6f72 !important;
+  border-color: #2f6f72 !important;
+  color: #ffffff !important;
+}
+
+
+/* Registration-specific contrast: password guidance and back-navigation link. */
+html body #root .app-shell .auth-panel .field-hint {
+  color: #536174 !important;
+}
+
+html body #root .app-shell .auth-panel .back-link {
+  color: #6652c2 !important;
+}
+
+
+/* Keep footer text readable when the app is in dark mode. */
+html body #root .app-shell.dark .site-footer span {
+  color: #b8c2d0 !important;
+}

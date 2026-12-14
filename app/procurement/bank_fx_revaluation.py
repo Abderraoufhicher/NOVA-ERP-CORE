@@ -267,7 +267,7 @@ def prepare_revaluation(
         LedgerAccount.is_active.is_(True),
     ).with_for_update())
     if (
-        fx_gain is None or fx_gain.account_type != "revenue" or fx_gain.normal_balance != "credit"
+        fx_gain is None or fx_gain.account_type not in ("income", "revenue") or fx_gain.normal_balance != "credit"
         or fx_loss is None or fx_loss.account_type != "expense" or fx_loss.normal_balance != "debit"
     ):
         raise HTTPException(409, "Configure correctly classified active FX gain and FX loss ledger accounts before revaluation")

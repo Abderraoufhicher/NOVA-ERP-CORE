@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
+from app.db import get_db, set_actor_context
 from app.models import APIKey, RevokedAccessToken, User
 
 
@@ -396,6 +396,10 @@ def get_current_user(
 
     if user is None:
         raise credentials_error
+
+    # Bind PostgreSQL RLS actor context only after the credential has resolved
+    # to a real user. The context is transaction-local and session-bound.
+    set_actor_context(db, user.id)
 
     if user.role != "service":
         from app.auth_2fa import mfa_required_for_user

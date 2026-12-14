@@ -37,7 +37,7 @@ From the repository root:
    python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
 
-3. Put the first value into `POSTGRES_PASSWORD` and the matching value in `DATABASE_URL`. The example uses a hexadecimal password, which is safe to place directly in the URL. Put the second value in `SECRET_KEY`. Never reuse these values.
+3. Put the first value into `POSTGRES_PASSWORD` for the bootstrap database administrator only. Provision separate `nova_runtime` and `nova_migrator` logins with unique passwords, then put the runtime login in `DATABASE_URL` and the migration login in `MIGRATION_DATABASE_URL`. Both must be distinct from the bootstrap administrator. The example uses hexadecimal passwords, which are safe to place directly in URLs. Put the second generated value in `SECRET_KEY`. Never reuse these values. See [PostgreSQL role separation](DB-ROLE-SEPARATION.md) before startup.
 
 4. Generate an age keypair on a trusted administration workstation, not on the NOVA server. Keep the private identity offline in the company's secrets vault and place only the public recipient key in `BACKUP_AGE_RECIPIENT`:
 
@@ -66,7 +66,7 @@ From the repository root:
 
 8. Configure the company's existing TLS reverse proxy to forward its HTTPS origin to `http://127.0.0.1:8080`. Preserve the `Host` header. Do not expose port 8080 directly to the public internet without TLS.
 
-The API container applies Alembic migrations before starting. The database is not exposed on a host port.
+The one-shot `migrate` service applies Alembic using `MIGRATION_DATABASE_URL`; the API starts only after that service succeeds and connects using the separate least-privilege `DATABASE_URL`. The API process never runs migrations. The database is not exposed on a host port.
 
 ## Encrypted scheduled backups and restore
 

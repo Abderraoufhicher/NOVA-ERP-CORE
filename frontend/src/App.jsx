@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowLeft,
@@ -24,10 +24,11 @@ import {
   Maximize2,
 } from "lucide-react";
 
-import CompanyWorkspace from "./CompanyWorkspace";
+const CompanyWorkspace = lazy(() => import("./CompanyWorkspace"));
 import TwoFactorSettings from "./TwoFactorSettings";
 import { NOVA_LANGUAGES, normalizeNovaLanguage, novaLanguageLabel } from "./i18n/languages";
 import { NOVA_COMMON_TRANSLATIONS } from "./i18n/common";
+import { validatePasswordConfirmation } from "./services/registrationValidation";
 
 import {
   login,
@@ -649,12 +650,13 @@ function App() {
   async function handleCompanyRequest(event) {
     event.preventDefault();
     clearMessages();
-    if (!companyName.trim() || !fullName.trim() || !email.trim() || !password) {
+    if (!companyName.trim() || !fullName.trim() || !email.trim()) {
       setError(t.required);
       return;
     }
-    if (password !== confirm) {
-      setError(t.passwordMismatch);
+    const passwordValidation = validatePasswordConfirmation(password, confirm);
+    if (passwordValidation) {
+      setError(t[passwordValidation]);
       return;
     }
     setLoading(true);
@@ -1250,7 +1252,9 @@ function App() {
           )}
 
           
-          <CompanyWorkspace language={language} user={user} openCreateOnMount={openCreateCompanyAfterLogin} onCreateFormOpened={() => { safeStorageRemove("sessionStorage", "nova_open_create_company_after_login"); setOpenCreateCompanyAfterLogin(false); }} />
+          <Suspense fallback={<div className="nova-card" role="status" aria-live="polite">{t.loading || "Loading..."}</div>}>
+            <CompanyWorkspace language={language} user={user} openCreateOnMount={openCreateCompanyAfterLogin} onCreateFormOpened={() => { safeStorageRemove("sessionStorage", "nova_open_create_company_after_login"); setOpenCreateCompanyAfterLogin(false); }} />
+          </Suspense>
         </main>
       ) : (
         <main className="auth-layout">
@@ -1501,6 +1505,7 @@ function App() {
                         <LockKeyhole size={18} />
                         <input
                           id="password"
+                          name="password"
                           type={showPassword ? "text" : "password"}
                           value={password}
                           onChange={(event) =>
@@ -1547,6 +1552,7 @@ function App() {
                         <LockKeyhole size={18} />
                         <input
                           id="confirm"
+                          name="confirmPassword"
                           type="password"
                           value={confirm}
                           onChange={(event) =>

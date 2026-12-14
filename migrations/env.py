@@ -4,7 +4,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, inspect, pool
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -19,17 +19,20 @@ from app.procurement import inventory_models  # noqa: F401
 from app.procurement import manual_purchase_orders as manual_purchase_order_models  # noqa: F401
 from app.procurement import accounts_models  # noqa: F401
 from app.procurement import general_ledger_models  # noqa: F401
+from app.procurement import accounting_ai_audit as accounting_ai_audit_models  # noqa: F401
 from app.procurement import tax_models  # noqa: F401
 from app.procurement import ar_models  # noqa: F401
 from app.procurement import bank_models  # noqa: F401
 from app.procurement import payroll_models  # noqa: F401
 from app.procurement import opening_balance_models  # noqa: F401
 from app.procurement import developer_models  # noqa: F401
+from app.procurement import copilot_models  # noqa: F401
 from app.procurement import infrastructure as infrastructure_models  # noqa: F401
 from app.procurement import developer_extensions  # noqa: F401
 from app.procurement import hr_workflow  # noqa: F401
 from app.procurement import materials as material_catalog_models  # noqa: F401
 from app import user_preferences as user_preference_models  # noqa: F401
+from app import platform_admin_models  # noqa: F401
 
 config = context.config
 
@@ -77,11 +80,11 @@ def run_migrations_online() -> None:
             )
 
             with context.begin_transaction():
-                try:
+                if inspect(connection).has_table("alembic_version"):
                     before = connection.exec_driver_sql(
                         "SELECT version_num FROM alembic_version ORDER BY version_num"
                     ).scalars().all()
-                except Exception:
+                else:
                     before = ["alembic_version_not_present"]
                 print("NOVA Alembic revisions before upgrade:", before)
                 context.run_migrations()

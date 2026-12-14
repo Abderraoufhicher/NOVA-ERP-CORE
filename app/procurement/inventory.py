@@ -2,7 +2,7 @@
 """Inventory API for NOVA ERP."""
 
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -1210,25 +1210,28 @@ def receive_purchase_order(
     # A fully received order moves to a distinct terminal receiving state.
     # AP linking explicitly accepts this state so supplier invoices can still
     # be matched and posted after the final goods receipt.
+    # Flush the just-created receipt lines before evaluating the order-wide
+    # received quantity. Aggregate by each PO line to avoid stale subquery
+    # results when multiple partial receipts are posted in one session.
     db.flush()
-    order_lines = db.scalars(
-        select(item_model).where(
-            item_model.purchase_order_id == order.id,
-        ).order_by(item_model.id)
+    order_lines = db.execute(
+        select(item_model.id, item_model.quantity)
+        .where(item_model.purchase_order_id == order.id)
+        .order_by(item_model.id)
     ).all()
     fully_received = bool(order_lines)
-    for order_line in order_lines:
-        received_quantity = db.scalar(
+    for po_item_id, ordered_qty in order_lines:
+        received_qty = db.scalar(
             select(func.coalesce(func.sum(receipt_line_model.quantity), 0))
             .join(receipt_model, receipt_model.id == receipt_line_model.receipt_id)
             .where(
                 receipt_model.company_id == company_id,
                 receipt_model.purchase_order_id == order.id,
                 receipt_model.status == "posted",
-                receipt_line_model.purchase_order_item_id == order_line.id,
+                receipt_line_model.purchase_order_item_id == po_item_id,
             )
         )
-        if Decimal(str(received_quantity or 0)) < Decimal(str(order_line.quantity)):
+        if Decimal(str(received_qty or 0)) < Decimal(str(ordered_qty)):
             fully_received = False
             break
     if fully_received and order.status == "issued":
@@ -1680,7 +1683,7 @@ def get_inventory_reconciliation(
         overall_status = "matched"
 
     return {
-        "as_of": datetime.utcnow().isoformat() + "Z",
+        "as_of": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "scope": "current_balances_not_historical_cutoff",
         "currency": base_currency,
         "status": overall_status,

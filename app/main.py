@@ -1,19 +1,22 @@
 
 import json
+from contextlib import asynccontextmanager
 import os
 import time
 from collections import defaultdict, deque
 from hashlib import sha256
-from threading import Lock
+from threading import Lock, Thread
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from alembic.config import Config as AlembicConfig
+from alembic.script import ScriptDirectory
 
 from app.auth_router import router as auth_router
 from app.auth_2fa import router as auth_2fa_router
@@ -36,6 +39,7 @@ from app.procurement.purchase_order_audit import (
 )
 from app.procurement.inventory import router as inventory_router
 from app.procurement.accounts import router as accounts_router
+from app.procurement.accounting_ai_audit import router as accounting_ai_audit_router, _run_and_persist as run_accounting_ai_audit, _request_agent_assessments
 from app.procurement.general_ledger import router as general_ledger_router
 from app.procurement.ar import router as accounts_receivable_router
 from app.procurement.banking import router as banking_router
@@ -64,7 +68,7 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db
+from app.db import Base, engine, get_db, SessionLocal, assert_runtime_role_is_not_privileged
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership
 from app.order_service import (
@@ -86,10 +90,98 @@ from app.schemas import (
 from app.security import get_current_user, require_roles, _get_redis_client
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize resources without allowing unsafe PostgreSQL runtime credentials."""
+    # RLS never constrains superusers or roles with BYPASSRLS. Refuse to serve
+    # requests until the API uses a least-privilege PostgreSQL login.
+    assert_runtime_role_is_not_privileged(engine)
+    if engine.dialect.name == "postgresql":
+        # PostgreSQL schema changes are owned by Alembic, never create_all().
+        alembic_config = AlembicConfig("alembic.ini")
+        migration_script = ScriptDirectory.from_config(alembic_config)
+        expected_heads = set(migration_script.get_heads())
+        with engine.connect() as connection:
+            if not inspect(connection).has_table("alembic_version"):
+                raise RuntimeError(
+                    "NOVA PostgreSQL database has no Alembic version table; "
+                    "run 'alembic upgrade head' before starting the API."
+                )
+            applied_heads = set(
+                connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                ).scalars().all()
+            )
+            inspector = inspect(connection)
+            missing_tables = sorted(
+                table.fullname
+                for table in Base.metadata.sorted_tables
+                if not inspector.has_table(table.name, schema=table.schema)
+            )
+        if applied_heads != expected_heads:
+            raise RuntimeError(
+                "NOVA PostgreSQL migrations are not at the repository heads; "
+                f"applied={sorted(applied_heads)}, expected={sorted(expected_heads)}. "
+                "Run 'alembic upgrade head' before starting the API."
+            )
+        if missing_tables:
+            preview = ", ".join(missing_tables)
+            raise RuntimeError(
+                "NOVA PostgreSQL schema is missing "
+                f"{len(missing_tables)} application tables registered in SQLAlchemy "
+                f"metadata: {preview}. Adopt/create these tables through reviewed "
+                "Alembic migrations."
+            )
+    else:
+        # SQLite/local development keeps disposable ORM schema creation.
+        Base.metadata.create_all(bind=engine)
+    if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
+        from scripts.seed_agent_service import main as seed_agent_service
+        seed_agent_service()
+    yield
+
+
 app = FastAPI(
     title="Nova Platform API",
     version="1.0.0",
+    lifespan=lifespan,
 )
+
+
+def _audit_accounting_company_in_background(company_id: str) -> None:
+    try:
+        with SessionLocal() as audit_db:
+            result = run_accounting_ai_audit(audit_db, company_id, trigger="event")
+            if result.get("findings_count"):
+                _request_agent_assessments(audit_db, company_id, language="ar", force=False)
+    except Exception:
+        import logging
+        logging.getLogger("nova.accounting_ai_audit").exception(
+            "Event-triggered accounting audit failed for company=%s", company_id
+        )
+
+@app.middleware("http")
+async def trigger_accounting_ai_audit_after_finance_write(request: Request, call_next):
+    """Refresh accounting findings after successful company finance mutations."""
+    response = await call_next(request)
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"} or not (200 <= response.status_code < 300):
+        return response
+    parts = request.url.path.strip("/").split("/")
+    finance_modules = {
+        "accounts", "ledger", "banking", "tax", "receivables",
+        "people-finance", "payroll", "opening-balances", "opening-balance-batches",
+    }
+    if len(parts) < 4 or parts[0] != "procurement" or parts[1] != "companies" or parts[3] not in finance_modules:
+        return response
+    company_id = parts[2]
+    # Run the full scan and optional Fetch.ai explanation off the request path.
+    # The scheduled sweep retries any scan that is missed during process shutdown.
+    Thread(
+        target=_audit_accounting_company_in_background,
+        args=(company_id,),
+        daemon=True,
+    ).start()
+    return response
 
 # Authentication
 app.include_router(auth_router)
@@ -106,6 +198,7 @@ app.include_router(rfq_router)
 app.include_router(quotations_router)
 app.include_router(inventory_router)
 app.include_router(accounts_router)
+app.include_router(accounting_ai_audit_router)
 app.include_router(general_ledger_router)
 app.include_router(accounts_receivable_router)
 app.include_router(banking_router)
@@ -186,6 +279,17 @@ def _apply_security_headers(response, request: Request):
         response.headers.setdefault("Cache-Control", "no-store")
         response.headers.setdefault("Pragma", "no-cache")
     return response
+
+
+def _route_uses_explicit_pagination(request: Request) -> bool:
+    """Avoid re-slicing lists already paginated by their FastAPI route."""
+    route = request.scope.get("route")
+    dependant = getattr(route, "dependant", None)
+    query_params = getattr(dependant, "query_params", ())
+    return any(
+        getattr(parameter, "name", None) in {"limit", "offset"}
+        for parameter in query_params
+    )
 
 
 @app.middleware("http")
@@ -270,7 +374,7 @@ async def rate_limit_and_paginate(request: Request, call_next):
             headers = dict(response.headers)
             headers.pop("content-length", None)
             headers.pop("content-type", None)
-            if isinstance(data, list):
+            if isinstance(data, list) and not _route_uses_explicit_pagination(request):
                 total = len(data)
                 try:
                     limit = int(request.query_params.get("limit", "50"))
@@ -303,12 +407,6 @@ def health():
     return {"status": "ok"}
 
 
-@app.on_event("startup")
-def on_startup():
-    Base.metadata.create_all(bind=engine)
-    if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
-        from scripts.seed_agent_service import main as seed_agent_service
-        seed_agent_service()
 
 
 # =========================================================

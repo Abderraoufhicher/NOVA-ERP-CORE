@@ -147,7 +147,7 @@ def code_create(company_id:str,payload:CodeIn,user:User=Depends(get_current_user
         raise HTTPException(422,"This workflow currently supports invoice/document-date tax points only; payment, delivery and manual tax points require dedicated source-date workflows")
     profile=db.scalar(select(CompanyTaxProfile).where(CompanyTaxProfile.company_id==company_id))
     if profile is None: raise HTTPException(409,"Configure tax jurisdiction first")
-    if profile is None or profile.status=="suspended": raise HTTPException(409,"Tax profile is missing or suspended")
+    if profile.status=="suspended": raise HTTPException(409,"Tax profile is missing or suspended")
     row=CompanyTaxCode(company_id=company_id,code=payload.code.upper(),name=payload.name,regime_type=regime,treatment=treatment,supply_direction=direction,recoverability_percent=payload.recoverability_percent,price_inclusive_default=payload.price_inclusive_default,tax_point_basis=payload.tax_point_basis,jurisdiction_notes=payload.jurisdiction_notes,created_by=user.id)
     db.add(row)
     try:

@@ -74,7 +74,7 @@ def test_opening_batch_requires_second_approver_and_posts_controlled_journal(fin
     batch=opening_balances.create_opening_batch(c["company"].id,
         opening_balances.OpeningBatchInput(batch_number="OB-2025",opening_date=date(2025,1,1),currency="AED",
             lines=[opening_balances.OpeningLineInput(account_id=c["accounts"]["cash"].id,debit=Decimal("1000")),
-                   opening_balances.OpeningLineInput(account_id=c["accounts"]["equity"].id,credit=Decimal("1000"))]),
+                opening_balances.OpeningLineInput(account_id=c["accounts"]["equity"].id,credit=Decimal("1000"))]),
         c["user"],c["db"])
     assert batch["status"]=="draft"
     with pytest.raises(HTTPException) as self_approval:
@@ -94,7 +94,7 @@ def test_opening_batch_requires_second_approver_and_posts_controlled_journal(fin
         opening_balances.create_opening_batch(c["company"].id,
             opening_balances.OpeningBatchInput(batch_number="OB-2025-2",opening_date=date(2025,2,1),currency="AED",
                 lines=[opening_balances.OpeningLineInput(account_id=c["accounts"]["cash"].id,debit=Decimal("1")),
-                       opening_balances.OpeningLineInput(account_id=c["accounts"]["equity"].id,credit=Decimal("1"))]),
+                    opening_balances.OpeningLineInput(account_id=c["accounts"]["equity"].id,credit=Decimal("1"))]),
             c["user"],c["db"])
     assert duplicate.value.status_code==409
 
@@ -108,7 +108,7 @@ def test_opening_batch_rejects_subledger_accounts(finance_context):
         opening_balances.create_opening_batch(c["company"].id,
             opening_balances.OpeningBatchInput(batch_number="OB-BAD",opening_date=date(2025,1,1),currency="AED",
                 lines=[opening_balances.OpeningLineInput(account_id=inventory.id,debit=Decimal("100")),
-                       opening_balances.OpeningLineInput(account_id=c["accounts"]["equity"].id,credit=Decimal("100"))]),
+                    opening_balances.OpeningLineInput(account_id=c["accounts"]["equity"].id,credit=Decimal("100"))]),
             c["user"],c["db"])
     assert exc.value.status_code==422
 

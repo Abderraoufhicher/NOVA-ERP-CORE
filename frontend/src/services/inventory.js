@@ -1,9 +1,4 @@
-import { getToken } from "./api";
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  "https://nova-api-xpv0.onrender.com"
-).replace(/\/+$/, "");
+import { API_BASE_URL, getToken } from "./api";
 
 async function inventoryRequest(path, options = {}) {
   const headers = {

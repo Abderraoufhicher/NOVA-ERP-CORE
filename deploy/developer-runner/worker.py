@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import time
 import traceback
@@ -87,10 +88,10 @@ def execute_job(job: dict) -> dict:
                 }
         tests_dir = root / "tests"
         if tests_dir.is_dir():
-            command = ["/usr/local/bin/python", "-I", "-B", "-S", "-c", "import os,sys,unittest; sys.path.insert(0, os.getcwd()); suite=unittest.defaultTestLoader.discover(\'tests\'); result=unittest.TextTestRunner(verbosity=2).run(suite); sys.exit(not result.wasSuccessful())"]
+            command = [sys.executable, "-I", "-B", "-S", "-c", "import os,sys,unittest; sys.path.insert(0, os.getcwd()); suite=unittest.defaultTestLoader.discover(\'tests\'); result=unittest.TextTestRunner(verbosity=2).run(suite); sys.exit(not result.wasSuccessful())"]
             phase = "tests"
         else:
-            command = ["/usr/local/bin/python", "-I", "-S", "-c", "print('Compilation passed; no tests/ directory supplied')"]
+            command = [sys.executable, "-I", "-S", "-c", "print('Compilation passed; no tests/ directory supplied')"]
             phase = "smoke"
         try:
             result = subprocess.run(

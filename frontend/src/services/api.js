@@ -1,10 +1,10 @@
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ??
-  (import.meta.env.VITE_SELF_HOSTED === "true"
-    ? ""
-    : "https://nova-api-xpv0.onrender.com")
-).replace(/\/+$/, "");
+import { resolveApiBaseUrl } from "./apiBaseUrl.js";
+
+const currentHostname =
+  typeof window !== "undefined" ? window.location.hostname : "";
+
+export const API_BASE_URL = resolveApiBaseUrl(currentHostname, import.meta.env);
 
 const TOKEN_KEY = "nova_access_token";
 
@@ -117,16 +117,20 @@ async function request(path, options = {}) {
     if (response.status === 401 && token) {
       clearToken();
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("nova:session-expired"));
-      throw new Error("Your NOVA session has expired or is invalid. Please sign in again. (HTTP 401)");
+      const error = new Error("Your NOVA session has expired or is invalid. Please sign in again.");
+      error.status = 401;
+      throw error;
     }
 
     if (response.status === 503) {
-      throw new Error("الخدمة تستيقظ، حاول بعد دقيقة (HTTP 503)");
+      const error = new Error("الخدمة تستيقظ، حاول بعد دقيقة");
+      error.status = 503;
+      throw error;
     }
 
-    throw new Error(
-      `${formatErrorDetail(detail)} (HTTP ${response.status})`
-    );
+    const error = new Error(formatErrorDetail(detail));
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -209,7 +213,11 @@ async function mfaChallengeRequest(path, challengeToken, payload = {}) {
     body: JSON.stringify(payload),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(formatErrorDetail(data.detail || data.message) + ` (HTTP ${response.status})`);
+  if (!response.ok) {
+    const error = new Error(formatErrorDetail(data.detail || data.message));
+    error.status = response.status;
+    throw error;
+  }
   if (data.access_token) saveToken(data.access_token);
   return data;
 }
@@ -230,6 +238,9 @@ export async function verifyMfaLogin(challengeToken, code) {
 export async function getMfaStatus() { return request("/auth/2fa/status"); }
 export async function regenerateMfaBackupCodes(password, code) {
   return postJson("/auth/2fa/backup-codes/regenerate", { password, code });
+}
+export async function disableMfa(password, code) {
+  return postJson("/auth/2fa/disable", { password, code });
 }
 export async function beginOptionalMfaSetup(password) { return postJson("/auth/2fa/self-setup", { password }); }
 export async function verifyOptionalMfaSetup(code) {
@@ -592,7 +603,11 @@ export async function getAccountsInvoiceFile(companyId, invoiceId) {
   const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/accounts/${encodeURIComponent(invoiceId)}/file`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  if (!response.ok) throw new Error(`Unable to retrieve invoice file (HTTP ${response.status})`);
+  if (!response.ok) {
+    const error = new Error("Unable to retrieve the invoice file. Please try again.");
+    error.status = response.status;
+    throw error;
+  }
   return response.blob();
 }
 
@@ -709,7 +724,9 @@ export async function downloadChequeRequestAttachment(companyId, requestId) {
   if (!response.ok) {
     let message = "Unable to download the cheque request attachment.";
     try { const data = await response.json(); message = formatErrorDetail(data.detail || data.message); } catch {}
-    throw new Error(message + ` (HTTP ${response.status})`);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
   return response.blob();
 }
@@ -1190,3 +1207,27 @@ export async function voidTaxReturn(companyId, returnId) { return postJson(taxPa
 export async function exportTaxReturn(companyId, returnId) { return request(taxPath(companyId, `/returns/${encodeURIComponent(returnId)}/export`)); }
 
 export async function previewTax(companyId, data) { return postJson(taxPath(companyId, "/calculate"), data); }
+
+
+// ACCOUNTING AI AUDIT
+const accountingAIAuditPath = (companyId, suffix = "") =>
+  `/procurement/companies/${encodeURIComponent(companyId)}/accounting-ai${suffix}`;
+export async function getAccountingAIAuditFindings(companyId, status = "open") {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request(accountingAIAuditPath(companyId, `/findings${query}`));
+}
+export async function runAccountingAIAudit(companyId, language = "en") {
+  return postJson(accountingAIAuditPath(companyId, `/runs?language=${encodeURIComponent(language)}`), {});
+}
+export async function updateAccountingAIAuditFinding(companyId, findingId, payload) {
+  return request(accountingAIAuditPath(companyId, `/findings/${encodeURIComponent(findingId)}`), {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+
+export async function getAccountingAIAgentReports(companyId) {
+  return request(accountingAIAuditPath(companyId, "/agent-reports"));
+}
+export async function requestAccountingAIAgentAssessment(companyId, language = "ar") {
+  return postJson(accountingAIAuditPath(companyId, "/agent-reports"), { language });
+}

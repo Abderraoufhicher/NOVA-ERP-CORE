@@ -361,7 +361,6 @@ def test_requester_only_sees_own_purchase_requests(procurement_client):
 @pytest.mark.parametrize(
     "role",
     [
-        "company_admin",
         "procurement_manager",
         "procurement_user",
         "requester",

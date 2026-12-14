@@ -136,6 +136,9 @@ def test_company_admin_can_delegate_full_company_module_visibility(member_client
 
     assert response.status_code == 200
     assert response.json()["role"] == "company_admin_limited"
+    assert response.json()["visible_modules"] == []
+    assert response.json()["editable_modules"] == []
+    assert response.json()["can_manage_member_modules"] is False
 
 
 def test_delegated_admin_cannot_grant_full_visibility_or_promote_company_admin(member_client):

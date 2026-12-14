@@ -11,6 +11,7 @@ from app.db import Base, get_db
 from app.main import app
 from app.models import User
 from app.procurement.models import (
+    Company,
     CompanyMembership,
     SupplierContact,
     SupplierCategoryLink,
@@ -1819,3 +1820,13 @@ def test_rfq_item_source_is_bound_to_the_same_purchase_request():
         for constraint in table.constraints
     )
 
+
+
+def test_company_creator_is_persisted_as_primary_owner(procurement_client):
+    client, active_user, user_one, _user_two = procurement_client
+    company = create_company(client)
+
+    with active_user["session_factory"]() as db:
+        persisted = db.get(Company, company["id"])
+        assert persisted is not None
+        assert persisted.owner_user_id == user_one.id

@@ -13,24 +13,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Legacy platform commerce tables.
-    op.create_table(
-        "orders",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("client_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
-        sa.Column("store_id", sa.Integer(), sa.ForeignKey("stores.id"), nullable=False),
-        sa.Column("status", sa.String(20), nullable=False),
-        sa.Column("note", sa.Text()),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
-    )
-    op.create_table(
-        "order_items",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("order_id", sa.Integer(), sa.ForeignKey("orders.id"), nullable=False),
-        sa.Column("product_id", sa.Integer(), sa.ForeignKey("products.id"), nullable=False),
-        sa.Column("qty", sa.Integer(), nullable=False),
-        sa.Column("unit_price", sa.Numeric(12, 2), nullable=False),
-    )
+    # Legacy orders/order_items are supplied by the baseline schema.
     op.create_table(
         "api_keys",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -364,7 +347,5 @@ def downgrade() -> None:
         "accounts_cheque_requests",
         "agent_instruction_profiles",
         "api_keys",
-        "order_items",
-        "orders",
     ):
         op.drop_table(table)

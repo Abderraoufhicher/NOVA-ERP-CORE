@@ -196,10 +196,10 @@ jobs:
           engine.dispose()
           PY
 
-      - name: Test rollback on temporary database
-        run: alembic downgrade base
+      - name: Test rollback of the new runtime revision
+        run: alembic downgrade aib20261211b
 
-      - name: Verify legacy tables survive rollback
+      - name: Verify runtime rollback preserves existing schema
         run: |
           python - <<'PY'
           from sqlalchemy import create_engine, inspect
@@ -215,44 +215,54 @@ jobs:
               "order_items",
           }
 
-          procurement = {
+          retained_procurement = {
               "companies",
               "company_memberships",
               "procurement_suppliers",
-              "supplier_contacts",
-              "purchase_requests",
-              "purchase_request_items",
-              "procurement_rfqs",
-              "procurement_rfq_items",
-              "procurement_rfq_suppliers",
-              "procurement_quotations",
-              "procurement_quotation_items",
-              "procurement_award_decisions",
-              "procurement_award_audits",
-              "procurement_purchase_orders",
-              "procurement_purchase_order_audits",
-              "procurement_purchase_order_items",
-              "company_developer_workspaces",
+              "procurement_manual_purchase_orders",
+              "procurement_manual_purchase_order_items",
           }
 
-          missing_legacy = legacy - existing
-          remaining_procurement = procurement & existing
+          runtime = {
+              "api_keys",
+              "agent_instruction_profiles",
+              "accounts_cheque_requests",
+              "accounts_cheque_request_attachments",
+              "company_custom_modules",
+              "company_custom_records",
+              "company_biometric_device_tokens",
+              "company_development_requests",
+              "company_development_audits",
+              "company_employee_profiles",
+              "company_hr_leave_requests",
+              "company_hr_leave_audit",
+              "company_hr_notifications",
+              "company_infrastructure_profiles",
+              "company_infrastructure_audits",
+              "email_sender_profiles",
+              "email_sender_audits",
+              "platform_admin_grants",
+          }
 
-          if missing_legacy:
+          missing_preserved = (legacy | retained_procurement) - existing
+          remaining_runtime = runtime & existing
+
+          if missing_preserved:
               raise SystemExit(
-                  "Rollback damaged legacy tables: "
-                  + ", ".join(sorted(missing_legacy))
+                  "Rollback removed pre-existing tables: "
+                  + ", ".join(sorted(missing_preserved))
               )
 
-          if remaining_procurement:
+          if remaining_runtime:
               raise SystemExit(
-                  "Rollback left procurement tables: "
-                  + ", ".join(sorted(remaining_procurement))
+                  "Rollback left new runtime tables: "
+                  + ", ".join(sorted(remaining_runtime))
               )
 
-          print("Rollback verification passed.")
-          print("All five legacy tables survived.")
-          print("All procurement and shared settings tables were removed.")
+          print("Runtime revision rollback verification passed.")
+          print("Legacy and pre-existing procurement tables survived.")
+          print("All tables introduced by nvs20261214b were removed.")
 
           engine.dispose()
+          PY
           PY

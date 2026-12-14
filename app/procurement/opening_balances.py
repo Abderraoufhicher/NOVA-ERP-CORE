@@ -20,6 +20,7 @@ from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry, Jo
 from app.procurement.opening_balance_models import OpeningBalanceBatch, OpeningBalanceLine
 from app.procurement.bank_models import BankAccount
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router=APIRouter(prefix="/procurement/companies/{company_id}/opening-balance-batches",tags=["Opening Balances"])
 Q4=Decimal("0.0001")
@@ -329,3 +330,6 @@ def prepare_opening_journal(company_id:str,batch_id:str,payload:PrepareInput,use
     row.status="pending_post";row.journal_entry_id=journal.id
     db.commit();db.refresh(row)
     return {"batch":_out(db,row),"journal_entry_id":journal.id,"journal_status":"draft"}
+
+
+router.dependencies.append(Depends(require_company_module_access("opening_balances")))

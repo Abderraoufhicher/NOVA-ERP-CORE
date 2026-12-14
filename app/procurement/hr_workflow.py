@@ -12,6 +12,7 @@ from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_extensions import CompanyCustomModule, CompanyCustomRecord, resolve_hr_employee_module
 from app.security import get_current_user
+from app.procurement.router import require_company_module_access
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/hr", tags=["Human Resources Workflow"])
 
@@ -444,3 +445,6 @@ def leave_history(company_id: str, request_id: str,
         LeaveWorkflowAudit.company_id == company_id, LeaveWorkflowAudit.request_id == request_id
     ).order_by(LeaveWorkflowAudit.created_at)).all()
     return [{"action": e.action, "actor_id": e.actor_id, "note": e.note, "created_at": e.created_at} for e in events]
+
+
+router.dependencies.append(Depends(require_company_module_access("hr")))

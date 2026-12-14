@@ -3861,34 +3861,45 @@ def reject_cheque_request(company_id: str, request_id: str, payload: ChequeReque
 @router.post("/cheque-requests/{request_id}/execute")
 def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequestExecution, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _cheque_member(db, company_id, user, CHEQUE_EXECUTE_ROLES)
-    row = db.scalar(
-        select(ChequeRequest).where(
-            ChequeRequest.id == request_id,
-            ChequeRequest.company_id == company_id,
-        ).with_for_update()
-    )
+    # Discover immutable source identifiers without locking the request. Payment
+    # and reversal workflows lock invoice journals before the invoice; execution
+    # must follow the same order to avoid lock inversion.
+    request_probe = db.scalar(select(ChequeRequest).where(
+        ChequeRequest.id == request_id,
+        ChequeRequest.company_id == company_id,
+    ))
+    if request_probe is None:
+        raise HTTPException(404, "Cheque request not found")
+    invoice_journals = db.scalars(select(JournalEntry).where(
+        JournalEntry.company_id == company_id,
+        JournalEntry.reference_type == "supplier_invoice",
+        JournalEntry.reference_id == request_probe.invoice_id,
+        JournalEntry.status == "posted",
+    ).order_by(JournalEntry.created_at.desc(), JournalEntry.id.desc()).with_for_update()).all()
+    invoice = db.scalar(select(AccountsInvoice).where(
+        AccountsInvoice.company_id == company_id,
+        AccountsInvoice.id == request_probe.invoice_id,
+    ).with_for_update())
+    if invoice is None or invoice.status != "approved":
+        raise HTTPException(409, "The source supplier invoice is no longer approved")
+    installment = None
+    if request_probe.installment_id:
+        installment = db.scalar(select(AccountsInstallment).where(
+            AccountsInstallment.id == request_probe.installment_id,
+            AccountsInstallment.invoice_id == invoice.id,
+        ).with_for_update())
+    row = db.scalar(select(ChequeRequest).where(
+        ChequeRequest.id == request_id,
+        ChequeRequest.company_id == company_id,
+    ).with_for_update())
     if row is None:
         raise HTTPException(404, "Cheque request not found")
     if row.status != "approved":
         raise HTTPException(409, "Only procurement-approved cheque requests can be executed by accounts")
-
-    # A cheque must never be issued against an AP liability that has not been
-    # posted, or that is being/has been reversed since the request was created.
-    invoice = db.scalar(select(AccountsInvoice).where(
-        AccountsInvoice.company_id == company_id,
-        AccountsInvoice.id == row.invoice_id,
-    ).with_for_update())
-    if invoice is None or invoice.status != "approved":
-        raise HTTPException(409, "The source supplier invoice is no longer approved")
+    if row.invoice_id != invoice.id or row.installment_id != request_probe.installment_id:
+        raise HTTPException(409, "The cheque request source changed; refresh and retry")
     if row.currency != invoice.currency or Decimal(str(row.amount)) > _invoice_net_payable_amount(invoice):
         raise HTTPException(409, "The cheque request no longer agrees with the supplier invoice currency or net payable")
-
-    invoice_journals = db.scalars(select(JournalEntry).where(
-        JournalEntry.company_id == company_id,
-        JournalEntry.reference_type == "supplier_invoice",
-        JournalEntry.reference_id == invoice.id,
-        JournalEntry.status == "posted",
-    ).order_by(JournalEntry.created_at.desc(), JournalEntry.id.desc()).with_for_update()).all()
     active_invoice_journal = None
     for invoice_journal in invoice_journals:
         invoice_reversal = db.scalar(select(JournalEntry.id).where(
@@ -3902,50 +3913,36 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
             break
     if active_invoice_journal is None:
         raise HTTPException(409, "Post the supplier invoice journal and resolve any reversal before executing this cheque")
-
-    # Older rows may predate the mandatory installment link. Never execute
-    # one of those legacy requests without a traceable AP payment target.
     if not row.installment_id:
         raise HTTPException(409, "This legacy cheque request has no linked installment; create a corrected request before issuing a cheque")
-
-    # Revalidate the linked installment at execution time, not only when the
-    # request was created: the installment may have been paid in the meantime.
-    if row.installment_id:
-        installment = db.scalar(select(AccountsInstallment).where(
-            AccountsInstallment.id == row.installment_id,
-            AccountsInstallment.invoice_id == row.invoice_id,
-        ).with_for_update())
-        if installment is None or installment.status != "planned":
-            raise HTTPException(409, "The linked installment is no longer planned; reconcile its payment before executing this cheque")
-        active_installment_payment = db.scalar(
-            select(AccountsInstallmentPayment.id).where(
-                AccountsInstallmentPayment.company_id == company_id,
-                AccountsInstallmentPayment.invoice_id == invoice.id,
-                AccountsInstallmentPayment.installment_id == installment.id,
-                AccountsInstallmentPayment.status != "reversed",
-            ).limit(1)
-        )
-        if active_installment_payment:
-            raise HTTPException(409, "An active supplier payment exists for this installment; reconcile or reverse it before executing this cheque")
-        if Decimal(str(row.amount)) != Decimal(str(installment.amount)):
-            raise HTTPException(409, "The cheque request no longer matches the full linked installment amount")
-        existing_payments = db.scalars(select(JournalEntry).where(
+    if installment is None or installment.status != "planned":
+        raise HTTPException(409, "The linked installment is no longer planned; reconcile its payment before executing this cheque")
+    active_installment_payment = db.scalar(select(AccountsInstallmentPayment.id).where(
+        AccountsInstallmentPayment.company_id == company_id,
+        AccountsInstallmentPayment.invoice_id == invoice.id,
+        AccountsInstallmentPayment.installment_id == installment.id,
+        AccountsInstallmentPayment.status != "reversed",
+    ).limit(1))
+    if active_installment_payment:
+        raise HTTPException(409, "An active supplier payment exists for this installment; reconcile or reverse it before executing this cheque")
+    if Decimal(str(row.amount)) != Decimal(str(installment.amount)):
+        raise HTTPException(409, "The cheque request no longer matches the full linked installment amount")
+    existing_payments = db.scalars(select(JournalEntry).where(
+        JournalEntry.company_id == company_id,
+        JournalEntry.reference_type == "supplier_payment",
+        JournalEntry.reference_id == installment.id,
+    ).order_by(JournalEntry.created_at, JournalEntry.id)).all()
+    for payment_entry in existing_payments:
+        payment_reversal = db.scalar(select(JournalEntry).where(
             JournalEntry.company_id == company_id,
-            JournalEntry.reference_type == "supplier_payment",
-            JournalEntry.reference_id == installment.id,
-        ).order_by(JournalEntry.created_at, JournalEntry.id)).all()
-        for payment_entry in existing_payments:
-            payment_reversal = db.scalar(select(JournalEntry).where(
-                JournalEntry.company_id == company_id,
-                JournalEntry.reference_type == "reversal",
-                JournalEntry.reference_id == payment_entry.id,
-            ))
-            if payment_reversal is not None:
-                if payment_reversal.status != "posted":
-                    raise HTTPException(409, "Complete posting the existing payment reversal before executing a replacement cheque")
-                # A posted reversal fully reopens the installment for a replacement payment.
-                continue
-            raise HTTPException(409, "An unreversed supplier payment journal already exists for this installment")
+            JournalEntry.reference_type == "reversal",
+            JournalEntry.reference_id == payment_entry.id,
+        ))
+        if payment_reversal is not None:
+            if payment_reversal.status != "posted":
+                raise HTTPException(409, "Complete posting the existing payment reversal before executing a replacement cheque")
+            continue
+        raise HTTPException(409, "An unreversed supplier payment journal already exists for this installment")
     row.status = "executed"
     row.cheque_number = payload.cheque_number.strip()
     row.execution_note = payload.note.strip() if payload.note else None

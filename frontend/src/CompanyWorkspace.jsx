@@ -677,10 +677,10 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} />;
       case "awards": return <AwardsWorkspace company={selectedCompany} language={language} />;
       case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
-      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} />;
-      case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} />;
-      case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} />;
-      case "sales": return <SalesWorkspace company={selectedCompany} language={language} />;
+      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "sales": return <SalesWorkspace company={selectedCompany} language={language} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
       case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;

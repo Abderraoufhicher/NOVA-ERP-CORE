@@ -561,30 +561,55 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     window.addEventListener("nova:open-floating-window", openCurrentSection);
     return () => window.removeEventListener("nova:open-floating-window", openCurrentSection);
   }, [selectedCompany, activeSection]);
-  const currentMembershipRole = (user?.company_memberships || []).find(
+  const currentMembership = (user?.company_memberships || []).find(
     (membership) => String(membership.company_id) === String(selectedId) && membership.is_active
-  )?.role || "viewer";
+  );
+  const currentMembershipRole = currentMembership?.role || "viewer";
   const isPlatformOwner = Boolean(user?.is_platform_owner);
   const isFullCompanyAdmin = currentMembershipRole === "company_admin";
-  // company_admin_limited is the explicitly delegated company-wide visibility role.
-  // It exposes every company workspace module without granting platform ownership.
   const hasFullCompanyView = isFullCompanyAdmin || currentMembershipRole === "company_admin_limited";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
+  const assignedVisibleModules = currentMembership?.visible_modules;
+  const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
+  const sectionModuleKeys = {
+    dashboard: "dashboard", copilot: "copilot", inventory: "inventory",
+    employees: "employees", humanResources: "hr", vendors: "vendors",
+    supplierQuotations: "supplier_quotations", awards: "procurement",
+    companyModules: "company_modules", production: "company_modules",
+    quality: "company_modules", customerService: "company_modules",
+    sales: "company_modules", purchaseOrders: "purchase_orders",
+    items: "items", procurementReports: "procurement_reports",
+    agentReports: "agents", accountingAIAudit: "accounts",
+    paymentTerms: "payment_terms", accounts: "accounts",
+    generalLedger: "general_ledger", receivables: "accounts_receivable",
+    banking: "banking", payrollExpenses: "payroll",
+    openingBalances: "opening_balances", financialClose: "financial_close",
+    taxConfiguration: "tax", chequeRequests: "cheque_requests",
+    email: "email", agents: "agents", developer: "developer",
+    companyAdministration: "company_administration",
+  };
 
-  // Platform owner sees every platform and company module. The full company admin
-  // and a delegated company_admin_limited member see every module in this company.
-  // All other memberships retain their role-based navigation. These are UI rules
-  // only: backend authorization and tenant isolation remain authoritative.
+  // The platform owner operates the control plane only; company tenant data is not exposed.
   const visibleSections = isPlatformOwner
-    ? sections
-    : hasFullCompanyView
+    ? sections.filter((section) => section.id === "platformAdministration")
+    : isFullCompanyAdmin
       ? sections.filter((section) => section.id !== "platformAdministration")
-      : sections.filter((section) =>
-          section.id !== "platformAdministration" &&
-          (section.id !== "companyAdministration" || canAdministerCompany) &&
-          (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
-        );
+      : hasExplicitModuleScope
+        ? sections.filter((section) =>
+            section.id !== "platformAdministration" &&
+            (section.id === "companyAdministration"
+              ? canAdministerCompany
+              : (section.id === "employees" && currentMembership?.can_manage_member_modules) ||
+                assignedVisibleModules.includes(sectionModuleKeys[section.id]))
+          )
+        : hasFullCompanyView
+          ? sections.filter((section) => section.id !== "platformAdministration")
+          : sections.filter((section) =>
+              section.id !== "platformAdministration" &&
+              (section.id !== "companyAdministration" || canAdministerCompany) &&
+              (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+            );
 
   async function loadCompanies() {
     setLoading(true);

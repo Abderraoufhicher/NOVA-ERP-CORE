@@ -283,7 +283,7 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
         <div><strong>{t.guardTitle}</strong><p>{t.guardText}</p></div>
       </div>
 
-      <form className="nova-developer-card" onSubmit={submit}>
+      {!readOnly && <form className="nova-developer-card" onSubmit={submit}>
         <h3>{t.prompt}</h3>
         <textarea value={requestText} onChange={e => setRequestText(e.target.value)} maxLength={12000} placeholder={t.placeholder}/>
         <div className="nova-developer-actions">
@@ -299,9 +299,9 @@ export default function DeveloperWorkspace({ company, language = "ar", readOnly 
       {error && <div className="nova-developer-error" role="alert">{error}</div>}
       {notice && <div className="nova-developer-success" role="status">{notice}</div>}
 
-      <InfrastructurePreferencesPanel company={company} language={language} />
+      <InfrastructurePreferencesPanel company={company} language={language} readOnly={readOnly} />
 
-      <DeveloperModulesPanel key={modulesRefresh} company={company} language={language} />
+      <DeveloperModulesPanel key={modulesRefresh} company={company} language={language} readOnly={readOnly} />
 
       <section className="nova-developer-card">
         <div className="nova-developer-head"><h3>{t.requests}</h3><span className="nova-developer-meta">{requests.length}</span></div>

@@ -64,6 +64,15 @@ class RevaluationPrepare(BaseModel):
     rate_reference: str = Field(min_length=2, max_length=160)
 
 
+def _company_journal(db: Session, company_id: str, journal_id: str | None):
+    if not journal_id:
+        return None
+    return db.scalar(select(JournalEntry).where(
+        JournalEntry.id == journal_id,
+        JournalEntry.company_id == company_id,
+    ))
+
+
 def _out(row: BankFXRevaluation, journal: JournalEntry | None = None):
     return {
         "id": row.id,
@@ -169,7 +178,7 @@ def list_revaluations(
         .order_by(BankFXRevaluation.valuation_date.desc(), BankFXRevaluation.created_at.desc())
         .limit(200)
     ).all()
-    return [_out(row, db.get(JournalEntry, row.journal_entry_id) if row.journal_entry_id else None) for row in rows]
+    return [_out(row, _company_journal(db, company_id, row.journal_entry_id) if row.journal_entry_id else None) for row in rows]
 
 
 @router.post("/preview")
@@ -304,7 +313,7 @@ def prepare_revaluation(
             and Decimal(str(active.carrying_value_before)) == carrying
             and Decimal(str(active.closing_rate)) == rate
         ):
-            journal = db.get(JournalEntry, active.journal_entry_id) if active.journal_entry_id else None
+            journal = _company_journal(db, company_id, active.journal_entry_id) if active.journal_entry_id else None
             return _out(active, journal)
         raise HTTPException(409, "An active revaluation already exists for this bank account and date")
 
@@ -318,10 +327,10 @@ def prepare_revaluation(
         BankFXRevaluation.idempotency_key.like(f"{base_idem}:retry:%"),
     ).order_by(BankFXRevaluation.created_at.desc()).limit(1))
     if latest_retry is not None and latest_retry.status not in ("void", "reversed"):
-        journal = db.get(JournalEntry, latest_retry.journal_entry_id) if latest_retry.journal_entry_id else None
+        journal = _company_journal(db, company_id, latest_retry.journal_entry_id) if latest_retry.journal_entry_id else None
         return _out(latest_retry, journal)
     if existing is not None and existing.status not in ("void", "reversed"):
-        journal = db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None
+        journal = _company_journal(db, company_id, existing.journal_entry_id) if existing.journal_entry_id else None
         return _out(existing, journal)
     if (
         (existing is not None and existing.status in ("void", "reversed"))
@@ -337,7 +346,7 @@ def prepare_revaluation(
             BankFXRevaluation.idempotency_key == idem,
         ))
     if existing:
-        journal = db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None
+        journal = _company_journal(db, company_id, existing.journal_entry_id) if existing.journal_entry_id else None
         return _out(existing, journal)
 
     row_id = str(uuid4())
@@ -371,7 +380,7 @@ def prepare_revaluation(
                 BankFXRevaluation.status.in_(("prepared", "posted")),
             ))
             if active:
-                return _out(active, db.get(JournalEntry, active.journal_entry_id) if active.journal_entry_id else None)
+                return _out(active, _company_journal(db, company_id, active.journal_entry_id) if active.journal_entry_id else None)
             raise HTTPException(409, "A revaluation for this bank account and date already exists")
         return _out(audit)
 
@@ -429,7 +438,7 @@ def prepare_revaluation(
             BankFXRevaluation.idempotency_key == idem,
         ))
         if existing:
-            return _out(existing, db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None)
+            return _out(existing, _company_journal(db, company_id, existing.journal_entry_id) if existing.journal_entry_id else None)
         active = db.scalar(select(BankFXRevaluation).where(
             BankFXRevaluation.company_id == company_id,
             BankFXRevaluation.bank_account_id == account.id,
@@ -437,7 +446,7 @@ def prepare_revaluation(
             BankFXRevaluation.status.in_(("prepared", "posted")),
         ))
         if active:
-            return _out(active, db.get(JournalEntry, active.journal_entry_id) if active.journal_entry_id else None)
+            return _out(active, _company_journal(db, company_id, active.journal_entry_id) if active.journal_entry_id else None)
         raise HTTPException(409, "A revaluation for this bank account and date already exists")
     return _out(audit, entry)
 
@@ -457,7 +466,7 @@ def post_revaluation(
     if row is None:
         raise HTTPException(404, "Bank FX revaluation not found")
     if row.status == "posted":
-        return _out(row, db.get(JournalEntry, row.journal_entry_id))
+        return _out(row, _company_journal(db, company_id, row.journal_entry_id))
     if row.status != "prepared" or not row.journal_entry_id:
         raise HTTPException(409, "Only a prepared revaluation with a draft journal can be posted")
     account = db.scalar(select(BankAccount).where(
@@ -483,7 +492,7 @@ def post_revaluation(
     row.posted_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(row)
-    return _out(row, db.get(JournalEntry, row.journal_entry_id))
+    return _out(row, _company_journal(db, company_id, row.journal_entry_id))
 
 
 @router.post("/{revaluation_id}/void")
@@ -550,7 +559,7 @@ def prepare_revaluation_reversal(
     if row is None:
         raise HTTPException(404, "Bank FX revaluation not found")
     if row.status == "reversed" and row.reversal_entry_id:
-        return _out(row, db.get(JournalEntry, row.reversal_entry_id))
+        return _out(row, _company_journal(db, company_id, row.reversal_entry_id))
     if row.status != "posted" or not row.journal_entry_id:
         raise HTTPException(409, "Only a posted bank FX revaluation can be reversed")
     from app.procurement.general_ledger import ReverseEntryInput, reverse_entry
@@ -568,4 +577,4 @@ def prepare_revaluation_reversal(
     row.reversal_entry_id = reversal["id"]
     db.commit()
     db.refresh(row)
-    return _out(row, db.get(JournalEntry, row.reversal_entry_id))
+    return _out(row, _company_journal(db, company_id, row.reversal_entry_id))

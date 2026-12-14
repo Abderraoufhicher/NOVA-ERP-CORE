@@ -583,7 +583,7 @@ def deactivate_member(
             detail="You cannot deactivate your own membership",
         )
 
-    if target.role in ("company_admin", "company_admin_limited") and actor.role != "company_admin":
+    if target.role in ("company_admin", "company_admin_limited", "company_full_viewer") and actor.role != "company_admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the full company admin can deactivate company administrators",

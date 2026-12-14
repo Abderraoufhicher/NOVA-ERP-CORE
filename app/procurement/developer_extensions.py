@@ -142,6 +142,7 @@ class BiometricDeviceCreate(BaseModel):
 
 
 def membership(db: Session, company_id: str, user: User):
+    set_actor_context(db, user.id)
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(404, "Company not found")

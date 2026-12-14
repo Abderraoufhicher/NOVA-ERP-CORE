@@ -102,11 +102,18 @@ def _ap_installment_carrying_base_amount(
         prior_carrying_amount = cumulative_carrying_amount
     raise HTTPException(409, "The installment could not be allocated to the invoice carrying value")
 
-def _active_installment_payment_total(db: Session, installment_id: str) -> Decimal:
-    """Count every payment reservation until its linked journal is fully reversed."""
+def _active_installment_payment_total(
+    db: Session,
+    company_id: str,
+    invoice_id: str,
+    installment_id: str,
+) -> Decimal:
+    """Count active payment reservations within the owning tenant and invoice."""
     return sum((
         Decimal(str(payment.amount)).quantize(Decimal("0.0001"))
         for payment in db.scalars(select(AccountsInstallmentPayment).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.invoice_id == invoice_id,
             AccountsInstallmentPayment.installment_id == installment_id,
             AccountsInstallmentPayment.status != "reversed",
         )).all()
@@ -178,6 +185,15 @@ def _installment_payment_carrying_base_amount(
 
 
 def _supplier_payment_out(row: AccountsInstallmentPayment, journal: JournalEntry | None = None):
+    # Never expose or report a journal as this payment's ledger record unless
+    # the tenant, source type, and source reference all match the payment row.
+    valid_journal = (
+        journal is not None
+        and journal.company_id == row.company_id
+        and journal.id == row.journal_entry_id
+        and journal.reference_type == "supplier_payment"
+        and journal.reference_id == row.id
+    )
     return {
         "id": row.id,
         "invoice_id": row.invoice_id,
@@ -191,9 +207,9 @@ def _supplier_payment_out(row: AccountsInstallmentPayment, journal: JournalEntry
         "exchange_rate": str(row.exchange_rate) if row.exchange_rate is not None else None,
         "cash_account_id": row.cash_account_id,
         "bank_account_id": row.bank_account_id,
-        "journal_entry_id": row.journal_entry_id,
+        "journal_entry_id": journal.id if valid_journal else None,
         "reversal_entry_id": row.reversal_entry_id,
-        "journal_status": journal.status if journal is not None else None,
+        "journal_status": journal.status if valid_journal else None,
         "recorded_by": row.recorded_by,
         "created_at": row.created_at,
     }
@@ -1341,16 +1357,40 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
     paid_amount = Decimal("0")
     pending_amount = Decimal("0")
     if db is not None:
+        # Derive the tenant from the parent invoice and scope both payment and journal lookups.
+        company_id = db.scalar(select(AccountsInvoice.company_id).where(
+            AccountsInvoice.id == row.invoice_id,
+        ))
         payment_rows = db.scalars(select(AccountsInstallmentPayment).where(
+            AccountsInstallmentPayment.company_id == company_id,
+            AccountsInstallmentPayment.invoice_id == row.invoice_id,
             AccountsInstallmentPayment.installment_id == row.id,
-        ).order_by(AccountsInstallmentPayment.payment_date, AccountsInstallmentPayment.created_at, AccountsInstallmentPayment.id)).all()
+        ).order_by(
+            AccountsInstallmentPayment.payment_date,
+            AccountsInstallmentPayment.created_at,
+            AccountsInstallmentPayment.id,
+        )).all() if company_id is not None else []
         if payment_rows:
             for payment in payment_rows:
-                journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
+                journal = db.scalar(select(JournalEntry).where(
+                    JournalEntry.company_id == company_id,
+                    JournalEntry.id == payment.journal_entry_id,
+                    JournalEntry.reference_type == "supplier_payment",
+                    JournalEntry.reference_id == payment.id,
+                )) if payment.journal_entry_id else None
                 payments_out.append(_supplier_payment_out(payment, journal))
                 amount = Decimal(str(payment.amount)).quantize(Decimal("0.0001"))
                 if payment.status == "posted":
-                    paid_amount += amount
+                    reversal = db.scalar(select(JournalEntry.id).where(
+                        JournalEntry.company_id == company_id,
+                        JournalEntry.reference_type == "reversal",
+                        JournalEntry.reference_id == payment.journal_entry_id,
+                        JournalEntry.status == "posted",
+                    )) if payment.journal_entry_id else None
+                    if journal is not None and journal.status == "posted" and reversal is None:
+                        paid_amount += amount
+                    else:
+                        pending_amount += amount
                 elif payment.status in ("recorded_external", "draft_journal"):
                     pending_amount += amount
             installment_amount = Decimal(str(row.amount)).quantize(Decimal("0.0001"))
@@ -1543,16 +1583,32 @@ def supplier_ap_aging(
                     pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "posted":
-                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
-                    if payment_journal is None or payment_journal.status != "posted" or payment_journal.entry_date > cutoff:
+                    payment_journal = db.scalar(select(JournalEntry).where(
+                        JournalEntry.company_id == company_id,
+                        JournalEntry.id == payment.journal_entry_id,
+                        JournalEntry.reference_type == "supplier_payment",
+                        JournalEntry.reference_id == payment.id,
+                    )) if payment.journal_entry_id else None
+                    if (
+                        payment_journal is None
+                        or payment_journal.status != "posted"
+                        or payment_journal.entry_date > cutoff
+                    ):
                         pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "reversed":
-                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
-                    reversal_journal = db.get(JournalEntry, payment.reversal_entry_id) if payment.reversal_entry_id else None
-                    if payment_journal is None or payment_journal.entry_date > cutoff:
-                        if reversal_journal is None or reversal_journal.entry_date > cutoff:
-                            pending_partial += Decimal(str(payment.amount))
+                    payment_journal = db.scalar(select(JournalEntry).where(
+                        JournalEntry.company_id == company_id,
+                        JournalEntry.id == payment.journal_entry_id,
+                        JournalEntry.reference_type == "supplier_payment",
+                        JournalEntry.reference_id == payment.id,
+                    )) if payment.journal_entry_id else None
+                    if (
+                        payment_journal is None
+                        or payment_journal.status != "posted"
+                        or payment_journal.entry_date > cutoff
+                    ):
+                        pending_partial += Decimal(str(payment.amount))
             pending_partial = pending_partial.quantize(Decimal("0.0001"))
             payment_status = (
                 "awaiting_ledger_post" if (paid_by_cutoff or pending_partial > 0) and settled == 0 else
@@ -2232,7 +2288,12 @@ def record_installment_partial_payment(
             and (existing_reference.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
         )
         if same_request:
-            journal = db.get(JournalEntry, existing_reference.journal_entry_id) if existing_reference.journal_entry_id else None
+            journal = db.scalar(select(JournalEntry).where(
+                JournalEntry.company_id == company_id,
+                JournalEntry.id == existing_reference.journal_entry_id,
+                JournalEntry.reference_type == "supplier_payment",
+                JournalEntry.reference_id == existing_reference.id,
+            )) if existing_reference.journal_entry_id else None
             return _supplier_payment_out(existing_reference, journal)
         raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
     open_payment_period = db.scalar(select(FiscalPeriod.id).where(
@@ -2285,7 +2346,7 @@ def record_installment_partial_payment(
 
     amount = payload.amount.quantize(Decimal("0.0001"))
     installment_amount = Decimal(str(installment.amount)).quantize(Decimal("0.0001"))
-    current_total = _active_installment_payment_total(db, installment.id)
+    current_total = _active_installment_payment_total(db, company_id, invoice.id, installment.id)
     if current_total + amount > installment_amount:
         raise HTTPException(422, "The payment exceeds the remaining amount of this installment")
     if invoice_active_total + amount > invoice_total:
@@ -2324,7 +2385,12 @@ def record_installment_partial_payment(
                 and (existing.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
             )
             if same_request:
-                journal = db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None
+                journal = db.scalar(select(JournalEntry).where(
+                    JournalEntry.company_id == company_id,
+                    JournalEntry.id == existing.journal_entry_id,
+                    JournalEntry.reference_type == "supplier_payment",
+                    JournalEntry.reference_id == existing.id,
+                )) if existing.journal_entry_id else None
                 return _supplier_payment_out(existing, journal)
             raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
         raise HTTPException(409, "The supplier payment could not be recorded; refresh and reconcile the installment")

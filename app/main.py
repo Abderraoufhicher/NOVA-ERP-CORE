@@ -125,12 +125,12 @@ async def lifespan(_app: FastAPI):
                 "Run 'alembic upgrade head' before starting the API."
             )
         if missing_tables:
-            preview = ", ".join(missing_tables[:20])
-            suffix = " …" if len(missing_tables) > 20 else ""
+            preview = ", ".join(missing_tables)
             raise RuntimeError(
-                "NOVA PostgreSQL schema is missing application tables registered "
-                f"in SQLAlchemy metadata: {preview}{suffix}. "
-                "Adopt/create these tables through reviewed Alembic migrations."
+                "NOVA PostgreSQL schema is missing "
+                f"{len(missing_tables)} application tables registered in SQLAlchemy "
+                f"metadata: {preview}. Adopt/create these tables through reviewed "
+                "Alembic migrations."
             )
     else:
         # SQLite/local development keeps disposable ORM schema creation.

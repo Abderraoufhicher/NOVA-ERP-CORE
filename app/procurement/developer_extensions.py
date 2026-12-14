@@ -12,7 +12,7 @@ import hmac
 
 from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, select
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, select, true
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db import Base, get_db
@@ -42,7 +42,7 @@ class CompanyCustomModule(Base):
     description: Mapped[str | None] = mapped_column(Text)
     fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
-    is_published: Mapped[bool] = mapped_column(default=True, nullable=False, server_default="1")
+    is_published: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now, nullable=False)
 

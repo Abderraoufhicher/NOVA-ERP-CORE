@@ -3004,3 +3004,26 @@ def test_partial_payment_idempotent_retry_does_not_accept_unrelated_journal(ap_t
     assert retry["id"] == first["id"]
     assert retry["journal_entry_id"] is None
     assert retry["journal_status"] is None
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_supplier_invoice_uploader_cannot_review_own_invoice(ap_tax_context, monkeypatch, decision):
+    c = ap_tax_context
+    invoice = c["invoice"]
+    invoice.status = "pending_review"
+    invoice.match_status = "matched"
+    monkeypatch.setattr(accounts, "_refresh_match", lambda db, row: None)
+
+    review = getattr(accounts, f"{decision}_invoice")
+    with pytest.raises(HTTPException) as forbidden:
+        review(
+            c["company"].id, invoice.id,
+            accounts.InvoiceReview(note="Review attempt"),
+            c["db"], c["maker"],
+        )
+
+    assert forbidden.value.status_code == 403
+    c["db"].refresh(invoice)
+    assert invoice.status == "pending_review"
+    assert invoice.reviewed_by is None
+    assert invoice.reviewed_at is None

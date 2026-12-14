@@ -589,13 +589,21 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
     if not re.fullmatch(r"[A-Z]{3}", currency):
         raise HTTPException(422, "Currency must be a three-letter ISO code")
     reference_type = (payload.reference_type or "").strip().lower()
-    if reference_type in (
+    reserved_reference_types = {
         "supplier_invoice", "supplier_payment", "ar_invoice", "ar_payment",
         "ar_credit_note", "reversal", "payroll_run", "expense_claim",
         "opening_balance", "opening_balance_batch", "inventory_cost",
         "year_end_close", "bank_fx_revaluation",
+    }
+    if reference_type in reserved_reference_types or (
+        reference_type == "bank_transfer" and not allow_bank_transfer
     ):
-        raise HTTPException(422, "This journal reference type is reserved for controlled source workflows")
+        detail = (
+            "This journal reference type is reserved for the controlled bank-transfer workflow"
+            if reference_type == "bank_transfer"
+            else "This journal reference type is reserved for controlled source workflows"
+        )
+        raise HTTPException(422, detail)
     if (payload.idempotency_key or "").casefold().startswith(("inventory_cost:", "bank-fx-entry:")):
         raise HTTPException(422, "The inventory_cost idempotency namespace and bank-fx-entry namespace are reserved for the controlled inventory or bank FX workflow")
     rate = Decimal(payload.exchange_rate).quantize(Q8, rounding=ROUND_HALF_UP)

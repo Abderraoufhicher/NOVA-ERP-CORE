@@ -595,6 +595,34 @@ def match_statement_line(company_id: str, statement_id: str, line_id: str, paylo
         BankAccount.company_id == company_id, BankAccount.id == statement.bank_account_id
     ))
     _assert_bank_currency_ledger(db, company_id, account)
+    # Distinguish a reversed source from a nonexistent journal line.
+    # Reversed postings must be rejected as a conflict, not hidden as a 404.
+    reversed_candidate_id = db.scalar(
+        select(JournalEntry.id).join(
+            JournalLine,
+            (JournalLine.company_id == JournalEntry.company_id)
+            & (JournalLine.entry_id == JournalEntry.id),
+        ).where(
+            JournalEntry.company_id == company_id,
+            JournalLine.id == payload.journal_line_id,
+            JournalLine.account_id == account.ledger_account_id,
+            JournalEntry.currency == account.currency,
+            JournalEntry.reference_type.is_distinct_from("bank_fx_revaluation"),
+            JournalEntry.status == "posted",
+            JournalEntry.entry_date >= statement.period_start,
+            JournalEntry.entry_date <= statement.period_end,
+        )
+    )
+    if bank_line.external_reference and reversed_candidate_id is not None:
+        reversal_exists = db.scalar(select(JournalEntry.id).where(
+            JournalEntry.company_id == company_id,
+            JournalEntry.reference_type == "reversal",
+            JournalEntry.reference_id == reversed_candidate_id,
+            JournalEntry.status == "posted",
+        ))
+        if reversal_exists is not None:
+            raise HTTPException(409, "This journal entry has already been reversed and cannot be matched to a bank statement")
+
     pair = db.execute(select(JournalLine, JournalEntry).join(JournalEntry,
         (JournalEntry.company_id == JournalLine.company_id) & (JournalEntry.id == JournalLine.entry_id)
     ).where(

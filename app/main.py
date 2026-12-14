@@ -68,9 +68,13 @@ from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal, assert_runtime_role_is_not_privileged
+from app.db import (
+    Base, engine, get_db, SessionLocal,
+    set_actor_context, set_tenant_context,
+    assert_runtime_role_is_not_privileged,
+)
 from app.models import AgentEvent, Order, Product, Store, User
-from app.procurement.models import CompanyMembership
+from app.procurement.models import CompanyMembership, ProcurementRFQ
 from app.order_service import (
     OrderServiceError,
     create_order_transaction,

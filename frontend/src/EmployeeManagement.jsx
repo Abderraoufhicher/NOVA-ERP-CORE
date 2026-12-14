@@ -1189,7 +1189,7 @@ export default function EmployeeManagement({
                                 )}
                                 <label>
                                   <input type="checkbox" checked={draft.editable.includes(key)}
-                                    disabled={saving || (!isAdmin && !(ownMembership?.editable_modules || []).includes(key))}
+                                    disabled={saving || (!isAdmin && !(ownMembership?.editable_modules || []).includes(key) && !draft.editable.includes(key))}
                                     onChange={(event) => changeModuleDraft(member, key, "editable", event.target.checked)} />
                                   {t.edit}
                                 </label>

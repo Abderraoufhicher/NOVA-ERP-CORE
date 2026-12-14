@@ -40,6 +40,7 @@ import {
 import { getCompanies, createCompany } from "./services/api";
 const EmployeeManagement = lazy(() => import("./EmployeeManagement"));
 const CompanyAdministration = lazy(() => import("./CompanyAdministration"));
+const InfrastructurePreferencesPanel = lazy(() => import("./InfrastructurePreferencesPanel"));
 const PlatformAdministration = lazy(() => import("./PlatformAdministration"));
 const InventoryWorkspace = lazy(() => import("./InventoryWorkspace"));
 const PurchaseOrdersDirectory = lazy(() => import("./PurchaseOrdersDirectory"));
@@ -107,6 +108,7 @@ const translations = {
     copilot: "مساعد الشركة الذكي",
     developer: "مطور الشركة الذكي",
     companyAdministration: "إدارة الشركة",
+    infrastructure: "البنية التحتية",
     platformAdministration: "إدارة المنصة",
     agentReports: "تقارير الوكلاء",
     dashboard: "لوحة التحكم",
@@ -173,6 +175,7 @@ const translations = {
     copilot: "Copilot de l’entreprise",
     developer: "Développeur IA de l’entreprise",
     companyAdministration: "Administration de l’entreprise",
+    infrastructure: "Infrastructure",
     platformAdministration: "Administration de la plateforme",
     agentReports: "Rapports des agents",
     dashboard: "Tableau de bord",
@@ -239,6 +242,7 @@ const translations = {
     copilot: "Company Copilot",
     developer: "Company AI Developer",
     companyAdministration: "Company Administration",
+    infrastructure: "Infrastructure",
     platformAdministration: "Platform Administration",
     agentReports: "Agent Report",
     dashboard: "Dashboard",
@@ -461,7 +465,7 @@ const workspaceGroups = [
   { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "production", "quality", "customerService", "sales", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
-  { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
+  { id: "platform", label: "platform", sections: ["email", "developer", "infrastructure", "companyAdministration", "platformAdministration"] },
 ];
 
 const workspaceGroupLabels = {
@@ -600,7 +604,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     banking: "banking", payrollExpenses: "payroll",
     openingBalances: "opening_balances", financialClose: "accounts",
     taxConfiguration: "tax", chequeRequests: "accounts",
-    email: "email", agents: "agents", developer: "developer",
+    email: "email", agents: "agents", developer: "developer", infrastructure: "infrastructure",
   };
 
   // The platform owner operates the control plane only; company tenant data is not exposed.
@@ -749,6 +753,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
       case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
       case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;
+      case "infrastructure": return <InfrastructurePreferencesPanel company={selectedCompany} language={language} />;
       case "companyAdministration": return <CompanyAdministration company={selectedCompany} language={language} userRole={currentMembershipRole} currentUserId={user?.id} />;
       case "platformAdministration": return user?.is_platform_owner ? <PlatformAdministration language={language} /> : null;
       case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;

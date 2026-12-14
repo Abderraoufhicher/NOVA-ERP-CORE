@@ -19,7 +19,7 @@ from app.models import User
 from app.procurement.infrastructure import _member, ADMIN_ROLES
 from app.procurement.infrastructure_planning import CompanyInfrastructurePlan, _canonical_digest
 from app.security import get_current_user
-from app.procurement.router import require_company_module_access
+from app.procurement.router import require_company_module_access, has_company_module_write_permission
 
 router = APIRouter(prefix="/procurement", tags=["NOVA Infrastructure Execution"])
 
@@ -137,7 +137,7 @@ def request_infrastructure_execution(
     user: User = Depends(get_current_user),
 ):
     membership = _member(db, company_id, user)
-    if membership.role not in ADMIN_ROLES:
+    if membership.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "infrastructure"):
         raise HTTPException(status_code=403, detail="Only the company admin can request infrastructure execution")
     if payload.acknowledge_zero_spend is not True:
         raise HTTPException(status_code=422, detail="This preparation workflow must explicitly acknowledge zero spending")

@@ -82,7 +82,7 @@ function dateLabel(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
-export default function DeveloperWorkspace({ company, language = "ar" }) {
+export default function DeveloperWorkspace({ company, language = "ar", readOnly = false }) {
   const t = { ...copy.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(copy[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const [requestText, setRequestText] = useState("");
@@ -115,6 +115,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   useEffect(() => { load(); }, [load]);
 
   async function submit(event) {
+    if (readOnly) return;
     event.preventDefault();
     if (requestText.trim().length < 10) { setError(t.min); return; }
     setBusy("submit"); setError(""); setNotice("");
@@ -140,6 +141,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   }
 
   async function decide(item, action) {
+    if (readOnly) return;
     setBusy(item.id + action); setError(""); setNotice("");
     try {
       if (action === "approve") {
@@ -159,6 +161,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   }
 
   async function analyze(item) {
+    if (readOnly) return;
     setBusy(item.id + "analyze"); setError(""); setNotice("");
     try {
       const plan = await analyzeCompanyDeveloperRequest(company.id, item.id);
@@ -171,6 +174,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   }
 
   async function buildSandbox(item) {
+    if (readOnly) return;
     setBusy(item.id + "build"); setError(""); setNotice("");
     try {
       await buildCompanyDeveloperSandboxModule(company.id, item.id);
@@ -185,6 +189,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   }
 
   async function testSandbox(item) {
+    if (readOnly) return;
     setBusy(item.id + "test"); setError(""); setNotice("");
     try {
       const result = await testCompanyDeveloperSandbox(company.id, item.id);
@@ -198,6 +203,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   }
 
   async function runSourceTests(item) {
+    if (readOnly) return;
     setBusy(item.id + "source-test"); setError(""); setNotice("");
     try {
       const files = JSON.parse(sourceFilesDrafts[item.id] || "{}");
@@ -230,6 +236,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
   }
 
   async function publishSandbox(item) {
+    if (readOnly) return;
     setBusy(item.id + "publish"); setError(""); setNotice("");
     try {
       await publishCompanyDeveloperSandbox(company.id, item.id);
@@ -282,7 +289,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
         <div className="nova-developer-actions">
           <button className="primary" type="submit" disabled={busy === "submit" || !company?.id}><Send size={15}/>{busy === "submit" ? t.sending : t.send}</button>
         </div>
-      </form>
+      </form>}
 
       <div className="nova-developer-note">
         <ShieldCheck size={19}/>
@@ -308,7 +315,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
                 </div>
                 <p>{item.request_text}</p>
                 <div className="nova-developer-actions">
-                  <button type="button" disabled={Boolean(busy)} onClick={() => analyze(item)}>
+                  {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => analyze(item)}>
                     <Code2 size={14}/>{busy === item.id + "analyze" ? t.analyzing : t.analyze}
                   </button>
                 </div>
@@ -326,11 +333,11 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
                 )}
                 {item.status === "approved_for_sandbox" && (
                   <div className="nova-developer-actions">
-                    <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => buildSandbox(item)}>
+                    {!readOnly && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => buildSandbox(item)}>
                       <Code2 size={14}/>{t.buildSandbox}
                     </button>
                     {item.proposed_plan?.sandbox_module_id && (
-                      <button type="button" disabled={Boolean(busy)} onClick={() => testSandbox(item)}>
+                      {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => testSandbox(item)}>
                         <ShieldCheck size={14}/>{busy === item.id + "test" ? t.testingSandbox : t.testSandbox}
                       </button>
                     )}
@@ -348,7 +355,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
                       style={{width:"100%",minHeight:100,boxSizing:"border-box",border:"1px solid var(--border,rgba(130,130,150,.25))",borderRadius:8,padding:10,background:"var(--surface-2,transparent)",color:"inherit",font:"inherit"}}
                     />
                     <div className="nova-developer-actions">
-                      <button type="button" disabled={Boolean(busy)} onClick={() => runSourceTests(item)}>
+                      {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => runSourceTests(item)}>
                         <ShieldCheck size={14}/>{busy === item.id + "source-test" ? t.sending : t.sourceRunnerRun}
                       </button>
                       {(sourceTestResults[item.id] || item.proposed_plan?.isolated_source_test) && <button type="button" disabled={Boolean(busy)} onClick={() => refreshSourceTest(item)}>
@@ -388,7 +395,7 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
                 )}
                 {item.test_report?.passed === true && !item.proposed_plan?.published_at && (
                   <div className="nova-developer-actions">
-                    <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => publishSandbox(item)}>
+                    {!readOnly && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => publishSandbox(item)}>
                       <ShieldCheck size={14}/>{busy === item.id + "publish" ? t.publishingSandbox : t.publishSandbox}
                     </button>
                   </div>
@@ -397,8 +404,8 @@ export default function DeveloperWorkspace({ company, language = "ar" }) {
                 {item.status === "submitted" && (
                   <div className="nova-developer-actions">
                     <input aria-label={t.note} value={decisionNote} onChange={e => setDecisionNote(e.target.value)} placeholder={t.note} style={{flex:"1 1 180px",minWidth:0,padding:"9px",border:"1px solid var(--border,rgba(130,130,150,.25))",borderRadius:8,background:"var(--surface-2,transparent)",color:"inherit"}}/>
-                    <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => decide(item,"approve")}><Check size={14}/>{t.approve}</button>
-                    <button type="button" disabled={Boolean(busy)} onClick={() => decide(item,"reject")}><XCircle size={14}/>{t.reject}</button>
+                    {!readOnly && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => decide(item,"approve")}><Check size={14}/>{t.approve}</button>}
+                    {!readOnly && <button type="button" disabled={Boolean(busy)} onClick={() => decide(item,"reject")}><XCircle size={14}/>{t.reject}</button>}
                   </div>
                 )}
               </article>

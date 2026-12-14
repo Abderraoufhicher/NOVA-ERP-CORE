@@ -124,6 +124,8 @@ jobs:
               "products",
               "orders",
               "order_items",
+              "revoked_access_tokens",
+              "user_security",
           }
 
           procurement = {

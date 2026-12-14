@@ -234,7 +234,7 @@ def test_transaction_local_context_does_not_survive_commit_on_reused_connection(
 
 
 
-def test_session_tenant_context_is_reapplied_after_commit_and_can_switch_safely(rls_harness):
+def test_session_tenant_context_is_reapplied_after_commit_and_cannot_switch(rls_harness):
     table = rls_harness["table"]
     with rls_harness["engine"].connect() as conn:
         conn.execute(text(f'SET ROLE "{rls_harness["runtime_role"]}"'))
@@ -246,19 +246,20 @@ def test_session_tenant_context_is_reapplied_after_commit_and_can_switch_safely(
                 text(f"SELECT company_id FROM {table} ORDER BY company_id")
             ).scalars().all() == ["company-a"]
 
-            # Simulate an application commit (e.g. API-key last-used update).
+            # The original tenant remains bound after each transaction boundary.
             session.commit()
             assert session.execute(
                 text(f"SELECT company_id FROM {table} ORDER BY company_id")
             ).scalars().all() == ["company-a"]
             session.commit()
 
-            # A tenant switch is allowed only after the prior transaction ends.
-            assert set_tenant_context(session, "company-b") is True
+            # A Session must never be rebound to another tenant, even after commit.
+            with pytest.raises(RuntimeError, match="Cannot change tenant context"):
+                set_tenant_context(session, "company-b")
             assert session.execute(
                 text(f"SELECT company_id FROM {table} ORDER BY company_id")
-            ).scalars().all() == ["company-b"]
-            session.commit()
+            ).scalars().all() == ["company-a"]
+            session.rollback()
         finally:
             session.close()
 
@@ -282,7 +283,7 @@ def test_session_tenant_context_cannot_switch_inside_active_transaction(rls_harn
         session = Session(bind=conn)
         try:
             set_tenant_context(session, "company-a")
-            with pytest.raises(RuntimeError, match="active transaction"):
+            with pytest.raises(RuntimeError, match="Cannot change tenant context"):
                 set_tenant_context(session, "company-b")
             session.rollback()
         finally:

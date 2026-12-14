@@ -568,7 +568,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const isPlatformOwner = Boolean(user?.is_platform_owner);
   const isFullCompanyAdmin = currentMembershipRole === "company_admin";
   const hasFullCompanyView = isFullCompanyAdmin || currentMembershipRole === "company_admin_limited";
-  const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
+  const canAdministerCompany = currentMembershipRole === "company_admin";
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const assignedVisibleModules = currentMembership?.visible_modules;
   const hasExplicitModuleScope = Array.isArray(assignedVisibleModules);
@@ -604,7 +604,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                 : assignedVisibleModules.includes(sectionModuleKeys[section.id]))
           )
         : hasFullCompanyView
-          ? sections.filter((section) => section.id !== "platformAdministration")
+          ? sections.filter((section) => section.id !== "platformAdministration" && (section.id !== "companyAdministration" || canAdministerCompany))
           : sections.filter((section) =>
               section.id !== "platformAdministration" &&
               (section.id !== "companyAdministration" || canAdministerCompany) &&

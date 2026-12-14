@@ -353,7 +353,7 @@ def create_module(company_id: str, payload: ModuleCreate, db: Session = Depends(
 @router.delete("/companies/{company_id}/developer/modules/{module_id}", status_code=204)
 def archive_module(company_id: str, module_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in ADMIN_ROLES:
+    if member.role not in ADMIN_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Only the company owner/admin can archive modules")
     item = module_or_404(db, company_id, module_id)
     item.is_active = False
@@ -804,7 +804,7 @@ def decide_payroll_record(
 @router.delete("/companies/{company_id}/developer/modules/{module_id}/records/{record_id}", status_code=204)
 def delete_record(company_id: str, module_id: str, record_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     member = membership(db, company_id, user)
-    if member.role not in WRITE_ROLES:
+    if member.role not in WRITE_ROLES and not has_company_module_write_permission(db, company_id, "developer"):
         raise HTTPException(403, "Not allowed to delete records")
     item = db.scalar(select(CompanyCustomRecord).where(
         CompanyCustomRecord.id == record_id,

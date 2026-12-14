@@ -383,6 +383,35 @@ def test_sales_credit_note_requires_second_approval_and_posts_balanced_ar_journa
     statement = ar.customer_statement(ctx["company"].id, customer["id"], user=ctx["user"], db=ctx["db"])
     assert any(row["document_type"] == "credit_note" for row in statement["transactions"])
 
+    # A legacy posted reversal must release the old credit note's reserved capacity.
+    credit_journal = ctx["db"].get(JournalEntry, issued_credit["journal_entry_id"])
+    legacy_reversal = JournalEntry(
+        company_id=ctx["company"].id, period_id=ctx["period"].id,
+        entry_number="CN-LEGACY-REV-001", entry_date=date.today(),
+        description="Legacy credit-note reversal", currency="AED",
+        base_currency="AED", exchange_rate=Decimal("1"), status="posted",
+        reference_type="reversal", reference_id=credit_journal.id,
+        request_hash="b" * 64, created_by=approver.id,
+    )
+    ctx["db"].add(legacy_reversal)
+    ctx["db"].commit()
+    invoice_source = ctx["db"].get(ARInvoice, invoice["id"])
+    assert ar._posted_credit_note_amount(ctx["db"], ctx["company"].id, invoice_source.id) == Decimal("0")
+    assert Decimal(ar._invoice_out(ctx["db"], invoice_source)["outstanding_amount"]) == Decimal("210.0000")
+    aging = ar.receivables_aging(ctx["company"].id, as_of=date.today(), user=ctx["user"], db=ctx["db"])
+    assert aging["invoices"][0]["outstanding"] == "210.0000"
+    assert ar._reserved_credit_notes(ctx["db"], ctx["company"].id, invoice_source.id) == []
+    replacement = ar.create_credit_note(
+        ctx["company"].id,
+        ar.CreditNoteCreate(
+            invoice_id=invoice["id"], credit_note_number="CN-002",
+            credit_note_date=date.today(), reason="sales_return",
+            lines=[ar.CreditNoteLineInput(invoice_line_id=source_line.id, quantity=1)],
+        ),
+        ctx["user"], ctx["db"],
+    )
+    assert replacement["status"] == "draft"
+
 
 def test_credit_note_posting_rejects_modified_draft_journal(ar_context):
     ctx = ar_context

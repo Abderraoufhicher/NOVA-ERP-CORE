@@ -573,7 +573,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || isPlatformOwner) &&
-    (section.id !== "companyAdministration" || canAdministerCompany) &&
+    (section.id !== "companyAdministration" || canAdministerCompany || isPlatformOwner) &&
     (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewAllCompanyModules || canViewFinance)
   );
 

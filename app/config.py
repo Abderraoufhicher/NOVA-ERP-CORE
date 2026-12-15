@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     database_url: str = Field(min_length=1)
     secret_key: str = Field(min_length=32)
 
+    # API documentation is disabled by default; enable only in trusted non-production environments.
+    api_docs_enabled: bool = False
+
+
     access_token_expire_minutes: int = Field(
         default=60,
         ge=1,
@@ -46,6 +50,22 @@ class Settings(BaseSettings):
 
     # Platform owner receives company registration approval requests.
     nova_platform_owner_email: str | None = None
+
+    # Fail-closed opt-ins (default off). Direct company creation bypasses the
+    # platform-owner approval workflow, and open registration bypasses the
+    # create-a-company request flow; enable only deliberately (e.g. tests or
+    # a private single-tenant deployment), never merely because the owner
+    # email above is unset.
+    allow_direct_company_creation: bool = False
+    allow_open_registration: bool = False
+
+    # Mandatory TOTP MFA for privileged accounts (platform owner, delegated
+    # platform admins, company admins, HR and accounts managers). On by
+    # default; disabling is a deliberate, visible weakening of account
+    # security and should only be done temporarily (e.g. tests, or a
+    # break-glass recovery while re-enrolling a locked-out admin).
+    require_mfa_for_privileged_roles: bool = True
+
 
     # Brevo
     brevo_api_key: str | None = None

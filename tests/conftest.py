@@ -17,6 +17,14 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def enable_direct_company_creation_for_test_fixtures(monkeypatch):
+    """Allow fixture setup to create isolated companies; production stays disabled."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "allow_direct_company_creation", True)
+
+
+@pytest.fixture(autouse=True)
 def reset_in_process_api_rate_limit_between_tests():
     """Keep the production 60/minute policy while isolating test clients."""
     try:

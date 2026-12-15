@@ -630,7 +630,9 @@ async def upload_supplier_document(
     user: User = Depends(get_current_user),
 ):
     require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
-    get_supplier_or_404(db, company_id, supplier_id, for_update=True)
+    supplier = get_supplier_or_404(db, company_id, supplier_id, for_update=True)
+    if not supplier.is_active:
+        raise HTTPException(409, "Documents cannot be added to an inactive supplier")
     document_type = document_type.strip().lower()
     document_type = document_type.strip().lower()
     if document_type not in SUPPLIER_DOCUMENT_TYPES:

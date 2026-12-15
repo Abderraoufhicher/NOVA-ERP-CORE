@@ -2412,3 +2412,82 @@ def test_supplier_evidence_documents_are_company_scoped_validated_and_archivable
     assert client.get(base).json() == []
     assert client.get(f"{base}/{document['id']}/file").status_code == 404
 
+
+
+def test_project_team_member_can_submit_material_purchase_request(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+
+    project_response = client.post(
+        f"/procurement/companies/{company_id}/projects",
+        json={"code": "SITE-001", "name": "Sharjah Warehouse", "status": "active"},
+    )
+    assert project_response.status_code == 201, project_response.text
+    project = project_response.json()
+
+    employee_membership_id = add_membership(
+        active_user, company_id, user_two.id, "requester"
+    )
+    assignment_response = client.post(
+        f"/procurement/companies/{company_id}/projects/{project['id']}/members",
+        json={
+            "membership_id": employee_membership_id,
+            "project_role": "project_engineer",
+        },
+    )
+    assert assignment_response.status_code == 201, assignment_response.text
+
+    active_user["user"] = user_two
+    request_response = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json={
+            **purchase_request_payload("Materials for Sharjah Warehouse"),
+            "project_id": project["id"],
+        },
+    )
+    assert request_response.status_code == 201, request_response.text
+    assert request_response.json()["project_id"] == project["id"]
+    assert request_response.json()["project_name"] == "Sharjah Warehouse"
+
+
+def test_project_membership_rejects_cross_company_employee(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_one = create_company(client)
+    company_two = create_company(client)
+
+    project_response = client.post(
+        f"/procurement/companies/{company_one['id']}/projects",
+        json={"name": "Company One Project", "status": "planned"},
+    )
+    assert project_response.status_code == 201, project_response.text
+
+    foreign_membership_id = add_membership(
+        active_user, company_two["id"], user_two.id, "requester"
+    )
+    response = client.post(
+        f"/procurement/companies/{company_one['id']}/projects/{project_response.json()['id']}/members",
+        json={"membership_id": foreign_membership_id, "project_role": "project_engineer"},
+    )
+    assert response.status_code == 404
+
+
+def test_purchase_request_cannot_reference_another_company_project(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company_one = create_company(client)
+    company_two = create_company(client)
+
+    project_response = client.post(
+        f"/procurement/companies/{company_one['id']}/projects",
+        json={"name": "Private Project", "status": "active"},
+    )
+    assert project_response.status_code == 201, project_response.text
+
+    response = client.post(
+        f"/procurement/companies/{company_two['id']}/purchase-requests",
+        json={
+            **purchase_request_payload("Cross-company attempt"),
+            "project_id": project_response.json()["id"],
+        },
+    )
+    assert response.status_code == 404

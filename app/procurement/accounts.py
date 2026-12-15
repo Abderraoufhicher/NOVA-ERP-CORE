@@ -2522,13 +2522,29 @@ def prepare_installment_ledger_payment(
 ):
     """Prepare a draft payment journal for an externally paid installment awaiting ledger posting."""
     _member(db, company_id, user, MANAGER_ROLES)
+    # Keep the same lock order as invoice reversal and payment recording:
+    # posted supplier-invoice journal -> invoice -> installment. Locking the
+    # invoice first here can deadlock with reversal, or let a payment journal
+    # race past reversal's source-payment checks.
+    invoice_probe = db.scalar(select(AccountsInvoice).where(
+        AccountsInvoice.id == invoice_id,
+        AccountsInvoice.company_id == company_id,
+    ))
+    if invoice_probe is None:
+        raise HTTPException(404, "Invoice not found")
+    invoice_journal = db.scalar(select(JournalEntry).where(
+        JournalEntry.company_id == company_id,
+        JournalEntry.reference_type == "supplier_invoice",
+        JournalEntry.reference_id == invoice_id,
+        JournalEntry.status == "posted",
+    ).with_for_update())
+    if invoice_journal is None:
+        raise HTTPException(409, "Post the supplier invoice journal before preparing its payment journal")
     invoice = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id,
         AccountsInvoice.company_id == company_id,
     ).with_for_update())
-    if invoice is None:
-        raise HTTPException(404, "Invoice not found")
-    if invoice.status != "approved":
+    if invoice is None or invoice.status != "approved":
         raise HTTPException(409, "Only approved invoices can have payment journals")
     installment = db.scalar(select(AccountsInstallment).where(
         AccountsInstallment.id == installment_id,

@@ -509,13 +509,13 @@ def update_supplier(
 
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="At least one field must be provided",
         )
 
     if "name" in changes and changes["name"] is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Supplier name cannot be null",
         )
 
@@ -621,7 +621,7 @@ def list_supplier_contacts(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
+    require_membership(company_id, db, user, allowed_roles=READ_ROLES + ("requester",))
     get_supplier_or_404(db, company_id, supplier_id)
 
     statement = (
@@ -726,13 +726,13 @@ def update_supplier_contact(
 
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="At least one field must be provided",
         )
 
     if "name" in changes and changes["name"] is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Contact name cannot be null",
         )
 

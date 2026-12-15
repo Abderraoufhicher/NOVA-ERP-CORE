@@ -319,6 +319,7 @@ class PurchaseRequestItemCreate(BaseModel):
 class PurchaseRequestCreate(BaseModel):
     department: str | None = Field(default=None, max_length=120)
     project_name: str | None = Field(default=None, max_length=250)
+    project_id: str | None = Field(default=None, min_length=36, max_length=36)
     description: str | None = None
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
     required_date: datetime | None = None
@@ -374,6 +375,7 @@ class PurchaseRequestOut(BaseModel):
     requested_by: int
     department: str | None
     project_name: str | None = None
+    project_id: str | None = None
     description: str | None
     priority: str
     status: str

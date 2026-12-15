@@ -1,14 +1,34 @@
-const API_ORIGIN = "https://nova-api-xpv0.onrender.com";
+export async function onRequest({ request, env = {} }) {
+  const configuredOrigin = env.NOVA_API_ORIGIN;
+  if (!configuredOrigin) {
+    return Response.json(
+      { detail: "NOVA_API_ORIGIN is not configured for this deployment." },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+  }
 
-export async function onRequest({ request }) {
+  let targetOrigin;
+  try {
+    targetOrigin = new URL(configuredOrigin);
+  } catch {
+    return Response.json(
+      { detail: "NOVA_API_ORIGIN must be a valid absolute URL." },
+      { status: 500, headers: { "cache-control": "no-store" } },
+    );
+  }
+  if (targetOrigin.protocol !== "https:") {
+    return Response.json(
+      { detail: "NOVA_API_ORIGIN must use HTTPS." },
+      { status: 500, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   const incoming = new URL(request.url);
   const apiPath = incoming.pathname.slice("/api".length) || "/";
-  const target = new URL(API_ORIGIN);
-  target.pathname = apiPath.startsWith("/") ? apiPath : `/${apiPath}`;
-  target.search = incoming.search;
+  targetOrigin.pathname = apiPath.startsWith("/") ? apiPath : `/${apiPath}`;
+  targetOrigin.search = incoming.search;
 
   const headers = new Headers(request.headers);
-  // This is a server-to-server request; browser-origin CORS checks are not relevant.
   headers.delete("host");
   headers.delete("origin");
   headers.delete("referer");
@@ -24,7 +44,7 @@ export async function onRequest({ request }) {
   }
 
   try {
-    const upstream = await fetch(target.toString(), init);
+    const upstream = await fetch(targetOrigin.toString(), init);
     const responseHeaders = new Headers(upstream.headers);
     responseHeaders.delete("content-length");
     responseHeaders.delete("content-encoding");

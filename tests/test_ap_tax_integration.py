@@ -3678,3 +3678,36 @@ def test_company_full_viewer_can_read_cheque_request_history(ap_tax_context, mon
     result = accounts.list_cheque_requests(c["company"].id, c["db"], c["maker"])
 
     assert result == []
+
+def test_cheque_request_creator_cannot_approve_own_request(ap_tax_context):
+    context = ap_tax_context
+    invoice = context["invoice"]
+    request = ChequeRequest(
+        company_id=context["company"].id,
+        invoice_id=invoice.id,
+        request_number="CHQ-SELF-APPROVAL-TEST",
+        supplier_name_snapshot=context["supplier"].name,
+        invoice_number_snapshot=invoice.invoice_number,
+        amount=Decimal("10.0000"),
+        currency=invoice.currency,
+        reason="Supplier payment approval test",
+        status="pending_procurement_approval",
+        created_by=context["maker"].id,
+    )
+    context["db"].add(request)
+    context["db"].commit()
+
+    with pytest.raises(HTTPException) as forbidden:
+        accounts._review_cheque_request(
+            context["company"].id,
+            request.id,
+            accounts.ChequeRequestReview(note="Self approval attempt"),
+            context["db"],
+            context["maker"],
+            "approved",
+        )
+
+    assert forbidden.value.status_code == 403
+    context["db"].refresh(request)
+    assert request.status == "pending_procurement_approval"
+    assert request.reviewed_by is None

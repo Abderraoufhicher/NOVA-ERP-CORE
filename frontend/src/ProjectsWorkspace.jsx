@@ -184,7 +184,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
               </select>
               <button type="submit" disabled={busy || !assignment.membership_id}><Plus size={16} /> {t.assign}</button>
             </form>}
-            <div className="nova-projects-team"><h4>{t.team}</h4>{teamMembers.length ? teamMembers.map((member) => <div key={member.id}>{member.membership_id} · {t[member.project_role] || member.project_role}</div>) : <p>{t.teamEmpty}</p>}</div>
+            <div className="nova-projects-team"><h4>{t.team}</h4>{teamMembers.length ? teamMembers.map((member) => <div key={member.id}>{member.member_name || member.member_email || member.membership_id} · {t[member.project_role] || member.project_role}</div>) : <p>{t.teamEmpty}</p>}</div>
             <div className="nova-projects-costs"><h4>{t.costSummary}</h4><p>{t.committed}</p>{(costSummary?.committed_purchase_orders || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<p>{t.received}</p>{(costSummary?.received_merchandise_value || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}</div>
             <form onSubmit={submitMaterial} className="nova-projects-form">
               <h4><ClipboardList size={17} /> {t.request}</h4>

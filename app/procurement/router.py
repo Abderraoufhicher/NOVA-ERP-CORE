@@ -632,6 +632,7 @@ async def upload_supplier_document(
     require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
     get_supplier_or_404(db, company_id, supplier_id, for_update=True)
     document_type = document_type.strip().lower()
+    document_type = document_type.strip().lower()
     if document_type not in SUPPLIER_DOCUMENT_TYPES:
         raise HTTPException(422, "Unsupported supplier document type")
     content_type = (file.content_type or "").lower().strip()

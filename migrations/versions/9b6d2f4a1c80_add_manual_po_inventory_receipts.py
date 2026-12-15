@@ -1,6 +1,7 @@
 """Add receipt storage for manual purchase orders."""
 
 from alembic import op
+import sqlalchemy as sa
 
 from app.db import Base
 from app.procurement import inventory_models  # noqa: F401

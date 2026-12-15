@@ -475,7 +475,8 @@ def _refresh_invoice_line_match(
 ) -> None:
     tolerance = Decimal("0.01")
     subtotal = sum((Decimal(str(line.line_subtotal)) for line in invoice_lines), Decimal("0"))
-    tax = sum((Decimal(str(line.tax_amount)) for line in invoice_lines), Decimal("0"))
+    tax = sum((Decimal(str(line.tax_amount)) for line in invoice_lines
+               if line.tax_treatment not in {"withholding", "reverse_charge"}), Decimal("0"))
     total = sum((Decimal(str(line.line_total)) for line in invoice_lines), Decimal("0"))
     if (
         abs(subtotal - Decimal(str(row.subtotal))) > tolerance
@@ -500,6 +501,7 @@ def _refresh_invoice_line_match(
                 snapshot_base = Decimal(str(tax_snapshot["taxable_base"]))
                 snapshot_tax = Decimal(str(tax_snapshot["tax_amount"]))
                 snapshot_gross = Decimal(str(tax_snapshot["gross_amount"]))
+                snapshot_payable = Decimal(str(tax_snapshot.get("amount_due", snapshot_gross)))
                 price_inclusive = bool(tax_snapshot["price_inclusive"])
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
                 row.match_status = "exception"
@@ -508,7 +510,7 @@ def _refresh_invoice_line_match(
             if (
                 abs(snapshot_base - Decimal(str(line.line_subtotal))) > tolerance
                 or abs(snapshot_tax - Decimal(str(line.tax_amount))) > tolerance
-                or abs(snapshot_gross - Decimal(str(line.line_total))) > tolerance
+                or abs(snapshot_payable - Decimal(str(line.line_total))) > tolerance
                 or (
                     price_inclusive
                     and abs(snapshot_gross - gross_consideration) > tolerance
@@ -526,8 +528,10 @@ def _refresh_invoice_line_match(
         # Withholding and reverse-charge amounts are settled outside the
         # supplier consideration; they must not increase the invoice line payable.
         non_consideration_tax = line.tax_treatment in {"withholding", "reverse_charge"}
-        expected_line_total = Decimal(str(line.line_subtotal)) + (
-            Decimal("0") if non_consideration_tax else Decimal(str(line.tax_amount))
+        expected_line_total = (
+            Decimal(str(line.line_subtotal))
+            + (Decimal("0") if non_consideration_tax else Decimal(str(line.tax_amount)))
+            - Decimal(str(line.withholding_amount or 0))
         )
         if abs(expected_line_total - Decimal(str(line.line_total))) > tolerance:
             row.match_status = "exception"
@@ -1378,14 +1382,14 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
             except ValueError as exc:
                 raise HTTPException(422, str(exc))
             line_subtotal = Decimal(result["taxable_base"])
-            # Withholding and reverse-charge tax are assessed separately from
-            # the supplier's invoice consideration. They must not be added to
-            # the invoice tax total; withholding reduces the payable amount,
-            # while reverse charge leaves the supplier payable unchanged.
-            if code.treatment in {"withholding", "reverse_charge"}:
-                line_tax = Decimal("0")
-            else:
-                line_tax = Decimal(result["tax_amount"])
+            # Keep the assessed tax on the line for tax reporting and posting.
+            # Withholding and reverse-charge amounts are excluded from the
+            # supplier invoice tax header; withholding reduces the cash payable.
+            line_tax = Decimal(result["tax_amount"])
+            invoice_tax_component = (
+                Decimal("0") if code.treatment in {"withholding", "reverse_charge"}
+                else line_tax
+            )
             line_total = Decimal(result["amount_due"])
             recoverable = Decimal(result["recoverable_tax_amount"])
             nonrecoverable = Decimal(result["nonrecoverable_tax_amount"])
@@ -1425,8 +1429,9 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
             line_subtotal = raw_amount
             line_tax = line.tax_amount.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
             line_total = line_subtotal + line_tax
+            invoice_tax_component = line_tax
         subtotal_sum += line_subtotal
-        tax_sum += line_tax
+        tax_sum += invoice_tax_component
         total_sum += line_total
         prepared.append(AccountsInvoiceLine(
             company_id=company_id, invoice_id=invoice.id,

@@ -132,16 +132,16 @@ def upgrade():
             op.create_foreign_key(name, "procurement_receipt_inspections", remote_table, local, remote, ondelete="RESTRICT")
 
     indexes = {item["name"] for item in sa.inspect(bind).get_indexes("procurement_receipt_inspections")}
-    if "ix_procurement_receipt_inspections_manual_purchase_order_id" not in indexes:
-        op.create_index("ix_procurement_receipt_inspections_manual_purchase_order_id", "procurement_receipt_inspections", ["manual_purchase_order_id"])
-    if "ix_procurement_receipt_inspections_manual_purchase_order_item_id" not in indexes:
-        op.create_index("ix_procurement_receipt_inspections_manual_purchase_order_item_id", "procurement_receipt_inspections", ["manual_purchase_order_item_id"])
+    if "ix_pri_manual_po_id" not in indexes:
+        op.create_index("ix_pri_manual_po_id", "procurement_receipt_inspections", ["manual_purchase_order_id"])
+    if "ix_pri_manual_po_item_id" not in indexes:
+        op.create_index("ix_pri_manual_po_item_id", "procurement_receipt_inspections", ["manual_purchase_order_item_id"])
 
 
 def downgrade():
     bind = op.get_bind()
     indexes = {item["name"] for item in sa.inspect(bind).get_indexes("procurement_receipt_inspections")}
-    for name in ("ix_procurement_receipt_inspections_manual_purchase_order_item_id", "ix_procurement_receipt_inspections_manual_purchase_order_id"):
+    for name in ("ix_pri_manual_po_item_id", "ix_pri_manual_po_id"):
         if name in indexes:
             op.drop_index(name, table_name="procurement_receipt_inspections")
     for name in (

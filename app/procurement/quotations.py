@@ -854,12 +854,17 @@ def _profile_out(profile: ProcurementScoringProfile) -> dict:
     }
 
 
-def _set_default_profile(db: Session, company_id: str, profile_id: str | None):
-    # Serialize default changes on the company row to avoid concurrent
-    # requests leaving multiple default profiles for the same tenant.
+def _lock_scoring_company(db: Session, company_id: str):
+    # All profile writes lock the tenant row first, giving every write path
+    # the same lock order and preventing competing default changes/deadlocks.
     company = db.scalar(select(Company).where(Company.id == company_id).with_for_update())
     if company is None:
         raise HTTPException(404, "Company not found")
+    return company
+
+
+def _set_default_profile(db: Session, company_id: str, profile_id: str | None):
+    _lock_scoring_company(db, company_id)
     profiles = db.scalars(
         select(ProcurementScoringProfile)
         .where(ProcurementScoringProfile.company_id == company_id)
@@ -895,6 +900,7 @@ def create_quotation_scoring_profile(
     user: User = Depends(get_current_user),
 ):
     _profile_manager(db, company_id, user)
+    _lock_scoring_company(db, company_id)
     weights = {key: str(value) for key, value in payload.weights.model_dump().items()}
     profile = ProcurementScoringProfile(
         company_id=company_id,
@@ -925,6 +931,7 @@ def update_quotation_scoring_profile(
     user: User = Depends(get_current_user),
 ):
     _profile_manager(db, company_id, user)
+    _lock_scoring_company(db, company_id)
     profile = db.scalar(
         select(ProcurementScoringProfile).where(
             ProcurementScoringProfile.company_id == company_id,
@@ -964,6 +971,7 @@ def set_default_quotation_scoring_profile(
     user: User = Depends(get_current_user),
 ):
     _profile_manager(db, company_id, user)
+    _lock_scoring_company(db, company_id)
     profile = db.scalar(
         select(ProcurementScoringProfile).where(
             ProcurementScoringProfile.company_id == company_id,
@@ -986,6 +994,7 @@ def delete_quotation_scoring_profile(
     user: User = Depends(get_current_user),
 ):
     _profile_manager(db, company_id, user)
+    _lock_scoring_company(db, company_id)
     profile = db.scalar(
         select(ProcurementScoringProfile).where(
             ProcurementScoringProfile.company_id == company_id,

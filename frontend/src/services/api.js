@@ -370,6 +370,41 @@ export async function mrpRecommendationAction(companyId, recommendationId, paylo
 }
 export async function getManufacturingCapacity(companyId, filters = {}) { return request(withQuery(manufacturingPath(companyId, "/capacity"), filters)); }
 
+
+export async function getProductionOrder(companyId, orderId) {
+  return request(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}`));
+}
+export async function productionOrderAction(companyId, orderId, action, payload = {}) {
+  const allowed = new Set(["plan", "approve", "return-to-draft", "start", "notify-delay", "release", "complete", "close", "cancel", "reopen"]);
+  if (!allowed.has(action)) throw new Error("Unsupported production-order action.");
+  return postJson(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/${action}`), payload);
+}
+export async function listMaterialTransactions(companyId, orderId, filters = {}) {
+  return request(withQuery(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/material-transactions`), filters));
+}
+export async function createMaterialTransaction(companyId, orderId, payload) {
+  return postJson(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/material-transactions`), payload);
+}
+export async function productionOperationAction(companyId, orderId, operationId, action, payload = {}) {
+  if (!["start", "pause", "complete"].includes(action)) throw new Error("Unsupported production-operation action.");
+  return postJson(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/operations/${encodeURIComponent(operationId)}/${action}`), payload);
+}
+export async function listProductionTimeEntries(companyId, orderId, filters = {}) {
+  return request(withQuery(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/time-entries`), filters));
+}
+export async function createProductionTimeEntry(companyId, orderId, operationId, payload) {
+  return postJson(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/operations/${encodeURIComponent(operationId)}/time-entries`), payload);
+}
+export async function listFinishedGoodsReceipts(companyId, orderId, filters = {}) {
+  return request(withQuery(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/finished-goods-receipts`), filters));
+}
+export async function createFinishedGoodsReceipt(companyId, orderId, payload) {
+  return postJson(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/finished-goods-receipts`), payload);
+}
+export async function postProductionAccounting(companyId, orderId) {
+  return postJson(manufacturingPath(companyId, `/production-orders/${encodeURIComponent(orderId)}/accounting/post`), {});
+}
+
 // Quality
 export async function getQualityInspections(companyId, filters = {}) { return request(withQuery(qualityPath(companyId, "/inspections"), filters)); }
 export async function createQualityInspection(companyId, payload) { return postJson(qualityPath(companyId, "/inspections"), payload); }

@@ -1084,6 +1084,86 @@ def test_inventory_settlement_source_fields_use_the_matching_invoice_line():
     assert error.value.status_code == 409
 
 
+
+def test_supplier_invoice_reversal_retires_grni_settlement_only_when_posted(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    db, company, maker = c["db"], c["company"], c["maker"]
+    c["invoice"].status = "approved"
+    invoice_line = accounts._persist_invoice_lines(
+        db, company.id, c["invoice"],
+        accounts.InvoiceLinesCreate(lines=[accounts.InvoiceLineInput(
+            manual_purchase_order_item_id=c["po_line"].id,
+            quantity=Decimal("2"), unit="hour", unit_price=Decimal("50"),
+            tax_code_id=c["code"].id,
+        )]),
+    )[0]
+    item = InventoryItem(
+        company_id=company.id, sku="REV-GRNI-ITEM", name="GRNI reversal item",
+        unit="EA", minimum_stock=Decimal("0"), tracking_mode="none",
+        created_by=maker.id, is_active=True,
+    )
+    period = FiscalPeriod(
+        company_id=company.id, name="FY-GRNI-REVERSAL",
+        start_date=date.today() - timedelta(days=1),
+        end_date=date.today() + timedelta(days=1), status="open",
+    )
+    db.add_all([item, period])
+    db.flush()
+
+    original = JournalEntry(
+        company_id=company.id, period_id=period.id,
+        entry_number="JE-GRNI-REVERSAL-SOURCE", entry_date=date.today(),
+        description="Posted supplier invoice for GRNI reversal test",
+        currency="AED", base_currency="AED", exchange_rate=Decimal("1"),
+        status="posted", reference_type="supplier_invoice",
+        reference_id=c["invoice"].id, idempotency_key="grni-reversal-source",
+        request_hash="a" * 64, created_by=maker.id,
+    )
+    db.add(original)
+    db.flush()
+    db.add_all([
+        JournalLine(
+            company_id=company.id, entry_id=original.id, account_id=c["cost"].id,
+            description="Supplier invoice cost", debit=Decimal("100"),
+            credit=Decimal("0"), base_debit=Decimal("100"), base_credit=Decimal("0"),
+        ),
+        JournalLine(
+            company_id=company.id, entry_id=original.id, account_id=c["payable"].id,
+            description="Supplier payable", debit=Decimal("0"),
+            credit=Decimal("100"), base_debit=Decimal("0"), base_credit=Decimal("100"),
+        ),
+    ])
+    settlement = InventoryInvoiceCostSettlement(
+        company_id=company.id, invoice_id=c["invoice"].id,
+        invoice_line_id=invoice_line.id, po_line_id=c["po_line"].id,
+        manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id,
+        item_id=item.id, quantity=Decimal("2"), currency="AED",
+        exchange_rate=Decimal("1"), receipt_cost_allocations=[],
+        grni_amount_base=Decimal("100"), invoice_amount_base=Decimal("100"),
+        price_variance_base=Decimal("0"), journal_entry_id=original.id,
+        created_by=maker.id,
+    )
+    db.add(settlement)
+    db.commit()
+
+    reversal = general_ledger.reverse_entry(
+        company.id, original.id,
+        general_ledger.ReverseEntryInput(
+            period_id=period.id, entry_date=date.today(),
+        ),
+        maker, db,
+    )
+    assert reversal["status"] == "draft"
+    db.refresh(settlement)
+    assert settlement.is_reversed is False
+
+    general_ledger.post_entry(company.id, reversal["id"], maker, db)
+    db.refresh(settlement)
+    db.refresh(c["invoice"])
+    assert settlement.is_reversed is True
+    assert c["invoice"].status == "reversed"
+
 def test_ap_base_currency_balancing_preserves_existing_credit_components():
     lines = [
         {"base_debit": Decimal("0.7500"), "base_credit": Decimal("0")},

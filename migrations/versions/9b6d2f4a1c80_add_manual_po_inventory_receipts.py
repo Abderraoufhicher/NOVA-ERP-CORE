@@ -31,6 +31,18 @@ def upgrade():
                 batch.create_unique_constraint("uq_inventory_warehouse_company_id", ["company_id", "id"])
         else:
             op.create_unique_constraint("uq_inventory_warehouse_company_id", "inventory_warehouses", ["company_id", "id"])
+    # The projects table is introduced by the later Project Management
+    # migration. Create the legacy receipt tables without this one deferred
+    # composite FK; pm20261215b installs it after projects exists.
+    import sqlalchemy as sa
+    receipt_table = Base.metadata.tables["manual_inventory_receipts"]
+    for constraint in list(receipt_table.constraints):
+        if isinstance(constraint, sa.ForeignKeyConstraint) and any(
+            element.column.table.name == "projects"
+            for element in constraint.elements
+        ):
+            receipt_table.constraints.remove(constraint)
+
     Base.metadata.create_all(
         bind=bind,
         tables=[Base.metadata.tables[name] for name in TABLES],

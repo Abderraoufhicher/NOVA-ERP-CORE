@@ -1542,6 +1542,31 @@ export default function InventoryWorkspace({ company, language = "ar", currentUs
     }
   }
 
+
+  async function updateSupplierReturn(inspection, status) {
+    const payload = { status };
+    if (status === "resolved") {
+      const reference = window.prompt(t.resolutionReference);
+      if (!reference?.trim()) return;
+      const note = window.prompt(t.resolutionNote);
+      if (!note?.trim()) return;
+      payload.resolution_reference = reference.trim();
+      payload.resolution_note = note.trim();
+    }
+    setReturnSavingId(inspection.id);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await updateSupplierReturnStatus(company.id, inspection.id, payload);
+      setSupplierReturns(current => current.map(row => row.id === saved.id ? saved : row));
+      setNotice(t.returnUpdated);
+    } catch (err) {
+      setError(err.message || t.error);
+    } finally {
+      setReturnSavingId("");
+    }
+  }
+
   function printSelectedReceipt(autoPrint) {
     if (!selectedReceipt) return;
     openDocumentWindow({

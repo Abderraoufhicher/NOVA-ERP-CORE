@@ -3750,7 +3750,12 @@ def _cheque_out(db: Session, row: ChequeRequest):
 @router.post("/cheque-requests/{request_id}/attachment", status_code=201)
 async def upload_cheque_request_attachment(company_id: str, request_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _cheque_member(db, company_id, user, CHEQUE_CREATE_ROLES)
-    row = db.scalar(select(ChequeRequest).where(ChequeRequest.id == request_id, ChequeRequest.company_id == company_id))
+    # Serialize attachment upload with procurement review so a file cannot be
+    # attached after the request has already been approved or rejected.
+    row = db.scalar(select(ChequeRequest).where(
+        ChequeRequest.id == request_id,
+        ChequeRequest.company_id == company_id,
+    ).with_for_update())
     if row is None:
         raise HTTPException(404, "Cheque request not found")
     if row.created_by != user.id or row.status != "pending_procurement_approval":

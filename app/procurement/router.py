@@ -1018,6 +1018,8 @@ def approve_purchase_request(company_id: str, request_id: str, db: Session = Dep
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
+    if request.requested_by == user.id:
+        raise HTTPException(status_code=403, detail="The requester cannot approve their own purchase request")
     if request.status == "pending_approval":
         _decide_purchase_request_step(db, request, user, membership, "approved")
     elif request.status == "submitted":
@@ -1041,6 +1043,8 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
+    if request.requested_by == user.id:
+        raise HTTPException(status_code=403, detail="The requester cannot reject their own purchase request")
     if request.status == "pending_approval":
         _decide_purchase_request_step(db, request, user, membership, "rejected", reason)
     elif request.status == "submitted":

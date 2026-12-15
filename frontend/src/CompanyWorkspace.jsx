@@ -1,5 +1,4 @@
 
-import "./design-system/nova-workspace.css";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Building2,
@@ -15,10 +14,6 @@ import {
   MoreHorizontal,
   X,
   FileCheck,
-  Factory,
-  ClipboardCheck,
-  Headset,
-  ShoppingCart,
   Calculator,
   Scale,
   CalendarCheck,
@@ -29,29 +24,35 @@ import {
   Bot,
   LayoutDashboard,
   BarChart3,
+  FolderKanban,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Minus,
   Maximize2,
   Minimize2,
+  Star,
+  Factory,
+  LifeBuoy,
 } from "lucide-react";
 
-import { getCompanies, createCompany } from "./services/api";
+import { getCompanies, createCompany, getFavorites, addFavorite, removeFavorite } from "./services/api";
 const EmployeeManagement = lazy(() => import("./EmployeeManagement"));
 const CompanyAdministration = lazy(() => import("./CompanyAdministration"));
 const PlatformAdministration = lazy(() => import("./PlatformAdministration"));
 const InventoryWorkspace = lazy(() => import("./InventoryWorkspace"));
-const ManufacturingWorkspace = lazy(() => import("./ManufacturingWorkspace"));
-const QualityWorkspace = lazy(() => import("./QualityWorkspace"));
-const CustomerServiceWorkspace = lazy(() => import("./CustomerServiceWorkspace"));
-const FixedAssetsWorkspace = lazy(() => import("./FixedAssetsWorkspace"));
 const PurchaseOrdersDirectory = lazy(() => import("./PurchaseOrdersDirectory"));
 const AccountsWorkspace = lazy(() => import("./AccountsWorkspace"));
 const GeneralLedgerWorkspace = lazy(() => import("./GeneralLedgerWorkspace"));
 const AccountsReceivableWorkspace = lazy(() => import("./AccountsReceivableWorkspace"));
 const SalesWorkspace = lazy(() => import("./SalesWorkspace"));
 const ProjectsWorkspace = lazy(() => import("./ProjectsWorkspace"));
+const FixedAssetsWorkspace = lazy(() => import("./FixedAssetsWorkspace"));
+const QualityWorkspace = lazy(() => import("./QualityWorkspace"));
+const ManufacturingWorkspace = lazy(() => import("./ManufacturingWorkspace"));
+const CustomerServiceWorkspace = lazy(() => import("./CustomerServiceWorkspace"));
+const OperationsExtrasWorkspace = lazy(() => import("./OperationsExtrasWorkspace"));
+const PlatformWorkspace = lazy(() => import("./PlatformWorkspace"));
 const BankingWorkspace = lazy(() => import("./BankingWorkspace"));
 const PayrollExpensesWorkspace = lazy(() => import("./PayrollExpensesWorkspace"));
 const OpeningBalancesWorkspace = lazy(() => import("./OpeningBalancesWorkspace"));
@@ -71,8 +72,6 @@ const ChequeRequestsWorkspace = lazy(() => import("./ChequeRequestsWorkspace"));
 const PaymentTermsWorkspace = lazy(() => import("./PaymentTermsWorkspace"));
 const ProcurementReports = lazy(() => import("./ProcurementReports"));
 const SupplierQuotationsDirectory = lazy(() => import("./SupplierQuotationsDirectory"));
-const AccountingAIAuditPanel = lazy(() => import("./AccountingAIAuditPanel"));
-const AwardsWorkspace = lazy(() => import("./AwardsWorkspace"));
 import { NOVA_COMMON_TRANSLATIONS, NOVA_WORKSPACE_TITLES } from "./i18n/common";
 
 const translations = {
@@ -99,9 +98,16 @@ const translations = {
     supplierQuotations: "عروض أسعار الموردين",
     vendors: "الموردون",
     accounts: "الحسابات",
-    sales: "المبيعات", projects: "إدارة المشاريع", fixedAssets: "الأصول الثابتة", quality: "إدارة الجودة", manufacturing: "التصنيع", customerService: "خدمة العملاء",
     generalLedger: "دفتر الأستاذ العام",
     receivables: "العملاء والذمم المدينة",
+    sales: "المبيعات",
+    projects: "المشاريع وضبط التكاليف",
+    fixedAssets: "الأصول الثابتة والذمم",
+    quality: "إدارة الجودة",
+    manufacturing: "التصنيع",
+    customerService: "خدمة العملاء",
+    operationsExtras: "عمليات إضافية",
+    supportPlatform: "الدعم والمنصة",
     banking: "الحسابات البنكية والتسوية",
     payrollExpenses: "الرواتب ومصروفات الموظفين",
     openingBalances: "الأرصدة الافتتاحية",
@@ -118,7 +124,6 @@ const translations = {
     dashboard: "لوحة التحكم",
     employees: "الموظفون",
     humanResources: "الموارد البشرية",
-    companyModules: "وحدات الشركة المخصصة",
     inventory: "المخزون",
     items: "المواد",
     procurementReports: "تقارير المشتريات",
@@ -166,9 +171,16 @@ const translations = {
     supplierQuotations: "Offres des fournisseurs",
     vendors: "Fournisseurs",
     accounts: "Comptabilité",
-    sales: "Ventes", projects: "Gestion de projets", fixedAssets: "Immobilisations", quality: "Gestion de la qualité", manufacturing: "Fabrication", customerService: "Service client",
     generalLedger: "Grand livre général",
     receivables: "Clients et comptes clients",
+    sales: "Ventes",
+    projects: "Projets et coûts",
+    fixedAssets: "Immobilisations et dettes",
+    quality: "Gestion de la qualité",
+    manufacturing: "Fabrication",
+    customerService: "Service client",
+    operationsExtras: "Opérations complémentaires",
+    supportPlatform: "Support et plateforme",
     banking: "Banques et rapprochement",
     payrollExpenses: "Paie et frais des employés",
     openingBalances: "Soldes d’ouverture",
@@ -185,7 +197,6 @@ const translations = {
     dashboard: "Tableau de bord",
     employees: "Employés",
     humanResources: "Ressources humaines",
-    companyModules: "Modules personnalisés de l’entreprise",
     inventory: "Stocks",
     items: "Articles",
     procurementReports: "Rapports des achats",
@@ -233,9 +244,16 @@ const translations = {
     supplierQuotations: "Supplier Quotations",
     vendors: "Vendors",
     accounts: "Accounts",
-    sales: "Sales", projects: "Project Management", fixedAssets: "Fixed Assets", quality: "Quality Management", manufacturing: "Manufacturing", customerService: "Customer Service",
     generalLedger: "General Ledger",
     receivables: "Customers & Receivables",
+    sales: "Sales",
+    projects: "Projects & Cost Control",
+    fixedAssets: "Fixed Assets & Payables",
+    quality: "Quality Management",
+    manufacturing: "Manufacturing",
+    customerService: "Customer Service",
+    operationsExtras: "Operations Extras",
+    supportPlatform: "Support & Platform",
     banking: "Banking & Reconciliation",
     payrollExpenses: "Payroll & Employee Expenses",
     openingBalances: "Opening Balances",
@@ -252,7 +270,6 @@ const translations = {
     dashboard: "Dashboard",
     employees: "Employees",
     humanResources: "Human Resources",
-    companyModules: "Custom Company Modules",
     inventory: "Inventory",
     items: "Items",
     procurementReports: "Procurement Reports",
@@ -315,13 +332,6 @@ const currencies = [
   ["USD", "USD — US Dollar"],
 ];
 
-
-const EXTRA_SECTION_LABELS = {
-  ar: { sales: "المبيعات", projects: "المشاريع وضبط التكاليف", awards: "قرارات الترسية", companyModules: "وحدات الشركة", production: "الإنتاج", quality: "إدارة الجودة", customerService: "خدمة العملاء", accountingAIAudit: "التدقيق المحاسبي بالذكاء الاصطناعي" },
-  fr: { sales: "Ventes", projects: "Projets et coûts", awards: "Décisions d’attribution", companyModules: "Modules de l’entreprise", production: "Production", quality: "Gestion de la qualité", customerService: "Service client", accountingAIAudit: "Audit comptable IA" },
-  en: { sales: "Sales", projects: "Projects & Cost Control", awards: "Award Decisions", companyModules: "Company Modules", production: "Production", quality: "Quality Management", customerService: "Customer Service", accountingAIAudit: "AI Accounting Audit" },
-};
-
 const sections = [
   { id: "dashboard", icon: LayoutDashboard, label: "dashboard", mobile: true },
   { id: "copilot", icon: Bot, label: "copilot", mobile: true },
@@ -355,14 +365,6 @@ const sections = [
     label: "supplierQuotations",
     mobile: false,
   },
-  { id: "awards", icon: FileCheck, label: "awards", mobile: false },
-  { id: "companyModules", icon: Boxes, label: "companyModules", mobile: false },
-  { id: "projects", icon: Building2, label: "projects", mobile: false },
-  { id: "fixedAssets", icon: Calculator, label: "fixedAssets", mobile: false },
-  { id: "production", icon: Factory, label: "production", mobile: false },
-  { id: "quality", icon: ClipboardCheck, label: "quality", mobile: false },
-  { id: "customerService", icon: Headset, label: "customerService", mobile: false },
-  { id: "sales", icon: ShoppingCart, label: "sales", mobile: false },
   {
     id: "purchaseOrders",
     icon: FileCheck,
@@ -377,7 +379,6 @@ const sections = [
   },
   { id: "procurementReports", icon: BarChart3, label: "procurementReports", mobile: false },
   { id: "agentReports", icon: BarChart3, label: "agentReports", mobile: false },
-  { id: "accountingAIAudit", icon: ShieldCheck, label: "accountingAIAudit", mobile: false },
   { id: "paymentTerms", icon: FileText, label: "paymentTerms", mobile: false },
   {
     id: "accounts",
@@ -395,6 +396,54 @@ const sections = [
     id: "receivables",
     icon: Users,
     label: "receivables",
+    mobile: false,
+  },
+  {
+    id: "sales",
+    icon: FileCheck,
+    label: "sales",
+    mobile: false,
+  },
+  {
+    id: "projects",
+    icon: FolderKanban,
+    label: "projects",
+    mobile: false,
+  },
+  {
+    id: "fixedAssets",
+    icon: Calculator,
+    label: "fixedAssets",
+    mobile: false,
+  },
+  {
+    id: "quality",
+    icon: ShieldCheck,
+    label: "quality",
+    mobile: false,
+  },
+  {
+    id: "manufacturing",
+    icon: Factory,
+    label: "manufacturing",
+    mobile: false,
+  },
+  {
+    id: "customerService",
+    icon: LifeBuoy,
+    label: "customerService",
+    mobile: false,
+  },
+  {
+    id: "operationsExtras",
+    icon: ShieldCheck,
+    label: "operationsExtras",
+    mobile: false,
+  },
+  {
+    id: "supportPlatform",
+    icon: ShieldCheck,
+    label: "supportPlatform",
     mobile: false,
   },
   {
@@ -468,10 +517,10 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "projects", "fixedAssets", "production", "quality", "customerService", "sales", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "accounts", "generalLedger", "receivables", "sales", "projects", "fixedAssets", "quality", "manufacturing", "customerService", "operationsExtras", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
-  { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
-  { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
+  { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "procurementReports"] },
+  { id: "platform", label: "platform", sections: ["supportPlatform", "email", "developer", "companyAdministration", "platformAdministration"] },
 ];
 
 const workspaceGroupLabels = {
@@ -559,6 +608,34 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(Boolean(openCreateOnMount));
+  const [favorites, setFavorites] = useState([]);
+
+  useEffect(() => {
+    if (!selectedId) { setFavorites([]); return; }
+    let cancelled = false;
+    getFavorites(selectedId)
+      .then((rows) => { if (!cancelled) setFavorites(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (!cancelled) setFavorites([]); });
+    return () => { cancelled = true; };
+  }, [selectedId]);
+
+  async function toggleFavorite(section) {
+    if (!selectedId) return;
+    const existing = favorites.find((row) => row.screen_key === section.id);
+    try {
+      if (existing) {
+        await removeFavorite(selectedId, existing.id);
+        setFavorites((rows) => rows.filter((row) => row.id !== existing.id));
+      } else {
+        const created = await addFavorite(selectedId, {
+          screen_key: section.id,
+          label: t[section.label] || section.id,
+          sort_order: favorites.length,
+        });
+        setFavorites((rows) => [...rows, created]);
+      }
+    } catch { /* favorites are best-effort UI state */ }
+  }
 
   const selectedCompany = companies.find(
     (company) => String(company.id) === String(selectedId)
@@ -575,34 +652,47 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     (membership) => String(membership.company_id) === String(selectedId) && membership.is_active
   )?.role || "viewer";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
-  const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  // Keep the workspace navigation aligned with the backend permission matrix.
-  // These checks only control visibility; every API continues to enforce its own
-  // authorization and tenant scoping.
-  const canViewSales = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_planner", "project_manager", "sales_manager", "sales_user"].includes(currentMembershipRole);
-  const canViewProjects = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "employee", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "production_manager", "project_engineer", "project_manager", "quality_manager", "sales_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
-  const canViewFixedAssets = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "finance_manager", "general_manager", "internal_auditor"].includes(currentMembershipRole);
-  const canViewQuality = ["board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
-  const canViewManufacturing = ["board_member", "company_admin", "company_admin_limited", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_operator", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "sales_manager", "sales_user", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
-  const canViewCustomerService = ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "production_manager", "quality_manager", "quality_user", "sales_manager", "sales_user"].includes(currentMembershipRole);
-  const canViewInventory = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_operator", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "sales_manager", "sales_user", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
-  const canViewProcurement = ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "project_manager", "quality_manager"].includes(currentMembershipRole);
-  const canViewEmployees = ["company_admin", "company_admin_limited", "hr_manager", "procurement_manager"].includes(currentMembershipRole);
+  const canViewFinance = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
+  const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "production_manager", "production_planner", "customer_service_manager", "customer_service_agent", "project_manager"].includes(currentMembershipRole);
+  // Projects read roles from the permission matrix (HR/sales_user/etc. excluded).
+  const canViewFixedAssets = ["company_admin", "company_admin_limited", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
+  // Quality read roles from the permission matrix (sales/HR excluded).
+  const canViewQuality = ["company_admin", "company_admin_limited", "general_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  // Project Management: matrix projects-read, incl. scoped engineer/
+  // employee (assigned projects only) and warehouse (quantities only).
+  const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "accounts_manager", "accounts_clerk", "sales_manager", "quality_manager", "production_manager", "project_manager", "project_engineer", "warehouse_manager", "warehouse_user", "employee"].includes(currentMembershipRole);
+  // Manufacturing/customer-service read roles from the permission matrix.
+  const canViewManufacturing = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  // Procurement nav: matrix procurement-read intersected with the
+  // backend commercial READ_ROLES, so no shown section 403s on load
+  // (viewer/requester/warehouse_manager/production_manager have matrix
+  // read but no backend commercial access; accounts_clerk is the reverse).
+  const canViewProcurement = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
+  // Inventory nav: backend INVENTORY_READ_ROLES = matrix inventory-read
+  // union procurement READ_ROLES, minus viewer (accounts_clerk included).
+  const canViewInventory = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_clerk", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  // Employees: membership managers plus hr_manager (read-only member list).
+  const canViewEmployees = ["company_admin", "company_admin_limited", "procurement_manager", "hr_manager"].includes(currentMembershipRole);
+  // Human Resources holds sensitive HR/payroll registers; the backend
+  // restricts them to company_admin/hr_manager, so nav matches that
+  // (narrower than matrix hr-read) instead of showing a 403 page.
   const canViewHumanResources = ["company_admin", "hr_manager"].includes(currentMembershipRole);
+  const canViewCustomerService = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "customer_service_manager", "customer_service_agent"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
     (section.id !== "companyAdministration" || canAdministerCompany) &&
+    (!["accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance) &&
+    (section.id !== "sales" || canViewSales) &&
     (section.id !== "projects" || canViewProjects) &&
     (section.id !== "fixedAssets" || canViewFixedAssets) &&
-    (section.id !== "sales" || canViewSales) &&
     (section.id !== "quality" || canViewQuality) &&
-    (section.id !== "production" || canViewManufacturing) &&
+    (section.id !== "manufacturing" || canViewManufacturing) &&
     (section.id !== "customerService" || canViewCustomerService) &&
+    (!["vendors", "supplierQuotations", "purchaseOrders", "items", "paymentTerms", "procurementReports"].includes(section.id) || canViewProcurement) &&
     (section.id !== "inventory" || canViewInventory) &&
-    (!["vendors", "supplierQuotations", "purchaseOrders", "items", "paymentTerms", "procurementReports", "awards"].includes(section.id) || canViewProcurement) &&
     (section.id !== "employees" || canViewEmployees) &&
     (section.id !== "humanResources" || canViewHumanResources) &&
-    (!["accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration", "payrollExpenses", "chequeRequests", "accountingAIAudit"].includes(section.id) || canViewFinance)
+    (section.id !== "operationsExtras" || ["company_admin","company_admin_limited","general_manager","internal_auditor","operations_manager"].includes(currentMembershipRole))
   );
 
   async function loadCompanies() {
@@ -708,19 +798,18 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "paymentTerms": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="terms" />;
       case "paymentTerm": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="term" />;
       case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} />;
-      case "awards": return <AwardsWorkspace company={selectedCompany} language={language} />;
-      case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
-      case "production": return <ManufacturingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "customerService": return <CustomerServiceWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "fixedAssets": return <FixedAssetsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "sales": return <SalesWorkspace company={selectedCompany} language={language} onRequestDevelopment={() => setActiveSection("developer")} />;
-      case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "purchaseOrders": return <PurchaseOrdersDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenInventory={() => setActiveSection("inventory")} />;
       case "accounts": return <AccountsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "generalLedger": return <GeneralLedgerWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "receivables": return <AccountsReceivableWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "sales": return <SalesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "fixedAssets": return <FixedAssetsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "manufacturing": return <ManufacturingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "customerService": return <CustomerServiceWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "operationsExtras": return <OperationsExtrasWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "supportPlatform": return <PlatformWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "banking": return <BankingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "payrollExpenses": return <PayrollExpensesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
@@ -730,12 +819,11 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
       case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
       case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;
-      case "companyAdministration": return <CompanyAdministration company={selectedCompany} language={language} userRole={currentMembershipRole} currentUserId={user?.id} />;
+      case "companyAdministration": return <CompanyAdministration company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "platformAdministration": return user?.is_platform_owner ? <PlatformAdministration language={language} /> : null;
       case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
-
       case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} />;
       default: return null;
     }
@@ -747,12 +835,11 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     { id: "purchaseOrders", label: t.purchaseOrders, icon: FileCheck },
     { id: "agents", label: t.agents, icon: Bot },
     { id: "more", label: t.more, icon: MoreHorizontal },
-  ];
+  ].filter((item) => item.id === "more" || visibleSections.some((section) => section.id === item.id));
 
   const styles = `
     .nova-company {
-      width: 100%;
-      max-width: none;
+      width: min(1500px, calc(100% - 48px));
       margin: 22px auto 48px;
       color: var(--text-primary, var(--text, inherit));
       min-width: 0;
@@ -1387,7 +1474,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
         min-height: 64px;
         padding: 5px 7px calc(5px + env(safe-area-inset-bottom));
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         border-top: 1px solid var(--border, rgba(130,130,150,.2));
         background: var(--surface, #fff);
         box-shadow: 0 -5px 20px rgba(0,0,0,.07);
@@ -1452,13 +1539,13 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
             </div>
 
             <div>
-              <h2>{user?.is_platform_owner ? "NOVA Enterprises" : (NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
+              <h2>{user?.is_platform_owner ? "NOVA Enterprises" : (selectedCompany?.name || NOVA_WORKSPACE_TITLES[language] || t.title)}</h2>
               <p>{user?.is_platform_owner ? (language === "ar" ? "الإدارة المركزية" : language === "fr" ? "Administration centrale" : "Central Administration") : t.subtitle}</p>
             </div>
           </div>
 
           <div className="nova-company-header-actions">
-            {companies.length > 0 && (
+            {companies.length > 1 && (
               <div className="nova-company-picker">
                 <select
                   aria-label={t.choose}
@@ -1644,6 +1731,21 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                   {t.modules}
                 </div>
 
+                {favorites.length > 0 && (
+                  <div className="nova-sidebar-group">
+                    <div className="nova-sidebar-caption">{language === "ar" ? "المفضلة" : language === "fr" ? "Favoris" : "Favorites"}</div>
+                    {favorites.map((favorite) => {
+                      const section = visibleSections.find((item) => item.id === favorite.screen_key);
+                      if (!section) return null;
+                      const Icon = section.icon;
+                      return (
+                        <button type="button" key={favorite.id} className={activeSection === section.id ? "nova-sidebar-item active" : "nova-sidebar-item"} onClick={() => selectSection(section.target || section.id)}>
+                          <Icon size={17} /><span>{favorite.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {workspaceGroups.map((group) => {
                   const groupSections = group.sections
                     .map((id) => visibleSections.find((section) => section.id === id))
@@ -1655,18 +1757,33 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                       <div className="nova-sidebar-caption">{groupLabels[group.id] || workspaceGroupLabels.en[group.id]}</div>
                       {groupSections.map((section) => {
                         const Icon = section.icon;
+                        const isFavorite = favorites.some((row) => row.screen_key === section.id);
                         return (
-                          <button
-                            type="button"
-                            key={section.id}
-                            aria-label={(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}
-                            title={(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}
-                            className={activeSection === (section.target || section.id) ? "nova-sidebar-item active" : "nova-sidebar-item"}
-                            onClick={() => selectSection(section.target || section.id)}
-                          >
-                            <Icon size={17} />
-                            <span>{(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}</span>
-                          </button>
+                          <div key={section.id} style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                            <button
+                              type="button"
+                              aria-label={t[section.label]}
+                              title={t[section.label]}
+                              className={activeSection === (section.target || section.id) ? "nova-sidebar-item active" : "nova-sidebar-item"}
+                              aria-current={activeSection === (section.target || section.id) ? "page" : undefined}
+                              style={{ flex: 1 }}
+                              onClick={() => selectSection(section.target || section.id)}
+                            >
+                              <Icon size={17} />
+                              <span>{t[section.label]}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="nova-sidebar-favorite"
+                              aria-label={isFavorite ? "Remove favorite" : "Add favorite"}
+                              aria-pressed={isFavorite}
+                              title={isFavorite ? "Remove favorite" : "Add favorite"}
+                              onClick={() => toggleFavorite(section)}
+                              style={{ background: "none", border: 0, cursor: "pointer", color: isFavorite ? "#f59e0b" : "inherit", padding: 4 }}
+                            >
+                              <Star size={14} fill={isFavorite ? "currentColor" : "none"} />
+                            </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -1718,7 +1835,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                 className={`nova-floating-window${floatingWindowMaximized ? " maximized" : ""}${floatingWindowMinimized ? " minimized" : ""}`}
                 style={!floatingWindowMaximized ? { left: floatingWindowPosition?.x ?? 24, top: floatingWindowPosition?.y ?? 24 } : undefined}
                 role="dialog"
-                aria-label={(t[sections.find((item) => item.id === floatingWindowSection)?.label] || EXTRA_SECTION_LABELS[language]?.[sections.find((item) => item.id === floatingWindowSection)?.label] || EXTRA_SECTION_LABELS.en[sections.find((item) => item.id === floatingWindowSection)?.label]) || t.title}
+                aria-label={t[sections.find((item) => item.id === floatingWindowSection)?.label] || t.title}
               >
                 <header className="nova-floating-window-bar" onPointerDown={startFloatingWindowDrag}>
                   <div className="nova-floating-window-title">
@@ -1788,7 +1905,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
                             onClick={() => selectSection(section.id)}
                           >
                             <Icon size={19} />
-                            <span>{(t[section.label] || EXTRA_SECTION_LABELS[language]?.[section.label] || EXTRA_SECTION_LABELS.en[section.label])}</span>
+                            <span>{t[section.label]}</span>
                           </button>
                         );
                       })}

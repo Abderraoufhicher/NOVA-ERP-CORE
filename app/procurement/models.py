@@ -145,6 +145,17 @@ class ProcurementSupplier(Base):
     phone: Mapped[str | None] = mapped_column(String(40))
     whatsapp: Mapped[str | None] = mapped_column(String(40))
     address: Mapped[str | None] = mapped_column(Text)
+    legal_name: Mapped[str | None] = mapped_column(String(250))
+    tax_registration_number: Mapped[str | None] = mapped_column(String(100))
+    default_currency: Mapped[str | None] = mapped_column(String(3))
+    payment_terms_days: Mapped[int | None] = mapped_column()
+    bank_name: Mapped[str | None] = mapped_column(String(150))
+    bank_account_holder: Mapped[str | None] = mapped_column(String(200))
+    bank_iban_last4: Mapped[str | None] = mapped_column(String(4))
+    bank_swift_bic: Mapped[str | None] = mapped_column(String(11))
+    bank_verification_status: Mapped[str] = mapped_column(String(20), nullable=False, default="unverified")
+    certification_reference: Mapped[str | None] = mapped_column(String(150))
+    certification_expiry_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False

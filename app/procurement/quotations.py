@@ -21,6 +21,7 @@ from app.procurement.models import (
     ProcurementRFQItem,
     ProcurementRFQSupplier,
     ProcurementSupplier,
+    ProcurementScoringProfile,
 )
 from app.procurement.schemas import (
     ProcurementQuotationCreate,
@@ -55,6 +56,36 @@ class QuotationComparisonWeights(BaseModel):
         if total <= 0:
             raise ValueError("At least one comparison weight must be greater than zero")
         return self
+
+
+class ScoringProfileCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    weights: QuotationComparisonWeights
+    is_default: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def clean_profile_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Scoring profile name must contain at least 2 characters")
+        return value
+
+
+class ScoringProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    weights: QuotationComparisonWeights | None = None
+    is_default: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_updated_profile_name(cls, value):
+        if value is None:
+            return None
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Scoring profile name must contain at least 2 characters")
+        return value
 
 
 class SupplierComparisonAssessment(BaseModel):
@@ -780,6 +811,178 @@ def compare_quotations(
         ),
         "results": results,
     }
+
+# ---------------------------------------------------------------------------
+# Company-scoped reusable quotation scoring profiles
+# ---------------------------------------------------------------------------
+
+PROFILE_MANAGER_ROLES = ("company_admin", "procurement_manager")
+
+
+def _profile_manager(db: Session, company_id: str, user: User):
+    membership = require_company_access(db, company_id, user, write=True)
+    if membership.role not in PROFILE_MANAGER_ROLES:
+        raise HTTPException(403, "Only company administrators and procurement managers can manage scoring profiles")
+    return membership
+
+
+def _profile_out(profile: ProcurementScoringProfile) -> dict:
+    return {
+        "id": profile.id,
+        "company_id": profile.company_id,
+        "name": profile.name,
+        "weights": profile.weights,
+        "is_default": profile.is_default,
+        "created_by": profile.created_by,
+        "created_at": profile.created_at,
+        "updated_at": profile.updated_at,
+    }
+
+
+def _set_default_profile(db: Session, company_id: str, profile_id: str | None):
+    # Serialize default changes on the company row to avoid concurrent
+    # requests leaving multiple default profiles for the same tenant.
+    company = db.scalar(select(Company).where(Company.id == company_id).with_for_update())
+    if company is None:
+        raise HTTPException(404, "Company not found")
+    profiles = db.scalars(
+        select(ProcurementScoringProfile)
+        .where(ProcurementScoringProfile.company_id == company_id)
+        .with_for_update()
+    ).all()
+    for row in profiles:
+        row.is_default = row.id == profile_id
+
+
+@router.get("/companies/{company_id}/quotation-scoring-profiles")
+def list_quotation_scoring_profiles(
+    company_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_company_access(db, company_id, user, write=False)
+    profiles = db.scalars(
+        select(ProcurementScoringProfile)
+        .where(ProcurementScoringProfile.company_id == company_id)
+        .order_by(ProcurementScoringProfile.is_default.desc(), ProcurementScoringProfile.name)
+    ).all()
+    return [_profile_out(row) for row in profiles]
+
+
+@router.post(
+    "/companies/{company_id}/quotation-scoring-profiles",
+    status_code=201,
+)
+def create_quotation_scoring_profile(
+    company_id: str,
+    payload: ScoringProfileCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    _profile_manager(db, company_id, user)
+    weights = {key: str(value) for key, value in payload.weights.model_dump().items()}
+    profile = ProcurementScoringProfile(
+        company_id=company_id,
+        name=payload.name,
+        weights=weights,
+        is_default=False,
+        created_by=user.id,
+    )
+    try:
+        db.add(profile)
+        db.flush()
+        if payload.is_default:
+            _set_default_profile(db, company_id, profile.id)
+        db.commit()
+        db.refresh(profile)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "A scoring profile with this name already exists in this company")
+    return _profile_out(profile)
+
+
+@router.put("/companies/{company_id}/quotation-scoring-profiles/{profile_id}")
+def update_quotation_scoring_profile(
+    company_id: str,
+    profile_id: str,
+    payload: ScoringProfileUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    _profile_manager(db, company_id, user)
+    profile = db.scalar(
+        select(ProcurementScoringProfile).where(
+            ProcurementScoringProfile.company_id == company_id,
+            ProcurementScoringProfile.id == profile_id,
+        ).with_for_update()
+    )
+    if profile is None:
+        raise HTTPException(404, "Scoring profile not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "No scoring profile changes were supplied")
+    if "name" in changes:
+        profile.name = changes["name"]
+    if "weights" in changes and changes["weights"] is not None:
+        profile.weights = {
+            key: str(value)
+            for key, value in changes["weights"].model_dump().items()
+        }
+    try:
+        if changes.get("is_default") is True:
+            _set_default_profile(db, company_id, profile.id)
+        elif changes.get("is_default") is False and profile.is_default:
+            profile.is_default = False
+        db.commit()
+        db.refresh(profile)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "A scoring profile with this name already exists in this company")
+    return _profile_out(profile)
+
+
+@router.post("/companies/{company_id}/quotation-scoring-profiles/{profile_id}/set-default")
+def set_default_quotation_scoring_profile(
+    company_id: str,
+    profile_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    _profile_manager(db, company_id, user)
+    profile = db.scalar(
+        select(ProcurementScoringProfile).where(
+            ProcurementScoringProfile.company_id == company_id,
+            ProcurementScoringProfile.id == profile_id,
+        )
+    )
+    if profile is None:
+        raise HTTPException(404, "Scoring profile not found")
+    _set_default_profile(db, company_id, profile.id)
+    db.commit()
+    db.refresh(profile)
+    return _profile_out(profile)
+
+
+@router.delete("/companies/{company_id}/quotation-scoring-profiles/{profile_id}")
+def delete_quotation_scoring_profile(
+    company_id: str,
+    profile_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    _profile_manager(db, company_id, user)
+    profile = db.scalar(
+        select(ProcurementScoringProfile).where(
+            ProcurementScoringProfile.company_id == company_id,
+            ProcurementScoringProfile.id == profile_id,
+        ).with_for_update()
+    )
+    if profile is None:
+        raise HTTPException(404, "Scoring profile not found")
+    db.delete(profile)
+    db.commit()
+    return {"deleted": True, "id": profile_id}
+
 from app.procurement.awards import router as awards_router
 
 router.include_router(awards_router)

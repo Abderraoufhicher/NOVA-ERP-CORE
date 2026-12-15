@@ -33,6 +33,20 @@ def upgrade():
         unique=False,
     )
 
+    if bind.dialect.name == "postgresql":
+        op.execute("ALTER TABLE procurement_scoring_profiles ENABLE ROW LEVEL SECURITY")
+        op.execute("ALTER TABLE procurement_scoring_profiles FORCE ROW LEVEL SECURITY")
+        op.execute("""
+            CREATE POLICY procurement_scoring_profiles_tenant_isolation
+            ON procurement_scoring_profiles
+            USING (
+                company_id = NULLIF(current_setting('app.company_id', true), '')
+            )
+            WITH CHECK (
+                company_id = NULLIF(current_setting('app.company_id', true), '')
+            )
+        """)
+
 
 def downgrade():
     op.drop_index(

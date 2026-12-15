@@ -2004,13 +2004,18 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
     missing_details = client.post(no_data_endpoint, json={"status": "verified"})
     assert missing_details.status_code == 422
 
+    add_membership(active_user, company["id"], user_two.id, "procurement_manager")
+    self_review = client.post(endpoint, json={"status": "verified"})
+    assert self_review.status_code == 403
+
+    active_user["user"] = user_two
     verified_response = client.post(endpoint, json={"status": "verified"})
     assert verified_response.status_code == 200, verified_response.text
 
     verified = verified_response.json()
     assert verified["bank_verification_status"] == "verified"
     assert verified["bank_reviewed_at"] is not None
-    assert verified["bank_reviewed_by"] == user_one.id
+    assert verified["bank_reviewed_by"] == user_two.id
 
     changed = client.patch(
         supplier_url(company["id"], supplier["id"]),
@@ -2031,10 +2036,12 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
     assert rejected.status_code == 200, rejected.text
     assert rejected.json()["bank_verification_status"] == "rejected"
     assert rejected.json()["bank_verification_note"] == "Bank letter does not match supplier legal name"
-    assert rejected.json()["bank_reviewed_by"] == user_one.id
+    assert rejected.json()["bank_reviewed_by"] == user_two.id
 
-    add_membership(active_user, company["id"], user_two.id, "procurement_user")
-    active_user["user"] = user_two
+    with active_user["session_factory"]() as db:
+        membership = db.query(CompanyMembership).filter_by(company_id=company["id"], user_id=user_two.id).one()
+        membership.role = "procurement_user"
+        db.commit()
     forbidden = client.post(endpoint, json={"status": "verified"})
     assert forbidden.status_code == 403
 
@@ -2060,15 +2067,15 @@ def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
     assert bank_details.status_code == 200, bank_details.text
     assert bank_details.json()["bank_verification_status"] == "unverified"
 
-    add_membership(active_user, company["id"], user_two.id, "procurement_user")
-    active_user["user"] = user_two
-    forbidden = client.post(
+    add_membership(active_user, company["id"], user_two.id, "procurement_manager")
+    active_user["user"] = user_one
+    self_review = client.post(
         f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
         json={"status": "verified"},
     )
-    assert forbidden.status_code == 403
+    assert self_review.status_code == 403
 
-    active_user["user"] = user_one
+    active_user["user"] = user_two
     verified = client.post(
         f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
         json={"status": "verified"},
@@ -2076,7 +2083,7 @@ def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
     assert verified.status_code == 200, verified.text
     verified_data = verified.json()
     assert verified_data["bank_verification_status"] == "verified"
-    assert verified_data["bank_reviewed_by"] == user_one.id
+    assert verified_data["bank_reviewed_by"] == user_two.id
     assert verified_data["bank_reviewed_at"] is not None
 
     changed = client.patch(
@@ -2090,6 +2097,14 @@ def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
     assert changed_data["bank_reviewed_at"] is None
     assert changed_data["bank_verification_note"] is None
 
+    active_user["user"] = user_one
+    self_reject = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "rejected", "note": "Bank details were updated by this user"},
+    )
+    assert self_reject.status_code == 403
+
+    active_user["user"] = user_two
     missing_reason = client.post(
         f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
         json={"status": "rejected", "note": "   "},

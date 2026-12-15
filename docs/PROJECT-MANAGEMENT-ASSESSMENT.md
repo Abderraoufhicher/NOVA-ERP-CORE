@@ -377,3 +377,68 @@ allocation, valuation snapshot and an explicit
   base currency and a mapped payable system account; labour has no
   GL journal of its own (payroll allocation); frontend screens are
   a later batch.
+
+## 8. Batch 4 (implemented): complete frontend
+
+`ProjectsWorkspace.jsx` is now the full Project Management workspace
+(screens under `frontend/src/projects/`, API client
+`frontend/src/services/projects.js`, labels
+`frontend/src/projects/projectLabels.js`, role/validation contract
+`frontend/src/projects/projectHelpers.js`). Every action calls the
+real Batch 1–3 APIs; no mock data. Screens: portfolio dashboard
+(totals by currency, status counts, over-budget list, upcoming/
+overdue milestones; non-financial roles fall back to the dashboard
+endpoint with money redacted), directory (server status filter +
+search/sort/pagination), create/edit (auto-code, manager/customer/
+cost-center pickers, all core fields), detail overview with
+server-driven lifecycle transitions + delete (admin, confirm
+dialogs), team, phases/milestones/plan (weighted progress,
+predecessors, assignees, assignee progress reporting), budget +
+estimates + revisions (propose/submit/approve/reject), material
+requests (multi-line create/edit, draft/submit, approval steps,
+attachments upload/download/delete, history, traceability,
+cancel/transfer), approval inbox, approval policies (levels by role
+or named approver), procurement tracking (POs, goods receipts,
+supplier invoices, payments from source documents + per-request
+traceability RFQ→quotation→award→PO→receipt→invoice→payment→
+journal), inventory/materials (purchased/received/reserved/issued/
+returned/transferred/site balance/consumed, reserve/release/issue/
+return/transfer), expenses (create/submit/approve with override +
+expense account/reject/void/prepare-journal/record-payment), labour
+(create/approve/reject/void/record-payment), cost analysis
+(stages, components, by-category, senior profitability, source
+documents), 10 reports with filters + server CSV export,
+activity/timeline/history, documents (upload/download/delete) and
+notes (pinned, phase-linked). Loading/empty/error/success states,
+client validation mirroring server rules, confirm dialogs on
+critical actions, refresh after every mutation. Arabic/French/
+English labels for every field/status/enum (355 keys, parity-tested),
+RTL via logical layout + the shell `dir`. Nav gating now matches
+matrix projects-read exactly, including scoped `project_engineer`/
+`employee` (assigned only, server 404s the rest) and warehouse
+(quantities only); financial tabs/reports are hidden for
+non-financial roles and amounts render only when the API returns
+them. Permanent tests: `frontend/tests/projects.test.js` (8 tests);
+frontend suite 42 passed, `vite build` succeeds.
+
+Honest gaps / partial pickers:
+- Member directory endpoint is restricted to company_admin/limited,
+  procurement_manager and hr_manager, so project/operations/general
+  managers, finance and engineers get a manual membership-ID input
+  for team/engineer/payee/labour/approver pickers (labelled in UI)
+  instead of a name picker. A project-scoped member-picker endpoint
+  would close this; none was added in this frontend batch.
+- Supplier/customer/warehouse/item/bin/ledger pickers degrade to
+  manual ID entry when the role lacks that module's read access.
+- Lot/serial allocation inputs are not exposed in material
+  issue/return (API accepts them; tracked items may be rejected
+  server-side until picked in Inventory).
+- Sales/quality/production managers keep dashboard access but the
+  financial tabs/reports stay hidden (portfolio/financial endpoints
+  403 for them server-side); their dashboard money columns are also
+  hidden in the UI although the dashboard endpoint returns them.
+- Policy edit cannot clear a previously set max_amount (omitted
+  field keeps the old value server-side); recreate or set a new cap.
+- No Gantt chart; plan is tabular with progress bars and weighted
+  progress. No document preview/versioning UI beyond upload,
+  download, delete and version label.

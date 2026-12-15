@@ -1,0 +1,263 @@
+/* NOVA design system — components.
+ *
+ * Unifies the component classes the workspaces already use (cards,
+ * panels, tables, forms, buttons, dialogs, state blocks) on the
+ * --ds-* tokens. Selectors keep the legacy class names so no JSX
+ * rewrite is needed; inline-styled workspaces (Sales, Manufacturing,
+ * Quality, Customer Service, Projects, Fixed Assets) inherit the
+ * element-level rules for tables/forms/buttons/alerts.
+ * Prefix/specificity convention: see shell.css.
+ */
+
+/* --- Cards & panels -------------------------------------------------- */
+html body #root .app-shell .nova-company-content :is(
+  .nova-company-panel, .nova-card, .nova-panel, .dashboard-card,
+  .nova-dash-card, .nova-agent-card, .nova-agent-runtime,
+  .nova-proc-panel, .nova-proc-card, .nova-po-directory-card,
+  .nova-emp-panel, .nova-cheques-panel
+) {
+  min-width: 0 !important;
+  border: 1px solid var(--ds-color-border) !important;
+  border-radius: var(--ds-radius-lg) !important;
+  background: var(--ds-color-surface) !important;
+  color: var(--ds-color-text) !important;
+  box-shadow: var(--ds-shadow-sm) !important;
+}
+
+/* --- Tables ------------------------------------------------------------ */
+html body #root .app-shell .nova-company-content :is(
+  .table-wrap, .table-responsive, [class*="table-wrap"], [class*="table-responsive"]
+) {
+  display: block !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}
+html body #root .app-shell .nova-company-content table {
+  max-width: 100% !important;
+  border-collapse: collapse;
+  font-size: var(--ds-text-md);
+}
+html body #root .app-shell .nova-company-content :is(thead th, [role="columnheader"]) {
+  padding: var(--ds-space-2) var(--ds-space-3) !important;
+  border-bottom: 1px solid var(--ds-color-border-strong);
+  background: var(--ds-color-surface-muted);
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-text-sm) !important;
+  font-weight: var(--ds-weight-bold);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+html body #root .app-shell .nova-company-content :is(tbody td, [role="cell"]) {
+  padding: var(--ds-space-2) var(--ds-space-3) !important;
+  border-bottom: 1px solid var(--ds-color-border);
+  color: var(--ds-color-text);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+html body #root .app-shell .nova-company-content tbody tr:hover {
+  background: var(--ds-color-surface-muted);
+}
+/* Numeric cells stay readable and aligned in both directions. */
+html body #root .app-shell .nova-company-content :is(td, th)[data-numeric],
+html body #root .app-shell .nova-company-content .nova-numeric {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: embed;
+}
+@media (max-width: 760px) {
+  /* Workspaces whose tables have no scroll wrapper (Sales, Quality)
+     must not push the page sideways on phones. */
+  html body #root .app-shell .nova-company-content table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  html body #root .app-shell .nova-company-content :is(.table-wrap, [class*="table-wrap"]) table {
+    display: table;
+  }
+}
+
+/* --- Forms ------------------------------------------------------------- */
+html body #root .app-shell .nova-company-content label {
+  color: var(--ds-color-text);
+  font-weight: var(--ds-weight-medium);
+}
+html body #root .app-shell .nova-company-content :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  select, textarea
+) {
+  min-height: var(--ds-control-height);
+  max-width: 100%;
+  padding-block: var(--ds-space-2);
+  padding-inline: var(--ds-space-3);
+  border: 1px solid var(--ds-color-border-strong);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-color-surface);
+  color: var(--ds-color-text);
+  font: inherit;
+  font-size: var(--ds-text-md);
+  text-align: start;
+}
+html body #root .app-shell .nova-company-content textarea {
+  min-height: calc(var(--ds-control-height) * 2);
+  resize: vertical;
+}
+html body #root .app-shell .nova-company-content :is(input, select, textarea):focus-visible {
+  border-color: var(--ds-color-focus);
+}
+html body #root .app-shell .nova-company-content :is(input, select, textarea):disabled {
+  background: var(--ds-color-surface-muted);
+  color: var(--ds-color-text-muted);
+  cursor: not-allowed;
+}
+html body #root .app-shell .nova-company-content :is(input[type="checkbox"], input[type="radio"]) {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ds-color-accent);
+  flex: 0 0 auto;
+}
+html body #root .app-shell .nova-company-content ::placeholder {
+  color: var(--ds-color-text-muted);
+  opacity: 1;
+}
+
+/* --- Buttons ------------------------------------------------------------- */
+html body #root .app-shell .nova-company-content :is(button, .btn, .nova-btn) {
+  min-height: 38px;
+  padding-block: 7px;
+  padding-inline: var(--ds-space-3);
+  border-radius: var(--ds-radius-md);
+  font: inherit;
+  font-size: var(--ds-text-md);
+  font-weight: var(--ds-weight-medium);
+  cursor: pointer;
+}
+html body #root .app-shell .nova-company-content :is(
+  .primary, .primary-button, .submit-button, .nova-company-primary,
+  .nova-proc-primary, .nova-po-primary, .nova-rfq-primary
+) {
+  border: 1px solid var(--ds-color-accent) !important;
+  background: var(--ds-color-accent) !important;
+  color: var(--ds-color-accent-contrast) !important;
+  font-weight: var(--ds-weight-bold);
+}
+html body #root .app-shell .nova-company-content :is(
+  .primary, .primary-button, .submit-button, .nova-company-primary
+):hover:not(:disabled) {
+  background: var(--ds-color-accent-strong) !important;
+  border-color: var(--ds-color-accent-strong) !important;
+}
+html body #root .app-shell .nova-company-content :is(.secondary-button, .nova-btn-secondary) {
+  border: 1px solid var(--ds-color-border-strong);
+  background: var(--ds-color-surface);
+  color: var(--ds-color-text);
+}
+html body #root .app-shell .nova-company-content :is(.danger, .nova-btn-danger) {
+  border: 1px solid var(--ds-color-danger);
+  background: var(--ds-color-danger-soft);
+  color: var(--ds-color-danger);
+}
+html body #root .app-shell .nova-company-content button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+@media (max-width: 760px) {
+  html body #root .app-shell .nova-company-content :is(button, .btn, .nova-btn) {
+    min-height: var(--ds-touch-target);
+  }
+}
+
+/* --- Dialogs / sheets ---------------------------------------------------- */
+html body #root .app-shell :is(.nova-floating-window, .nova-more-sheet, .nova-modal) {
+  border: 1px solid var(--ds-color-border) !important;
+  border-radius: var(--ds-radius-xl) !important;
+  background: var(--ds-color-surface) !important;
+  color: var(--ds-color-text) !important;
+  box-shadow: var(--ds-shadow-lg) !important;
+}
+html body #root .app-shell .nova-floating-window {
+  z-index: var(--ds-z-dialog);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+}
+html body #root .app-shell .nova-floating-window-bar {
+  border-bottom: 1px solid var(--ds-color-border) !important;
+  background: var(--ds-color-surface-muted) !important;
+  padding-inline: var(--ds-space-3);
+}
+html body #root .app-shell .nova-floating-window-controls button,
+html body #root .app-shell .nova-more-close {
+  min-width: 38px;
+  min-height: 38px;
+  border: 1px solid var(--ds-color-border);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-color-surface);
+  color: var(--ds-color-text);
+  cursor: pointer;
+}
+html body #root .app-shell .nova-more-sheet {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  border-end-start-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+html body #root .app-shell .nova-more-option {
+  min-height: 52px;
+  border: 1px solid var(--ds-color-border);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-color-surface-muted);
+  color: var(--ds-color-text);
+  text-align: start;
+}
+html body #root .app-shell .nova-more-option.active {
+  border-color: var(--ds-color-accent);
+  background: var(--ds-color-accent-soft);
+  color: var(--ds-color-accent-strong);
+}
+
+/* --- Empty / loading / error / status states ------------------------------ */
+html body #root .app-shell .nova-company-content :is(
+  .nova-empty, .nova-dash-empty, [class*="empty-state"]
+),
+html body #root .app-shell .nova-company-loading {
+  padding: var(--ds-space-6) var(--ds-space-4);
+  border: 1px dashed var(--ds-color-border-strong);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-color-surface-muted);
+  color: var(--ds-color-text-muted);
+  text-align: center;
+  font-size: var(--ds-text-md);
+}
+html body #root .app-shell .nova-company-alert,
+html body #root .app-shell .nova-company-content [role="alert"] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3);
+  margin-block: var(--ds-space-3);
+  border: 1px solid var(--ds-color-danger);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-color-danger-soft);
+  color: var(--ds-color-danger);
+  font-size: var(--ds-text-md);
+  line-height: var(--ds-leading-normal);
+  overflow-wrap: anywhere;
+}
+html body #root .app-shell .nova-company-alert.success {
+  border-color: var(--ds-color-success);
+  background: var(--ds-color-success-soft);
+  color: var(--ds-color-success);
+}
+html body #root .app-shell .nova-company-content [role="status"] {
+  color: var(--ds-color-text-muted);
+}
+/* Muted helper text: legacy #888 fails AA on white; use the token. */
+html body #root .app-shell .nova-company-content :is(
+  .muted, .nova-proc-muted, .nova-rfq-meta, .nova-rfq-reference, small
+) {
+  color: var(--ds-color-text-muted);
+}

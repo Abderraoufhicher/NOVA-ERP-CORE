@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - preview/NOVA-NEW-UI
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - ci/validate-postgres-migrations

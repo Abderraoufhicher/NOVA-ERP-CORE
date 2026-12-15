@@ -71,6 +71,13 @@ class ScoringProfileCreate(BaseModel):
             raise ValueError("Scoring profile name must contain at least 2 characters")
         return value
 
+    @model_validator(mode="after")
+    def require_percentage_total(self):
+        total = sum(self.weights.model_dump().values(), Decimal("0"))
+        if total != Decimal("100"):
+            raise ValueError("Saved scoring profile weights must total exactly 100 percent")
+        return self
+
 
 class ScoringProfileUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
@@ -86,6 +93,14 @@ class ScoringProfileUpdate(BaseModel):
         if len(value) < 2:
             raise ValueError("Scoring profile name must contain at least 2 characters")
         return value
+
+    @model_validator(mode="after")
+    def require_updated_percentage_total(self):
+        if self.weights is not None:
+            total = sum(self.weights.model_dump().values(), Decimal("0"))
+            if total != Decimal("100"):
+                raise ValueError("Saved scoring profile weights must total exactly 100 percent")
+        return self
 
 
 class SupplierComparisonAssessment(BaseModel):

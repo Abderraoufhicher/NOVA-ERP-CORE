@@ -99,6 +99,111 @@ def require_membership(
     return membership
 
 
+
+def _purchase_request_response(db: Session, request: PurchaseRequest) -> PurchaseRequestOut:
+    items = list(db.scalars(
+        select(PurchaseRequestItem).where(
+            PurchaseRequestItem.purchase_request_id == request.id
+        ).order_by(PurchaseRequestItem.id)
+    ).all())
+    steps = list(db.scalars(
+        select(PurchaseRequestApprovalStep).where(
+            PurchaseRequestApprovalStep.company_id == request.company_id,
+            PurchaseRequestApprovalStep.purchase_request_id == request.id,
+        ).order_by(PurchaseRequestApprovalStep.step_order)
+    ).all())
+    return PurchaseRequestOut(
+        id=request.id, company_id=request.company_id, request_number=request.request_number,
+        requested_by=request.requested_by, department=request.department, project_name=request.project_name,
+        description=request.description, priority=request.priority, status=request.status,
+        required_date=request.required_date, created_at=request.created_at,
+        reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at,
+        rejection_reason=request.rejection_reason,
+        approval_steps=[PurchaseRequestApprovalStepOut.model_validate(step) for step in steps],
+        items=[PurchaseRequestItemOut.model_validate(item) for item in items],
+    )
+
+
+def _matching_purchase_approval_policy(db: Session, request: PurchaseRequest, items: list[PurchaseRequestItem]):
+    policies = list(db.scalars(select(ProcurementApprovalPolicy).where(
+        ProcurementApprovalPolicy.company_id == request.company_id,
+        ProcurementApprovalPolicy.is_active.is_(True),
+    )).all())
+    if not policies:
+        return None
+    currencies = {str(item.currency or "").upper() for item in items}
+    if len(currencies) != 1 or any(item.estimated_unit_price is None for item in items):
+        raise HTTPException(422, "A single currency and estimated unit price for every line are required while an approval matrix is active")
+    currency = next(iter(currencies))
+    amount = sum((Decimal(item.quantity) * Decimal(item.estimated_unit_price) for item in items), Decimal("0"))
+    candidates = []
+    for policy in policies:
+        if policy.currency != currency:
+            continue
+        if policy.department and policy.department.casefold() != (request.department or "").casefold():
+            continue
+        if policy.project_name and policy.project_name.casefold() != (request.project_name or "").casefold():
+            continue
+        if amount < Decimal(policy.min_amount) or (policy.max_amount is not None and amount > Decimal(policy.max_amount)):
+            continue
+        specificity = int(bool(policy.department)) + int(bool(policy.project_name))
+        upper = Decimal(policy.max_amount) if policy.max_amount is not None else Decimal("1E30")
+        candidates.append(((policy.priority, specificity, Decimal(policy.min_amount), -upper), policy))
+    if not candidates:
+        raise HTTPException(422, "No active purchase approval policy matches this request's department, project, currency, and estimated amount")
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
+        raise HTTPException(409, "Multiple equally ranked approval policies match this request; adjust priority or policy scope")
+    return candidates[0][1]
+
+
+def _start_purchase_request_approval(db: Session, request: PurchaseRequest, items: list[PurchaseRequestItem]) -> None:
+    policy = _matching_purchase_approval_policy(db, request, items)
+    if policy is None:
+        request.status = "submitted"
+        return
+    request.status = "pending_approval"
+    for index, role in enumerate(policy.approval_roles, start=1):
+        db.add(PurchaseRequestApprovalStep(
+            company_id=request.company_id, purchase_request_id=request.id, policy_id=policy.id,
+            step_order=index, approver_role=role, status="pending" if index == 1 else "queued",
+        ))
+
+
+def _decide_purchase_request_step(db: Session, request: PurchaseRequest, user: User, membership: CompanyMembership, decision: str, comment: str | None = None) -> None:
+    if request.status != "pending_approval":
+        raise HTTPException(409, "Purchase request is not awaiting matrix approval")
+    if request.requested_by == user.id:
+        raise HTTPException(403, "The requester cannot approve or reject their own purchase request")
+    steps = list(db.scalars(select(PurchaseRequestApprovalStep).where(
+        PurchaseRequestApprovalStep.company_id == request.company_id,
+        PurchaseRequestApprovalStep.purchase_request_id == request.id,
+    ).order_by(PurchaseRequestApprovalStep.step_order).with_for_update()).all())
+    current = next((step for step in steps if step.status == "pending"), None)
+    if current is None:
+        raise HTTPException(409, "No pending approval step exists")
+    if current.approver_role != membership.role:
+        raise HTTPException(403, "This approval step is assigned to a different company role")
+    current.status = "approved" if decision == "approved" else "rejected"
+    current.decided_by = user.id
+    current.decided_at = datetime.now(timezone.utc)
+    current.comment = comment
+    if decision == "rejected":
+        request.status = "rejected"
+        request.reviewed_by = user.id
+        request.reviewed_at = current.decided_at
+        request.rejection_reason = comment
+    else:
+        next_step = next((step for step in steps if step.status == "queued"), None)
+        if next_step is not None:
+            next_step.status = "pending"
+        else:
+            request.status = "approved"
+            request.reviewed_by = user.id
+            request.reviewed_at = current.decided_at
+            request.rejection_reason = None
+
+
 def get_supplier_or_404(
     db: Session,
     company_id: str,

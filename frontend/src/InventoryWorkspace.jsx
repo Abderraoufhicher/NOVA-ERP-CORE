@@ -2478,6 +2478,7 @@ export default function InventoryWorkspace({ company, language = "ar", currentUs
 
                                   if (entered === "") {
                                     updateReceiptLine(line.id, "quantity", "");
+                                    updateReceiptLine(line.id, "accepted_quantity", "");
                                     return;
                                   }
 
@@ -2489,6 +2490,9 @@ export default function InventoryWorkspace({ company, language = "ar", currentUs
                                     numericValue <= remainingQuantity
                                   ) {
                                     updateReceiptLine(line.id, "quantity", entered);
+                                    if (state.accepted_quantity !== "" && Number(state.accepted_quantity) > numericValue) {
+                                      updateReceiptLine(line.id, "accepted_quantity", entered);
+                                    }
                                   }
                                 }}
                               />
@@ -2518,7 +2522,7 @@ export default function InventoryWorkspace({ company, language = "ar", currentUs
                               </div>
                             )}
 
-                            {items.find((item) => item.id === state.item_id)?.tracking_mode === "lot" && (
+                            {acceptedNow > 0 && items.find((item) => item.id === state.item_id)?.tracking_mode === "lot" && (
                               <div className="inv-field full">
                                 <label>{language === "ar" ? "تخصيص الدُفعات (كل سطر: رقم الدفعة | الكمية | التصنيع | الانتهاء)" : language === "fr" ? "Lots (une ligne : numéro | quantité | fabrication | expiration)" : "Lot allocations (one line: lot number | quantity | manufacture date | expiry date)"}</label>
                                 <textarea
@@ -2529,7 +2533,7 @@ export default function InventoryWorkspace({ company, language = "ar", currentUs
                                 />
                               </div>
                             )}
-                            {items.find((item) => item.id === state.item_id)?.tracking_mode === "serial" && (
+                            {acceptedNow > 0 && items.find((item) => item.id === state.item_id)?.tracking_mode === "serial" && (
                               <div className="inv-field full">
                                 <label>{language === "ar" ? "الأرقام التسلسلية (افصل بفاصلة أو سطر جديد)" : language === "fr" ? "Numéros de série (séparés par virgule ou ligne)" : "Serial numbers (comma or newline separated)"}</label>
                                 <textarea

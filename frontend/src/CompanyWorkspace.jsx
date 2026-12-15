@@ -689,7 +689,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
     switch (sectionId) {
       case "dashboard": return <DashboardOverview company={selectedCompany} language={language} role={currentMembershipRole} isPlatformOwner={user?.is_platform_owner} onNavigate={selectSection} />;
       case "copilot": return <CopilotWorkspace company={selectedCompany} language={language} />;
-      case "vendors": return <VendorsDirectory company={selectedCompany} language={language} onOpenAccounts={() => setActiveSection("accounts")} onOpenPurchaseOrders={() => setActiveSection("purchaseOrders")} />;
+      case "vendors": return <VendorsDirectory company={selectedCompany} language={language} currentUserId={user?.id} onOpenAccounts={() => setActiveSection("accounts")} onOpenPurchaseOrders={() => setActiveSection("purchaseOrders")} />;
       case "items": return <ItemsManagement company={selectedCompany} language={language} />;
       case "procurementReports": return <ProcurementReports company={selectedCompany} language={language} />;
       case "paymentTerms": return <PaymentTermsWorkspace company={selectedCompany} language={language} variant="terms" />;

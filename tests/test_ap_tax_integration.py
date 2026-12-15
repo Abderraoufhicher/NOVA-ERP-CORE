@@ -3567,7 +3567,7 @@ def test_invoice_match_caps_gross_po_value_before_withholding(ap_tax_context):
         line_subtotal=Decimal("105.0000"),
         tax_amount=Decimal("0.0000"),
         withholding_amount=Decimal("10.0000"),
-        line_total=Decimal("95.0000"),
+        line_total=Decimal("105.0000"),
     ))
     c["db"].commit()
 

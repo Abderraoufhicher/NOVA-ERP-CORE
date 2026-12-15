@@ -420,6 +420,12 @@ def create_purchase_order(
     ):
         raise HTTPException(409, "Award source records are inconsistent; purchase order was not created")
 
+    if not supplier.is_active:
+        raise HTTPException(
+            409,
+            "The awarded supplier is inactive; reactivate or replace the supplier before creating a purchase order",
+        )
+
     if quotation.currency != decision.currency:
         raise HTTPException(409, "Quotation currency no longer matches the approved award")
 
@@ -663,6 +669,20 @@ def issue_purchase_order(
 
     if not _items(db, company_id, order.id):
         raise HTTPException(409, "A purchase order without line items cannot be issued")
+
+    supplier = db.scalar(
+        select(ProcurementSupplier)
+        .where(
+            ProcurementSupplier.id == order.supplier_id,
+            ProcurementSupplier.company_id == company_id,
+        )
+        .with_for_update()
+    )
+    if supplier is None or not supplier.is_active:
+        raise HTTPException(
+            409,
+            "The purchase order supplier is missing or inactive; the order cannot be issued",
+        )
 
     before = _state(order)
 

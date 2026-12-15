@@ -55,6 +55,16 @@ class SupplierCreate(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     whatsapp: str | None = Field(default=None, max_length=40)
     address: str | None = None
+    legal_name: str | None = Field(default=None, max_length=250)
+    tax_registration_number: str | None = Field(default=None, max_length=100)
+    default_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    bank_name: str | None = Field(default=None, max_length=150)
+    bank_account_holder: str | None = Field(default=None, max_length=200)
+    bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\\d{4}$")
+    bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11)
+    certification_reference: str | None = Field(default=None, max_length=150)
+    certification_expiry_date: datetime | None = None
     notes: str | None = None
 
     @field_validator("name")
@@ -65,7 +75,7 @@ class SupplierCreate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "legal_name", "tax_registration_number", "bank_name", "bank_account_holder", "bank_iban_last4", "bank_swift_bic", "certification_reference")
     @classmethod
     def clean_optional_text(cls, value):
         value = value.strip() if value else None
@@ -87,6 +97,16 @@ class SupplierUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     whatsapp: str | None = Field(default=None, max_length=40)
     address: str | None = None
+    legal_name: str | None = Field(default=None, max_length=250)
+    tax_registration_number: str | None = Field(default=None, max_length=100)
+    default_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    bank_name: str | None = Field(default=None, max_length=150)
+    bank_account_holder: str | None = Field(default=None, max_length=200)
+    bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\\d{4}$")
+    bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11)
+    certification_reference: str | None = Field(default=None, max_length=150)
+    certification_expiry_date: datetime | None = None
     notes: str | None = None
 
     @field_validator("name")
@@ -99,7 +119,7 @@ class SupplierUpdate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "legal_name", "tax_registration_number", "bank_name", "bank_account_holder", "bank_iban_last4", "bank_swift_bic", "certification_reference")
     @classmethod
     def clean_updated_optional_text(cls, value):
         value = value.strip() if value else None
@@ -125,6 +145,17 @@ class SupplierOut(BaseModel):
     phone: str | None
     whatsapp: str | None
     address: str | None
+    legal_name: str | None
+    tax_registration_number: str | None
+    default_currency: str | None
+    payment_terms_days: int | None
+    bank_name: str | None
+    bank_account_holder: str | None
+    bank_iban_last4: str | None
+    bank_swift_bic: str | None
+    bank_verification_status: str
+    certification_reference: str | None
+    certification_expiry_date: datetime | None
     notes: str | None
     is_active: bool
     created_at: datetime

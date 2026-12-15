@@ -551,7 +551,12 @@ export default function EmployeeManagement({
 
   const canManage =
     isAdmin ||
+    ownMembership?.role === "company_admin_limited" ||
     ownMembership?.role === "procurement_manager";
+  // hr_manager may read the member list (backend GET /members) but not
+  // invite or change roles; those controls stay manager-only.
+  const canReadMembers =
+    canManage || ownMembership?.role === "hr_manager";
 
   const load = useCallback(async () => {
     if (!companyId) return;
@@ -568,10 +573,24 @@ export default function EmployeeManagement({
       setMembers(Array.isArray(memberRows) ? memberRows : []);
       setCurrentUser(user);
 
-      try {
-        const rows = await getEmployeePermissionAudit(companyId);
-        setAudit(Array.isArray(rows) ? rows : []);
-      } catch {
+      // Permission audit is membership-manager-only on the backend
+      // (company_admin/company_admin_limited/procurement_manager);
+      // hr_manager reads the member list but must not trigger a
+      // silent 403 here.
+      const ownRole = (Array.isArray(memberRows) ? memberRows : []).find(
+        (member) => String(member.user_id) === String(user?.id)
+      )?.role;
+      if (
+        ["company_admin", "company_admin_limited", "procurement_manager"]
+          .includes(ownRole)
+      ) {
+        try {
+          const rows = await getEmployeePermissionAudit(companyId);
+          setAudit(Array.isArray(rows) ? rows : []);
+        } catch {
+          setAudit([]);
+        }
+      } else {
         setAudit([]);
       }
     } catch (err) {
@@ -859,12 +878,13 @@ export default function EmployeeManagement({
           <p className="nova-emp-muted" style={{ marginTop: 12 }}>
             {t.loading}
           </p>
-        ) : !canManage ? (
+        ) : !canReadMembers ? (
           <p className="nova-emp-muted" style={{ marginTop: 12 }}>
             {t.adminOnly}
           </p>
         ) : (
           <>
+            {canManage && (
             <form
               className="nova-emp-form"
               onSubmit={handleAdd}
@@ -921,13 +941,16 @@ export default function EmployeeManagement({
                 {saving ? t.loading : t.add}
               </button>
             </form>
+            )}
 
+            {canManage && (
             <p
               className="nova-emp-muted"
               style={{ marginTop: 8 }}
             >
               {t.registered} {t.invitation}
             </p>
+            )}
 
             <div className="nova-emp-list">
               {members.length === 0 ? (
@@ -944,6 +967,7 @@ export default function EmployeeManagement({
                     String(currentUser?.id);
 
                   const canEdit =
+                    canManage &&
                     !isSelf &&
                     member.is_active &&
                     (isAdmin ||

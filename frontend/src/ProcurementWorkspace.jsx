@@ -69,7 +69,7 @@ const text = {
     requestNumber: "رقم الطلب", details: "تفاصيل الطلب",
     noDepartment: "غير محدد", currency: "العملة",
     cancel: "إلغاء", close: "إغلاق",
-    projectName: "اسم المشروع", approvalMatrix: "مصفوفة الموافقات", addPolicy: "إضافة قاعدة موافقات", policyName: "اسم القاعدة", currency: "العملة", minAmount: "من مبلغ", maxAmount: "إلى مبلغ (اختياري)", firstApprover: "المعتمد الأول", secondApprover: "المعتمد الثاني (اختياري)", managerRole: "مدير المشتريات", adminRole: "مدير الشركة", savePolicy: "حفظ القاعدة", policySaved: "تم حفظ قاعدة الموافقات.", deactivate: "تعطيل", approvalStep: "مرحلة الموافقة", stepOf: "من", policyHint: "تُطابق القواعد حسب القسم والمشروع والعملة والقيمة التقديرية. تُنفذ الموافقات بالتسلسل.",
+    projectName: "اسم المشروع", approvalMatrix: "مصفوفة الموافقات", addPolicy: "إضافة قاعدة موافقات", policyName: "اسم القاعدة", minAmount: "من مبلغ", maxAmount: "إلى مبلغ (اختياري)", firstApprover: "المعتمد الأول", secondApprover: "المعتمد الثاني (اختياري)", managerRole: "مدير المشتريات", adminRole: "مدير الشركة", savePolicy: "حفظ القاعدة", policySaved: "تم حفظ قاعدة الموافقات.", deactivate: "تعطيل", approvalStep: "مرحلة الموافقة", stepOf: "من", policyHint: "تُطابق القواعد حسب القسم والمشروع والعملة والقيمة التقديرية. تُنفذ الموافقات بالتسلسل.",
     preview: "معاينة", supplierDetails: "تفاصيل المورد", requestDetails: "تفاصيل طلب الشراء", supplierInfo: "بيانات المورد", itemDetails: "تفاصيل الأصناف", requiredBy: "تاريخ الحاجة",
   },
   fr: {
@@ -109,7 +109,7 @@ const text = {
     requestNumber: "Numéro", details: "Détails",
     noDepartment: "Non défini", currency: "Devise",
     cancel: "Annuler", close: "Fermer",
-    projectName: "Nom du projet", approvalMatrix: "Matrice d’approbation", addPolicy: "Ajouter une règle", policyName: "Nom de la règle", currency: "Devise", minAmount: "Montant minimum", maxAmount: "Montant maximum (facultatif)", firstApprover: "Premier approbateur", secondApprover: "Deuxième approbateur (facultatif)", managerRole: "Responsable des achats", adminRole: "Administrateur de l’entreprise", savePolicy: "Enregistrer la règle", policySaved: "Règle enregistrée.", deactivate: "Désactiver", approvalStep: "Étape d’approbation", stepOf: "sur", policyHint: "Les règles correspondent au département, au projet, à la devise et au montant estimé. Les validations sont séquentielles.",
+    projectName: "Nom du projet", approvalMatrix: "Matrice d’approbation", addPolicy: "Ajouter une règle", policyName: "Nom de la règle", minAmount: "Montant minimum", maxAmount: "Montant maximum (facultatif)", firstApprover: "Premier approbateur", secondApprover: "Deuxième approbateur (facultatif)", managerRole: "Responsable des achats", adminRole: "Administrateur de l’entreprise", savePolicy: "Enregistrer la règle", policySaved: "Règle enregistrée.", deactivate: "Désactiver", approvalStep: "Étape d’approbation", stepOf: "sur", policyHint: "Les règles correspondent au département, au projet, à la devise et au montant estimé. Les validations sont séquentielles.",
     preview: "Aperçu", supplierDetails: "Détails du fournisseur", requestDetails: "Détails de la demande", supplierInfo: "Informations fournisseur", itemDetails: "Détails des articles", requiredBy: "Date souhaitée",
   },
   en: {
@@ -149,7 +149,7 @@ const text = {
     requestNumber: "Request number", details: "Request details",
     noDepartment: "Not specified", currency: "Currency",
     cancel: "Cancel", close: "Close",
-    projectName: "Project name", approvalMatrix: "Approval matrix", addPolicy: "Add approval rule", policyName: "Rule name", currency: "Currency", minAmount: "Minimum amount", maxAmount: "Maximum amount (optional)", firstApprover: "First approver", secondApprover: "Second approver (optional)", managerRole: "Procurement manager", adminRole: "Company administrator", savePolicy: "Save rule", policySaved: "Approval rule saved.", deactivate: "Deactivate", approvalStep: "Approval step", stepOf: "of", policyHint: "Rules match department, project, currency and estimated amount. Approvals run sequentially.",
+    projectName: "Project name", approvalMatrix: "Approval matrix", addPolicy: "Add approval rule", policyName: "Rule name", minAmount: "Minimum amount", maxAmount: "Maximum amount (optional)", firstApprover: "First approver", secondApprover: "Second approver (optional)", managerRole: "Procurement manager", adminRole: "Company administrator", savePolicy: "Save rule", policySaved: "Approval rule saved.", deactivate: "Deactivate", approvalStep: "Approval step", stepOf: "of", policyHint: "Rules match department, project, currency and estimated amount. Approvals run sequentially.",
     preview: "Preview", supplierDetails: "Supplier details", requestDetails: "Purchase request details", supplierInfo: "Supplier information", itemDetails: "Item details", requiredBy: "Required by",
   },
 };

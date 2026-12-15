@@ -738,6 +738,57 @@ def update_supplier_contact(
     return contact
 
 
+
+@router.get("/companies/{company_id}/purchase-approval-policies", response_model=list[PurchaseApprovalPolicyOut])
+def list_purchase_approval_policies(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    require_membership(company_id, db, user)
+    return list(db.scalars(
+        select(ProcurementApprovalPolicy).where(
+            ProcurementApprovalPolicy.company_id == company_id
+        ).order_by(ProcurementApprovalPolicy.priority.desc(), ProcurementApprovalPolicy.name)
+    ).all())
+
+
+@router.post("/companies/{company_id}/purchase-approval-policies", response_model=PurchaseApprovalPolicyOut, status_code=status.HTTP_201_CREATED)
+def create_purchase_approval_policy(company_id: str, payload: PurchaseApprovalPolicyCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    require_membership(company_id, db, user, allowed_roles=("company_admin",))
+    policy = ProcurementApprovalPolicy(
+        company_id=company_id,
+        name=payload.name,
+        department=payload.department,
+        project_name=payload.project_name,
+        currency=payload.currency,
+        min_amount=payload.min_amount,
+        max_amount=payload.max_amount,
+        approval_roles=payload.approval_roles,
+        priority=payload.priority,
+        created_by=user.id,
+    )
+    db.add(policy)
+    try:
+        db.commit()
+        db.refresh(policy)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An approval policy with this name already exists in the company")
+    return policy
+
+
+@router.post("/companies/{company_id}/purchase-approval-policies/{policy_id}/deactivate", response_model=PurchaseApprovalPolicyOut)
+def deactivate_purchase_approval_policy(company_id: str, policy_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    require_membership(company_id, db, user, allowed_roles=("company_admin",))
+    policy = db.scalar(select(ProcurementApprovalPolicy).where(
+        ProcurementApprovalPolicy.id == policy_id,
+        ProcurementApprovalPolicy.company_id == company_id,
+    ).with_for_update())
+    if policy is None:
+        raise HTTPException(status_code=404, detail="Purchase approval policy not found")
+    policy.is_active = False
+    db.commit()
+    db.refresh(policy)
+    return policy
+
+
 @router.post(
     "/companies/{company_id}/purchase-requests",
     response_model=PurchaseRequestOut,
@@ -769,6 +820,7 @@ def create_purchase_request(
         ),
         requested_by=user.id,
         department=payload.department,
+        project_name=payload.project_name,
         description=payload.description,
         priority=payload.priority,
         status="submitted",
@@ -794,6 +846,8 @@ def create_purchase_request(
             for item in payload.items
         ]
         db.add_all(items)
+        db.flush()
+        _start_purchase_request_approval(db, request, items)
         db.commit()
         db.refresh(request)
 
@@ -807,22 +861,7 @@ def create_purchase_request(
             detail="Could not create purchase request",
         )
 
-    return PurchaseRequestOut(
-        id=request.id,
-        company_id=request.company_id,
-        request_number=request.request_number,
-        requested_by=request.requested_by,
-        department=request.department,
-        description=request.description,
-        priority=request.priority,
-        status=request.status,
-        required_date=request.required_date,
-        created_at=request.created_at,
-        items=[
-            PurchaseRequestItemOut.model_validate(item)
-            for item in items
-        ],
-    )
+    return _purchase_request_response(db, request)
 
 
 @router.get(
@@ -854,40 +893,7 @@ def list_purchase_requests(
     statement = statement.order_by(PurchaseRequest.created_at.desc())
     requests = list(db.scalars(statement).all())
 
-    results = []
-
-    for request in requests:
-        items = list(
-            db.scalars(
-                select(PurchaseRequestItem).where(
-                    PurchaseRequestItem.purchase_request_id == request.id
-                )
-            ).all()
-        )
-
-        results.append(
-            PurchaseRequestOut(
-                id=request.id,
-                company_id=request.company_id,
-                request_number=request.request_number,
-                requested_by=request.requested_by,
-                department=request.department,
-                description=request.description,
-                priority=request.priority,
-                status=request.status,
-                required_date=request.required_date,
-                created_at=request.created_at,
-                reviewed_by=request.reviewed_by,
-                reviewed_at=request.reviewed_at,
-                rejection_reason=request.rejection_reason,
-                items=[
-                    PurchaseRequestItemOut.model_validate(item)
-                    for item in items
-                ],
-            )
-        )
-
-    return results
+    return [_purchase_request_response(db, request) for request in requests]
 
 
 # Supplier categories are company-scoped and can be assigned to many suppliers.

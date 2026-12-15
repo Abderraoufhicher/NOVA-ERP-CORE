@@ -61,7 +61,7 @@ class SupplierCreate(BaseModel):
     payment_terms_days: int | None = Field(default=None, ge=0, le=365)
     bank_name: str | None = Field(default=None, max_length=150)
     bank_account_holder: str | None = Field(default=None, max_length=200)
-    bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\\d{4}$")
+    bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d{4}$")
     bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11)
     certification_reference: str | None = Field(default=None, max_length=150)
     certification_expiry_date: datetime | None = None
@@ -103,7 +103,7 @@ class SupplierUpdate(BaseModel):
     payment_terms_days: int | None = Field(default=None, ge=0, le=365)
     bank_name: str | None = Field(default=None, max_length=150)
     bank_account_holder: str | None = Field(default=None, max_length=200)
-    bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\\d{4}$")
+    bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d{4}$")
     bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11)
     certification_reference: str | None = Field(default=None, max_length=150)
     certification_expiry_date: datetime | None = None

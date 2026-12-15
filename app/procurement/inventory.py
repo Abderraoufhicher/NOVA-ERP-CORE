@@ -3,6 +3,7 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
 from app.security import get_current_user
-from app.procurement.models import Company, CompanyMembership
+from app.procurement.models import Company, CompanyMembership, ProcurementSupplier
 from app.procurement.general_ledger_models import LedgerAccount, JournalEntry, JournalLine
 from app.procurement.quotations import require_company_access
 from app.procurement.materials import MaterialCatalogItem
@@ -40,6 +41,7 @@ from app.procurement.inventory_models import (
     InventoryMovement,
     ManualInventoryReceipt,
     ManualInventoryReceiptLine,
+    ProcurementReceiptInspection,
 )
 
 router = APIRouter(prefix="/procurement", tags=["Inventory"])
@@ -257,8 +259,10 @@ class ReceiptLineCreate(BaseModel):
     purchase_order_item_id: str = Field(min_length=1, max_length=36)
     item_id: str | None = Field(default=None, min_length=1, max_length=36)
     bin_id: str | None = Field(default=None, min_length=1, max_length=36)
-    # Reject excess precision before it can be rounded differently by the DB.
+    # quantity is physically delivered; only accepted_quantity enters inventory and GRNI.
     quantity: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    accepted_quantity: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=4)
+    rejection_reason: str | None = Field(default=None, max_length=500)
     lot_allocations: list[LotAllocationInput] = Field(default_factory=list)
     serial_numbers: list[str] = Field(default_factory=list)
     notes: str | None = None
@@ -274,6 +278,68 @@ class ReceiptLineCreate(BaseModel):
         if len({value.casefold() for value in normalized}) != len(normalized):
             raise ValueError("Serial numbers must be unique within a receipt line")
         return normalized
+
+    @field_validator("rejection_reason")
+    @classmethod
+    def clean_rejection_reason(cls, value):
+        value = value.strip() if value else None
+        return value or None
+
+    @model_validator(mode="after")
+    def validate_quality_quantities(self):
+        accepted = self.quantity if self.accepted_quantity is None else self.accepted_quantity
+        rejected = self.quantity - accepted
+        if accepted > self.quantity:
+            raise ValueError("Accepted quantity cannot exceed delivered quantity")
+        if rejected > 0 and (not self.rejection_reason or len(self.rejection_reason) < 3):
+            raise ValueError("A rejection reason of at least 3 characters is required")
+        if accepted == 0 and (self.lot_allocations or self.serial_numbers):
+            raise ValueError("Rejected-only quantities cannot contain inventory tracking allocations")
+        return self
+
+
+class ReceiptInspectionOut(BaseModel):
+    id: str
+    supplier_id: str
+    supplier_name: str
+    purchase_order_type: Literal["rfq", "manual"]
+    purchase_order_id: str
+    purchase_order_item_id: str
+    receipt_number: str
+    item_id: str
+    item_name: str
+    delivered_quantity: Decimal
+    accepted_quantity: Decimal
+    rejected_quantity: Decimal
+    rejection_reason: str | None
+    return_status: Literal["not_required", "awaiting_supplier_collection", "collected", "resolved"]
+    inspected_by: int
+    inspected_at: datetime
+    status_updated_by: int | None = None
+    status_updated_at: datetime | None = None
+    resolution_reference: str | None = None
+    resolution_note: str | None = None
+    notes: str | None = None
+
+
+class ReceiptInspectionStatusUpdate(BaseModel):
+    status: Literal["collected", "resolved"]
+    resolution_reference: str | None = Field(default=None, max_length=120)
+    resolution_note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("resolution_reference", "resolution_note")
+    @classmethod
+    def clean_resolution_text(cls, value):
+        value = value.strip() if value else None
+        return value or None
+
+    @model_validator(mode="after")
+    def require_resolution_evidence(self):
+        if self.status == "resolved" and (
+            not self.resolution_reference or not self.resolution_note
+        ):
+            raise ValueError("A replacement receipt or supplier credit reference and resolution note are required")
+        return self
 
 
 class ReceiptCreate(BaseModel):

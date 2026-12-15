@@ -647,7 +647,7 @@ def prepare_statement_line_journal(
         "credit": amount if line.direction == "inflow" else Decimal("0"),
     }
     from app.procurement import general_ledger
-    journal = general_ledger.create_entry(
+    journal = general_ledger._create_entry(
         company_id,
         general_ledger.JournalEntryCreate(
             period_id=period.id,

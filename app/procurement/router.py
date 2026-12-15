@@ -162,6 +162,18 @@ def _start_purchase_request_approval(db: Session, request: PurchaseRequest, item
     if policy is None:
         request.status = "submitted"
         return
+    for role in policy.approval_roles:
+        eligible_approver = db.scalar(select(CompanyMembership.id).where(
+            CompanyMembership.company_id == request.company_id,
+            CompanyMembership.role == role,
+            CompanyMembership.is_active.is_(True),
+            CompanyMembership.user_id != request.requested_by,
+        ).limit(1))
+        if eligible_approver is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"No active {role} approver other than the requester is assigned to this company",
+            )
     request.status = "pending_approval"
     for index, role in enumerate(policy.approval_roles, start=1):
         db.add(PurchaseRequestApprovalStep(

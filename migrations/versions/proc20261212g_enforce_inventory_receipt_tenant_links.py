@@ -396,7 +396,7 @@ def downgrade():
                 "bin_id": "inventory_bins",
                 "receipt_line_id": "inventory_receipt_lines",
             }[columns[0]]
-            op.create_foreign_key(name, table, referred, list(columns), ["id"])
+            op.create_foreign_key(name[:63], table, referred, list(columns), ["id"])
 
     for table in ("inventory_receipt_lines", "manual_inventory_receipt_lines"):
         if table in tables and "company_id" in _columns(bind, table):

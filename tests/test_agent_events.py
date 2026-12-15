@@ -73,7 +73,7 @@ def event_payload(company_id: str) -> dict:
         "event_key": "rfq-001:manager:status:001",
         "event_type": "request_status",
         "request_id": "PR-001",
-        "rfq_id": "rfq-001",
+        "rfq_id": None,
         "source_agent": "procurement_manager",
         "payload": {"status": "in_progress", "agents": [{"agent_key": "quotation_analysis", "status": "waiting"}]},
     }

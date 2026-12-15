@@ -1773,7 +1773,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
         db, c["maker"],
     )
     assert retry["id"] == first["id"]
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
     with pytest.raises(HTTPException) as overpayment:
         accounts.record_installment_partial_payment(
@@ -1785,7 +1785,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
             db, c["maker"],
         )
     assert overpayment.value.status_code == 422
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
 
 
@@ -2026,7 +2026,7 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
             db, c["maker"],
         )
     assert legacy.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("0")
 
 
 def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_context):

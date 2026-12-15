@@ -2181,6 +2181,11 @@ def test_legacy_payment_journal_preparation_rejects_pending_invoice_reversal(ap_
         request_hash="8"*64, created_by=c["maker"].id,
     )
     db.add(pending_reversal)
+    cash_account = LedgerAccount(
+        company_id=c["company"].id, code="1010", name="Cash at Bank",
+        account_type="asset", normal_balance="debit", is_active=True,
+    )
+    db.add(cash_account)
     db.commit()
 
     with pytest.raises(HTTPException) as conflict:
@@ -2189,7 +2194,7 @@ def test_legacy_payment_journal_preparation_rejects_pending_invoice_reversal(ap_
             accounts.InstallmentLedgerPosting(
                 period_id=period.id,
                 payable_account_id=c["payable"].id,
-                cash_account_id=c["cash"].id,
+                cash_account_id=cash_account.id,
                 exchange_rate=Decimal("1"),
             ),
             db, c["maker"],

@@ -944,6 +944,8 @@ def update_quotation_scoring_profile(
     if not changes:
         raise HTTPException(422, "No scoring profile changes were supplied")
     if "name" in changes:
+        if changes["name"] is None:
+            raise HTTPException(422, "Scoring profile name cannot be null")
         profile.name = changes["name"]
     if payload.weights is not None:
         profile.weights = {

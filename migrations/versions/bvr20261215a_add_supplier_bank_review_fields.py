@@ -47,7 +47,6 @@ def upgrade():
             continue
         kwargs = {"nullable": nullable}
         if name == "bank_reviewed_by":
-            kwargs["foreign_key"] = None
             op.add_column(
                 "procurement_suppliers",
                 sa.Column(

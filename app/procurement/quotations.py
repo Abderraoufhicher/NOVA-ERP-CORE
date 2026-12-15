@@ -34,7 +34,7 @@ router = APIRouter(prefix="/procurement", tags=["Procurement Quotations"])
 WRITE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
 # Read access to procurement commercial data (suppliers, prices, RFQs,
 # inventory valuation). Finance roles are included for AP/PO context;
-# hr_manager/viewer/requester and unknown roles are denied by default.
+# The generic viewer role receives procurement read-only access per the permission matrix.
 READ_ROLES = (
     "company_admin",
     "company_admin_limited",
@@ -47,6 +47,7 @@ READ_ROLES = (
     "finance_manager",
     "board_member",
     "internal_auditor",
+    "viewer",
     # Batch 7: remaining matrix procurement-read roles. Sales/HR are
     # deliberately absent (supplier pricing is not sales/HR data;
     # sales sees PO status counts via Copilot only).

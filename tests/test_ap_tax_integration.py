@@ -258,8 +258,8 @@ def test_grni_cannot_be_cleared_until_receipt_valuation_journal_is_posted(ap_tax
         purchase_order_id=c["po"].id,receipt_number="GRNI-R-001",
         status="posted",received_by=maker.id)
     db.add(receipt);db.flush()
-    receipt_line=ManualInventoryReceiptLine(receipt_id=receipt.id,
-        purchase_order_item_id=c["po_line"].id,item_id=item.id,
+    receipt_line=ManualInventoryReceiptLine(company_id=company.id, receipt_id=receipt.id,
+        purchase_order_id=c["po"].id, purchase_order_item_id=c["po_line"].id,item_id=item.id,
         quantity=Decimal("2"),unit="hour")
     db.add(receipt_line);db.flush()
     period=FiscalPeriod(company_id=company.id,name="FY-GRNI-POSTING",
@@ -384,7 +384,8 @@ def test_supplier_invoice_posting_rejects_reversed_receipt_grni_journal(ap_tax_c
     ])
     db.add(InventoryInvoiceCostSettlement(company_id=company.id,
         invoice_id=c["invoice"].id,invoice_line_id=invoice_line.id,
-        po_line_id=c["po_line"].id,item_id=item.id,quantity=Decimal("2"),
+        po_line_id=c["po_line"].id, manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id, item_id=item.id,quantity=Decimal("2"),
         currency="AED",exchange_rate=Decimal("1"),
         receipt_cost_allocations=[{"cost_transaction_id":cost_tx.id,
             "quantity":"2","amount_base":"100"}],
@@ -1761,7 +1762,7 @@ def test_ap_partial_payment_recording_reserves_amount_without_marking_installmen
     assert Decimal(first["amount"]) == Decimal("30.0000")
     assert first["status"] == "recorded_external"
     assert installment.status == "planned"
-    assert accounts._active_installment_payment_total(db, installment.id) == Decimal("30.0000")
+    assert accounts._active_installment_payment_total(db, c["company"].id, installment.id) == Decimal("30.0000")
 
     retry = accounts.record_installment_partial_payment(
         c["company"].id, invoice.id, installment.id,
@@ -2109,7 +2110,7 @@ def test_partial_payment_rejects_legacy_reference_on_another_installment(ap_tax_
             db, c["maker"],
         )
     assert ambiguous.value.status_code == 409
-    assert accounts._active_installment_payment_total(db, target.id) == Decimal("0")
+    assert accounts._active_installment_payment_total(db, c["company"].id, target.id) == Decimal("0")
 
 def test_partial_supplier_payment_posts_realized_fx_and_reversal_reopens_only_that_payment(ap_tax_context, monkeypatch):
     c = ap_tax_context

@@ -97,14 +97,17 @@ def get_supplier_or_404(
     db: Session,
     company_id: str,
     supplier_id: str,
+    *,
+    for_update: bool = False,
 ) -> ProcurementSupplier:
     """Return a supplier only when it belongs to the requested company."""
-    supplier = db.scalar(
-        select(ProcurementSupplier).where(
-            ProcurementSupplier.id == supplier_id,
-            ProcurementSupplier.company_id == company_id,
-        )
+    statement = select(ProcurementSupplier).where(
+        ProcurementSupplier.id == supplier_id,
+        ProcurementSupplier.company_id == company_id,
     )
+    if for_update:
+        statement = statement.with_for_update()
+    supplier = db.scalar(statement)
 
     if supplier is None:
         raise HTTPException(
@@ -350,7 +353,7 @@ def update_supplier(
         user,
         allowed_roles=SUPPLIER_WRITE_ROLES,
     )
-    supplier = get_supplier_or_404(db, company_id, supplier_id)
+    supplier = get_supplier_or_404(db, company_id, supplier_id, for_update=True)
 
     changes = payload.model_dump(exclude_unset=True)
 
@@ -414,7 +417,7 @@ def review_supplier_bank_details(
         user,
         allowed_roles=("company_admin", "procurement_manager"),
     )
-    supplier = get_supplier_or_404(db, company_id, supplier_id)
+    supplier = get_supplier_or_404(db, company_id, supplier_id, for_update=True)
     if payload.status == "rejected" and not payload.note:
         raise HTTPException(422, "A reason is required when rejecting bank details")
     if payload.status == "verified" and not all((

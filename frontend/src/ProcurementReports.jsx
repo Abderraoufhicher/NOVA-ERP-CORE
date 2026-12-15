@@ -1,7 +1,7 @@
 import { NOVA_COMMON_TRANSLATIONS, NOVA_MODULE_TITLES } from "./i18n/common.js";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Download, Printer, LoaderCircle } from "lucide-react";
-import { getSuppliers, getAccountsInvoices } from "./services/api";
+import { getSuppliers, getAccountsInvoices, getAccountsPayableAging } from "./services/api";
 import { getPurchaseOrders } from "./services/awards";
 import { getManualPurchaseOrders } from "./services/manualPurchaseOrders";
 import { loadSharedMaterialCatalog } from "./services/materialCatalog";
@@ -18,6 +18,7 @@ const copy = {
     barTitle: "حجم المشتريات حسب الصنف (بالكمية)", pieTitle: "توزيع الكميات حسب الصنف",
     export: "تصدير CSV", print: "طباعة التقرير", currencyNote: "تُعرض القيم منفصلة حسب العملة ولا يتم جمع عملات مختلفة.",
     uncategorized: "غير مصنف",
+    apOutstanding: "الرصيد المستحق للموردين", apPendingLedger: "دفعات بانتظار الترحيل", apAging: "أعمار الذمم الدائنة", apAsOf: "كما في تاريخ",
     receipts: "استلامات البضائع المرحلة", receivedQuantity: "الكمية المستلمة", approvedInvoices: "فواتير الموردين المعتمدة", invoiceValue: "قيمة الفواتير المعتمدة", reconciliationNote: "تُعرض التزامات أوامر الشراء واستلامات البضائع وفواتير الموردين المعتمدة كلٌ على حدة، ولا تُجمع معاً.",
   },
   en: {
@@ -30,6 +31,7 @@ const copy = {
     barTitle: "Purchase volume by category (quantity)", pieTitle: "Quantity distribution by category",
     export: "Export CSV", print: "Print report", currencyNote: "Values remain separated by currency; different currencies are never added together.",
     uncategorized: "Uncategorized",
+    apOutstanding: "Supplier AP outstanding", apPendingLedger: "Payments awaiting ledger posting", apAging: "Accounts payable aging", apAsOf: "As of",
     receipts: "Posted goods receipts", receivedQuantity: "Received quantity", approvedInvoices: "Approved supplier invoices", invoiceValue: "Approved invoice value", reconciliationNote: "Purchase order values, posted goods receipts, and approved supplier invoices are shown separately and are never added together.",
   },
   fr: {
@@ -40,7 +42,7 @@ const copy = {
     empty: "Aucun bon émis ne correspond aux filtres.", noData: "Données insuffisantes pour ce graphique.",
     error: "Impossible de charger le rapport.", barTitle: "Volume par catégorie (quantité)",
     pieTitle: "Répartition des quantités", export: "Exporter CSV", print: "Imprimer",
-    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé", receipts: "Réceptions de marchandises validées", receivedQuantity: "Quantité reçue", approvedInvoices: "Factures fournisseurs approuvées", invoiceValue: "Valeur des factures approuvées", reconciliationNote: "Les commandes, les réceptions validées et les factures approuvées sont présentées séparément et ne sont jamais additionnées.",
+    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé", apOutstanding: "Dettes fournisseurs restantes", apPendingLedger: "Paiements en attente de comptabilisation", apAging: "Ancienneté des dettes fournisseurs", apAsOf: "Au", receipts: "Réceptions de marchandises validées", receivedQuantity: "Quantité reçue", approvedInvoices: "Factures fournisseurs approuvées", invoiceValue: "Valeur des factures approuvées", reconciliationNote: "Les commandes, les réceptions validées et les factures approuvées sont présentées séparément et ne sont jamais additionnées.",
   },
 };
 
@@ -76,6 +78,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
   const [orders, setOrders] = useState([]);
   const [receipts, setReceipts] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [payableAging, setPayableAging] = useState({ as_of: null, invoices: [], totals: [] });
   const [suppliers, setSuppliers] = useState([]);
   const [catalogItems, setCatalogItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -87,7 +90,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
   useEffect(() => {
     let active = true;
     async function load() {
-      if (!company?.id) { setOrders([]); setReceipts([]); setInvoices([]); setSuppliers([]); setLoading(false); return; }
+      if (!company?.id) { setOrders([]); setReceipts([]); setInvoices([]); setPayableAging({ as_of: null, invoices: [], totals: [] }); setSuppliers([]); setLoading(false); return; }
       setLoading(true);
       setError("");
       try {
@@ -98,6 +101,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
           getInventoryReceipts(company.id),
           getAccountsInvoices(company.id),
           loadSharedMaterialCatalog(company.id),
+          getAccountsPayableAging(company.id, toDate || undefined),
         ]);
         if (!active) return;
         setOrders([
@@ -108,6 +112,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
         setReceipts(asList(results[3]));
         setInvoices(asList(results[4]));
         setCatalogItems(Array.isArray(results[5]?.items) ? results[5].items : []);
+        setPayableAging(results[6] && typeof results[6] === "object" ? results[6] : { as_of: null, invoices: [], totals: [] });
       } catch (err) {
         if (active) setError(err?.message || t.error);
       } finally {
@@ -118,7 +123,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
     const refresh = () => load();
     window.addEventListener("nova:items-updated", refresh);
     return () => { active = false; window.removeEventListener("nova:items-updated", refresh); };
-  }, [company?.id, t.error]);
+  }, [company?.id, toDate, t.error]);
 
   const orderByTypeAndId = useMemo(() => new Map(orders.map(order => [`${order.report_source || "rfq"}:${String(order.id)}`, order])), [orders]);
   const filteredReceipts = useMemo(() => receipts.filter(receipt => {
@@ -157,6 +162,26 @@ export default function ProcurementReports({ company, language = "ar" }) {
       return totals;
     }, {}),
   }), [filteredApprovedInvoices, company?.currency]);
+
+  const payableAgingSummary = useMemo(() => {
+    const rows = (Array.isArray(payableAging?.invoices) ? payableAging.invoices : [])
+      .filter(row => !supplierId || String(row.supplier_id || "") === String(supplierId));
+    const outstanding = {};
+    const pendingLedger = {};
+    const buckets = {};
+    rows.forEach(row => {
+      const currency = String(row.currency || company?.currency || "AED").toUpperCase();
+      const amount = Number(row.outstanding) || 0;
+      const pending = Number(row.pending_ledger_amount) || 0;
+      outstanding[currency] = (outstanding[currency] || 0) + amount;
+      pendingLedger[currency] = (pendingLedger[currency] || 0) + pending;
+      const key = currency + ":" + String(row.bucket || "unscheduled");
+      if (!buckets[key]) buckets[key] = { currency, bucket: row.bucket || "unscheduled", amount: 0, count: 0 };
+      buckets[key].amount += amount;
+      buckets[key].count += 1;
+    });
+    return { outstanding, pendingLedger, buckets: Object.values(buckets).sort((a,b) => a.currency.localeCompare(b.currency) || a.bucket.localeCompare(b.bucket)) };
+  }, [payableAging, supplierId, company?.currency]);
 
   const catalogById = useMemo(() => new Map(catalogItems.map(item => [String(item.id), item])), [catalogItems]);
   const catalogByNo = useMemo(() => new Map(catalogItems.map(item => [String(item.item_no || "").toLowerCase(), item])), [catalogItems]);
@@ -313,6 +338,17 @@ export default function ProcurementReports({ company, language = "ar" }) {
             <div className="nova-proc-report-card"><span>{t.invoiceValue}</span><strong style={{fontSize:14}}>{moneyByCurrency(invoiceSummary.amounts) || "—"}</strong></div>
           </div>
           <p className="nova-proc-report-note">{t.reconciliationNote}</p>
+          <section className="nova-proc-report-panel" aria-label={t.apAging}>
+            <h3>{t.apAging} · {t.apAsOf} {payableAging?.as_of ? String(payableAging.as_of).slice(0,10) : (toDate || "—")}</h3>
+            <div className="nova-proc-report-summary">
+              <div className="nova-proc-report-card"><span>{t.apOutstanding}</span><strong style={{fontSize:14}}>{moneyByCurrency(payableAgingSummary.outstanding) || "—"}</strong></div>
+              <div className="nova-proc-report-card"><span>{t.apPendingLedger}</span><strong style={{fontSize:14}}>{moneyByCurrency(payableAgingSummary.pendingLedger) || "—"}</strong></div>
+            </div>
+            <div className="nova-proc-table-wrap"><table><thead><tr><th>{t.currencyNote}</th><th>{t.category}</th><th>{t.value}</th><th>{t.orders}</th></tr></thead>
+              <tbody>{payableAgingSummary.buckets.length ? payableAgingSummary.buckets.map(row=><tr key={row.currency+":"+row.bucket}><td>{row.currency}</td><td>{row.bucket}</td><td>{row.amount.toLocaleString(undefined,{maximumFractionDigits:2})} {row.currency}</td><td>{row.count.toLocaleString()}</td></tr>) : <tr><td colSpan="4" className="nova-proc-report-empty">{t.empty}</td></tr>}</tbody>
+            </table></div>
+            <p className="nova-proc-report-note">{t.reconciliationNote}</p>
+          </section>
         </>}
       </section>
     </>

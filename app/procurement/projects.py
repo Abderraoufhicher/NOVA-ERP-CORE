@@ -172,6 +172,8 @@ class ProjectMemberOut(BaseModel):
     is_active: bool
     assigned_by: int
     assigned_at: datetime
+    member_name: str | None = None
+    member_email: str | None = None
 
 
 def _project_or_404(db: Session, company_id: str, project_id: str) -> Project:
@@ -332,13 +334,30 @@ def list_project_members(
     )
     if actor.role not in PROJECT_ADMIN_ROLES and membership_access is None:
         raise HTTPException(status_code=403, detail="Project membership is required")
-    return list(db.scalars(
-        select(ProjectMembership).where(
+    rows = db.execute(
+        select(ProjectMembership, User.full_name, User.email)
+        .join(
+            CompanyMembership,
+            (CompanyMembership.company_id == ProjectMembership.company_id)
+            & (CompanyMembership.id == ProjectMembership.membership_id),
+        )
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
             ProjectMembership.company_id == company_id,
             ProjectMembership.project_id == project_id,
             ProjectMembership.is_active.is_(True),
-        ).order_by(ProjectMembership.assigned_at.asc())
-    ).all())
+            CompanyMembership.is_active.is_(True),
+        )
+        .order_by(ProjectMembership.assigned_at.asc())
+    ).all()
+    return [
+        ProjectMemberOut.model_validate({
+            **{column.name: getattr(assignment, column.name) for column in ProjectMembership.__table__.columns},
+            "member_name": full_name,
+            "member_email": email,
+        })
+        for assignment, full_name, email in rows
+    ]
 
 
 @router.get("/{project_id}/cost-summary")

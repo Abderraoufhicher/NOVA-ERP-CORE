@@ -62,7 +62,7 @@ const DeveloperModulesPanel = lazy(() => import("./DeveloperModulesPanel"));
 const EmployeeRequestsPanel = lazy(() => import("./EmployeeRequestsPanel"));
 const DashboardOverview = lazy(() => import("./DashboardOverview"));
 const ItemsManagement = lazy(() => import("./ItemsManagement"));
-const ChequeRequestsWorkspace = lazy(() => import("./ChequeRequestsWorkspace"));
+const ChequeRequestsPanel = lazy(() => import("./ChequeRequestsPanel"));
 const PaymentTermsWorkspace = lazy(() => import("./PaymentTermsWorkspace"));
 const ProcurementReports = lazy(() => import("./ProcurementReports"));
 const SupplierQuotationsDirectory = lazy(() => import("./SupplierQuotationsDirectory"));
@@ -576,8 +576,8 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   // module; only the platform owner can see platform-wide administration.
   const ROLE_SECTION_ACCESS = {
     company_admin_limited: ["dashboard", "employees", "companyAdministration"],
-    procurement_manager: ["dashboard", "copilot", "vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "paymentTerms", "procurementReports", "agentReports", "agents", "production", "quality"],
-    procurement_user: ["dashboard", "copilot", "vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms"],
+    procurement_manager: ["dashboard", "copilot", "vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "paymentTerms", "procurementReports", "chequeRequests", "agentReports", "agents", "production", "quality"],
+    procurement_user: ["dashboard", "copilot", "vendors", "supplierQuotations", "purchaseOrders", "inventory", "items", "paymentTerms", "chequeRequests"],
     requester: ["dashboard", "purchaseOrders"],
     viewer: ["dashboard"],
     accounts_manager: ["dashboard", "sales", "customerService", "accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests", "accountingAIAudit"],
@@ -711,7 +711,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "financialClose": return <FinanceControlsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "taxConfiguration": return <TaxConfigurationWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} />;
+      case "chequeRequests": return <ChequeRequestsPanel companyId={selectedCompany?.id} language={language} userRole={currentMembershipRole} />;
       case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
       case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
       case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;

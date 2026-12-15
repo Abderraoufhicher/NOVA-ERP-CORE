@@ -2269,3 +2269,70 @@ def test_purchase_approval_policy_rejects_non_admin_configuration_and_unmatched_
         json=purchase_request_payload("No independent administrator"),
     )
     assert blocked_self_route.status_code == 422
+
+
+def test_supplier_evidence_documents_are_company_scoped_validated_and_archivable(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier_response = create_supplier(client, company["id"])
+    assert supplier_response.status_code == 201, supplier_response.text
+    supplier_id = supplier_response.json()["id"]
+    base = f"/procurement/companies/{company['id']}/suppliers/{supplier_id}/documents"
+
+    payload = b"%PDF-1.7\nNOVA supplier evidence\n%%EOF"
+    uploaded = client.post(
+        base,
+        data={
+            "document_type": "bank_evidence",
+            "expires_on": "2027-12-31",
+            "notes": "Bank confirmation letter",
+        },
+        files={"file": ("../bank-confirmation.pdf", payload, "application/pdf")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    document = uploaded.json()
+    assert document["original_filename"] == "bank-confirmation.pdf"
+    assert document["document_type"] == "bank_evidence"
+    assert document["file_size"] == len(payload)
+    assert document["sha256"] == __import__("hashlib").sha256(payload).hexdigest()
+    assert document["expires_on"] == "2027-12-31"
+    assert "file_data" not in document
+
+    listed = client.get(base)
+    assert listed.status_code == 200, listed.text
+    assert [row["id"] for row in listed.json()] == [document["id"]]
+
+    downloaded = client.get(f"{base}/{document['id']}/file")
+    assert downloaded.status_code == 200
+    assert downloaded.content == payload
+    assert downloaded.headers["content-type"].startswith("application/pdf")
+
+    wrong_signature = client.post(
+        base,
+        data={"document_type": "certificate"},
+        files={"file": ("fake.pdf", b"not a pdf", "application/pdf")},
+    )
+    assert wrong_signature.status_code == 415
+
+    invalid_type = client.post(
+        base,
+        data={"document_type": "unknown"},
+        files={"file": ("file.txt", b"text", "text/plain")},
+    )
+    assert invalid_type.status_code == 415
+
+    other_company = create_company(client)
+    other_supplier = create_supplier(client, other_company["id"])
+    other_docs = client.get(
+        f"/procurement/companies/{other_company['id']}/suppliers/{other_supplier.json()['id']}/documents"
+    )
+    assert other_docs.status_code == 200
+    assert other_docs.json() == []
+
+    archived = client.post(f"{base}/{document['id']}/deactivate")
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["is_active"] is False
+    assert archived.json()["deactivated_by"] == user_one.id
+    assert client.get(base).json() == []
+    assert client.get(f"{base}/{document['id']}/file").status_code == 404
+

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { onRequest } from "../functions/api/[[path]].js";
 
-test("Cloudflare API proxy forwards nested paths, query strings, auth and request bodies", async () => {
+test("Cloudflare API proxy forwards nested paths, query strings, auth and request bodies to its configured API", async () => {
   const originalFetch = globalThis.fetch;
   let capturedUrl;
   let capturedInit;
@@ -26,12 +26,15 @@ test("Cloudflare API proxy forwards nested paths, query strings, auth and reques
         body: JSON.stringify({ marker: "proxy-test" }),
       },
     );
-    const response = await onRequest({ request });
+    const response = await onRequest({
+      request,
+      env: { NOVA_API_ORIGIN: "https://nova-preview-api.example.test" },
+    });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(
       capturedUrl,
-      "https://nova-api-xpv0.onrender.com/procurement/companies/company-1/accounts?limit=25&offset=50",
+      "https://nova-preview-api.example.test/procurement/companies/company-1/accounts?limit=25&offset=50",
     );
     assert.equal(capturedInit.method, "POST");
     assert.equal(capturedInit.headers.get("authorization"), "Bearer test-token");
@@ -44,6 +47,24 @@ test("Cloudflare API proxy forwards nested paths, query strings, auth and reques
   }
 });
 
+test("Cloudflare API proxy fails closed when no upstream is configured", async () => {
+  const request = new Request("https://nova-erp.io/api/health");
+  const response = await onRequest({ request, env: {} });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    detail: "NOVA_API_ORIGIN is not configured for this deployment.",
+  });
+});
+
+test("Cloudflare API proxy rejects non-HTTPS upstreams", async () => {
+  const request = new Request("https://nova-erp.io/api/health");
+  const response = await onRequest({
+    request,
+    env: { NOVA_API_ORIGIN: "http://unsafe.example.test" },
+  });
+  assert.equal(response.status, 500);
+});
+
 test("Cloudflare API proxy returns a controlled 502 when the upstream is unreachable", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => {
@@ -52,7 +73,10 @@ test("Cloudflare API proxy returns a controlled 502 when the upstream is unreach
 
   try {
     const request = new Request("https://nova-erp.io/api/health");
-    const response = await onRequest({ request });
+    const response = await onRequest({
+      request,
+      env: { NOVA_API_ORIGIN: "https://nova-preview-api.example.test" },
+    });
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), {
       detail: "NOVA API upstream is temporarily unavailable.",

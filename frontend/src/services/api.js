@@ -590,6 +590,30 @@ export async function createRFQQuotation(
 // Comparison API retained for compatibility.
 // The comparison feature remains deferred.
 
+export async function getQuotationScoringProfiles(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles`);
+}
+export async function createQuotationScoringProfile(companyId, data) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles`, {
+    name: data.name.trim(),
+    weights: data.weights,
+    is_default: Boolean(data.is_default),
+  });
+}
+export async function updateQuotationScoringProfile(companyId, profileId, data) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles/${encodeURIComponent(profileId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+export async function setDefaultQuotationScoringProfile(companyId, profileId) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles/${encodeURIComponent(profileId)}/set-default`, {});
+}
+export async function deleteQuotationScoringProfile(companyId, profileId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles/${encodeURIComponent(profileId)}`, { method: "DELETE" });
+}
+
 export async function compareRFQQuotations(
   companyId,
   rfqId,

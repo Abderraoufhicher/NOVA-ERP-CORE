@@ -547,6 +547,12 @@ export async function getProjectMembers(companyId, projectId) {
   );
 }
 
+export async function getProjectCostSummary(companyId, projectId) {
+  return request(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/cost-summary`
+  );
+}
+
 // PURCHASE REQUESTS
 
 export async function getPurchaseRequests(

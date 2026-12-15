@@ -384,7 +384,13 @@ export async function updateSupplier(companyId, supplierId, data) {
     `/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}`,
     body
   );
-}export async function createSupplier(companyId, data) {
+}
+
+export async function reviewSupplierBankDetails(companyId, supplierId, decision) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/bank-verification`, decision);
+}
+
+export async function createSupplier(companyId, data) {
   return postJson(
     `/procurement/companies/${encodeURIComponent(companyId)}/suppliers`,
     {

@@ -316,6 +316,12 @@ class ProcurementRFQ(Base):
             name="fk_procurement_rfq_company_purchase_request",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["procurement_projects.company_id", "procurement_projects.id"],
+            name="fk_procurement_rfq_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -333,6 +339,7 @@ class ProcurementRFQ(Base):
     title: Mapped[str] = mapped_column(String(250), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     project_name: Mapped[str | None] = mapped_column(String(250))
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     cost_center: Mapped[str | None] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(
         String(30), default="draft", nullable=False

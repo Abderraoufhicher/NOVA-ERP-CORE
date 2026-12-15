@@ -62,7 +62,7 @@ class SupplierCreate(BaseModel):
     bank_name: str | None = Field(default=None, max_length=150)
     bank_account_holder: str | None = Field(default=None, max_length=200)
     bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d{4}$")
-    bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11)
+    bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11, pattern=r"^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")
     certification_reference: str | None = Field(default=None, max_length=150)
     certification_expiry_date: datetime | None = None
     notes: str | None = None
@@ -87,6 +87,12 @@ class SupplierCreate(BaseModel):
         value = value.strip().upper() if value else None
         return value or None
 
+    @field_validator("default_currency", "bank_swift_bic")
+    @classmethod
+    def uppercase_supplier_codes(cls, value):
+        value = value.strip().upper() if value else None
+        return value or None
+
 
 class SupplierUpdate(BaseModel):
     organization_number: str | None = Field(default=None, max_length=100)
@@ -104,7 +110,7 @@ class SupplierUpdate(BaseModel):
     bank_name: str | None = Field(default=None, max_length=150)
     bank_account_holder: str | None = Field(default=None, max_length=200)
     bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d{4}$")
-    bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11)
+    bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11, pattern=r"^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")
     certification_reference: str | None = Field(default=None, max_length=150)
     certification_expiry_date: datetime | None = None
     notes: str | None = None
@@ -128,6 +134,12 @@ class SupplierUpdate(BaseModel):
     @field_validator("country")
     @classmethod
     def uppercase_updated_country(cls, value):
+        value = value.strip().upper() if value else None
+        return value or None
+
+    @field_validator("default_currency", "bank_swift_bic")
+    @classmethod
+    def uppercase_updated_supplier_codes(cls, value):
         value = value.strip().upper() if value else None
         return value or None
 

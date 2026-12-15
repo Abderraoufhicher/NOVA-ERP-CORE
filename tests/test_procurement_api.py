@@ -1951,6 +1951,12 @@ def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procuremen
     assert updated.json()["name"] == "Fast Delivery Revised"
     assert updated.json()["weights"]["price"] == "35"
 
+    null_name = client.put(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{second_id}",
+        json={"name": None},
+    )
+    assert null_name.status_code == 422
+
     other_company = create_company(client)
     other_rows = client.get(
         f"/procurement/companies/{other_company['id']}/quotation-scoring-profiles"

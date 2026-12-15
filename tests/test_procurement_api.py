@@ -2163,15 +2163,18 @@ def test_supplier_evidence_documents_are_tenant_scoped_integrity_checked_and_arc
     cross_tenant = client.get(f"/procurement/companies/{other_company['id']}/suppliers/{supplier['id']}/documents")
     assert cross_tenant.status_code == 404
 
-    add_membership(active_user, company["id"], user_two.id, "procurement_user")
+    add_membership(active_user, company["id"], user_two.id, "accounts_manager")
     active_user["user"] = user_two
     forbidden_archive = client.post(download_url.replace("/file", "/deactivate"), json={})
     assert forbidden_archive.status_code == 403
-    active_user["user"] = user_one
+    with active_user["session_factory"]() as db:
+        membership = db.query(CompanyMembership).filter_by(company_id=company["id"], user_id=user_two.id).one()
+        membership.role = "procurement_user"
+        db.commit()
     archived = client.post(download_url.replace("/file", "/deactivate"), json={})
     assert archived.status_code == 200, archived.text
     assert archived.json()["is_active"] is False
-    assert archived.json()["deactivated_by"] == user_one.id
+    assert archived.json()["deactivated_by"] == user_two.id
     assert archived.json()["deactivated_at"] is not None
     assert client.get(endpoint).json() == []
     assert client.get(download_url).status_code == 404

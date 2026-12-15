@@ -24,6 +24,9 @@ import {
   createPurchaseRequest,
   approvePurchaseRequest,
   rejectPurchaseRequest,
+  getPurchaseApprovalPolicies,
+  createPurchaseApprovalPolicy,
+  deactivatePurchaseApprovalPolicy,
 } from "./services/api";
 import RFQComposer from "./RFQComposer";
 import AISmartSearch, { matchesSmartFilters } from "./AISmartSearch";
@@ -51,7 +54,7 @@ const text = {
     remove: "حذف", saveRequest: "إنشاء طلب الشراء",
     status: "الحالة", created: "تاريخ الإنشاء",
     draft: "مسودة", submitted: "مرسل", approved: "معتمد",
-    rejected: "مرفوض", cancelled: "ملغى",
+    rejected: "مرفوض", cancelled: "ملغى", pending_approval: "بانتظار الموافقات",
     refresh: "تحديث", loading: "جارٍ تحميل البيانات...",
     saving: "جارٍ الحفظ...", supplierSaved: "تمت إضافة المورد بنجاح.",
     requestSaved: "تم إنشاء طلب الشراء بنجاح.",
@@ -66,6 +69,7 @@ const text = {
     requestNumber: "رقم الطلب", details: "تفاصيل الطلب",
     noDepartment: "غير محدد", currency: "العملة",
     cancel: "إلغاء", close: "إغلاق",
+    projectName: "اسم المشروع", approvalMatrix: "مصفوفة الموافقات", addPolicy: "إضافة قاعدة موافقات", policyName: "اسم القاعدة", currency: "العملة", minAmount: "من مبلغ", maxAmount: "إلى مبلغ (اختياري)", firstApprover: "المعتمد الأول", secondApprover: "المعتمد الثاني (اختياري)", managerRole: "مدير المشتريات", adminRole: "مدير الشركة", savePolicy: "حفظ القاعدة", policySaved: "تم حفظ قاعدة الموافقات.", deactivate: "تعطيل", approvalStep: "مرحلة الموافقة", stepOf: "من", policyHint: "تُطابق القواعد حسب القسم والمشروع والعملة والقيمة التقديرية. تُنفذ الموافقات بالتسلسل.",
     preview: "معاينة", supplierDetails: "تفاصيل المورد", requestDetails: "تفاصيل طلب الشراء", supplierInfo: "بيانات المورد", itemDetails: "تفاصيل الأصناف", requiredBy: "تاريخ الحاجة",
   },
   fr: {
@@ -90,7 +94,7 @@ const text = {
     remove: "Supprimer", saveRequest: "Créer la demande",
     status: "Statut", created: "Créée le",
     draft: "Brouillon", submitted: "Envoyée", approved: "Approuvée",
-    rejected: "Rejetée", cancelled: "Annulée",
+    rejected: "Rejetée", cancelled: "Annulée", pending_approval: "En attente d’approbations",
     refresh: "Actualiser", loading: "Chargement...",
     saving: "Enregistrement...", supplierSaved: "Fournisseur ajouté.",
     requestSaved: "Demande créée.",
@@ -105,6 +109,7 @@ const text = {
     requestNumber: "Numéro", details: "Détails",
     noDepartment: "Non défini", currency: "Devise",
     cancel: "Annuler", close: "Fermer",
+    projectName: "Nom du projet", approvalMatrix: "Matrice d’approbation", addPolicy: "Ajouter une règle", policyName: "Nom de la règle", currency: "Devise", minAmount: "Montant minimum", maxAmount: "Montant maximum (facultatif)", firstApprover: "Premier approbateur", secondApprover: "Deuxième approbateur (facultatif)", managerRole: "Responsable des achats", adminRole: "Administrateur de l’entreprise", savePolicy: "Enregistrer la règle", policySaved: "Règle enregistrée.", deactivate: "Désactiver", approvalStep: "Étape d’approbation", stepOf: "sur", policyHint: "Les règles correspondent au département, au projet, à la devise et au montant estimé. Les validations sont séquentielles.",
     preview: "Aperçu", supplierDetails: "Détails du fournisseur", requestDetails: "Détails de la demande", supplierInfo: "Informations fournisseur", itemDetails: "Détails des articles", requiredBy: "Date souhaitée",
   },
   en: {
@@ -129,7 +134,7 @@ const text = {
     remove: "Remove", saveRequest: "Create purchase request",
     status: "Status", created: "Created",
     draft: "Draft", submitted: "Submitted", approved: "Approved",
-    rejected: "Rejected", cancelled: "Cancelled",
+    rejected: "Rejected", cancelled: "Cancelled", pending_approval: "Pending approvals",
     refresh: "Refresh", loading: "Loading data...",
     saving: "Saving...", supplierSaved: "Supplier added successfully.",
     requestSaved: "Purchase request created successfully.",
@@ -144,6 +149,7 @@ const text = {
     requestNumber: "Request number", details: "Request details",
     noDepartment: "Not specified", currency: "Currency",
     cancel: "Cancel", close: "Close",
+    projectName: "Project name", approvalMatrix: "Approval matrix", addPolicy: "Add approval rule", policyName: "Rule name", currency: "Currency", minAmount: "Minimum amount", maxAmount: "Maximum amount (optional)", firstApprover: "First approver", secondApprover: "Second approver (optional)", managerRole: "Procurement manager", adminRole: "Company administrator", savePolicy: "Save rule", policySaved: "Approval rule saved.", deactivate: "Deactivate", approvalStep: "Approval step", stepOf: "of", policyHint: "Rules match department, project, currency and estimated amount. Approvals run sequentially.",
     preview: "Preview", supplierDetails: "Supplier details", requestDetails: "Purchase request details", supplierInfo: "Supplier information", itemDetails: "Item details", requiredBy: "Required by",
   },
 };
@@ -170,6 +176,7 @@ const statusClass = (status) => {
   const map = {
     draft: "draft",
     submitted: "submitted",
+    pending_approval: "submitted",
     approved: "approved",
     rejected: "rejected",
     cancelled: "cancelled",
@@ -194,6 +201,9 @@ export default function ProcurementWorkspace({ company, language = "ar", request
   const [tab, setTab] = useState("requests");
   const [suppliers, setSuppliers] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [approvalPolicies, setApprovalPolicies] = useState([]);
+  const [policyFormOpen, setPolicyFormOpen] = useState(false);
+  const [policyForm, setPolicyForm] = useState({ name: "", department: "", project_name: "", currency: company?.currency || "AED", min_amount: "0", max_amount: "", first_role: "procurement_manager", second_role: "company_admin", priority: "0" });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [supplierFormOpen, setSupplierFormOpen] = useState(false);
@@ -212,6 +222,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
 
   const [request, setRequest] = useState({
     department: "",
+    project_name: "",
     description: "",
     priority: "normal",
     required_date: "",
@@ -232,8 +243,9 @@ export default function ProcurementWorkspace({ company, language = "ar", request
         const result = await getSuppliers(company.id);
         setSuppliers(Array.isArray(result) ? result : []);
       } else {
-        const result = await getPurchaseRequests(company.id);
-        setRequests(Array.isArray(result) ? result : []);
+        const [requestResult, policyResult] = await Promise.all([getPurchaseRequests(company.id), getPurchaseApprovalPolicies(company.id)]);
+        setRequests(Array.isArray(requestResult) ? requestResult : []);
+        setApprovalPolicies(Array.isArray(policyResult) ? policyResult : []);
       }
     } catch (err) {
       setError(err.message || t.loadError);
@@ -326,6 +338,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
   function resetRequestForm() {
     setRequest({
       department: "",
+      project_name: "",
       description: "",
       priority: "normal",
       required_date: "",
@@ -399,6 +412,39 @@ export default function ProcurementWorkspace({ company, language = "ar", request
     } finally {
       setSaving(false);
     }
+  }
+
+  async function submitApprovalPolicy(event) {
+    event.preventDefault();
+    setError(""); setNotice("");
+    const roles = [policyForm.first_role, policyForm.second_role].filter(Boolean);
+    if (!policyForm.name.trim() || !roles.length || new Set(roles).size !== roles.length) {
+      setError(t.saveError); return;
+    }
+    setSaving(true);
+    try {
+      await createPurchaseApprovalPolicy(company.id, {
+        name: policyForm.name, department: policyForm.department, project_name: policyForm.project_name,
+        currency: policyForm.currency, min_amount: policyForm.min_amount, max_amount: policyForm.max_amount,
+        approval_roles: roles, priority: policyForm.priority,
+      });
+      setPolicyFormOpen(false);
+      setPolicyForm({ name: "", department: "", project_name: "", currency: company?.currency || "AED", min_amount: "0", max_amount: "", first_role: "procurement_manager", second_role: "company_admin", priority: "0" });
+      const refreshed = await getPurchaseApprovalPolicies(company.id);
+      setApprovalPolicies(Array.isArray(refreshed) ? refreshed : []);
+      setNotice(t.policySaved);
+    } catch (err) { setError(err.message || t.saveError); }
+    finally { setSaving(false); }
+  }
+
+  async function disableApprovalPolicy(policyId) {
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await deactivatePurchaseApprovalPolicy(company.id, policyId);
+      const refreshed = await getPurchaseApprovalPolicies(company.id);
+      setApprovalPolicies(Array.isArray(refreshed) ? refreshed : []);
+    } catch (err) { setError(err.message || t.saveError); }
+    finally { setSaving(false); }
   }
 
   const styles = `

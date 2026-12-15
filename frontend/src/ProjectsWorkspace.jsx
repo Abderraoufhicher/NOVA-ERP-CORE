@@ -3,7 +3,6 @@ import { Building2, Plus, RefreshCw, Users, ClipboardList, AlertCircle, CheckCir
 import {
   getProjects,
   createProject,
-  getCompanyMembers,
   assignProjectMember,
   createPurchaseRequest,
   getProjectMembers,

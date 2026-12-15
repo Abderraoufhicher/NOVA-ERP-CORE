@@ -21,6 +21,16 @@ TABLES = [
 
 def upgrade():
     bind = op.get_bind()
+    existing = {
+        tuple(item.get("column_names") or ())
+        for item in __import__("sqlalchemy").inspect(bind).get_unique_constraints("inventory_warehouses")
+    }
+    if ("company_id", "id") not in existing:
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table("inventory_warehouses") as batch:
+                batch.create_unique_constraint("uq_inventory_warehouse_company_id", ["company_id", "id"])
+        else:
+            op.create_unique_constraint("uq_inventory_warehouse_company_id", "inventory_warehouses", ["company_id", "id"])
     Base.metadata.create_all(
         bind=bind,
         tables=[Base.metadata.tables[name] for name in TABLES],

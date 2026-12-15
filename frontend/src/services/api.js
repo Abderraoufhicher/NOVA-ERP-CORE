@@ -1246,3 +1246,10 @@ export async function getAccountingAIAgentReports(companyId) {
 export async function requestAccountingAIAgentAssessment(companyId, language = "ar") {
   return postJson(accountingAIAuditPath(companyId, "/agent-reports"), { language });
 }
+
+
+// Enterprise productivity favorites used by the company workspace.
+const productivityPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}${suffix}`;
+export async function getFavorites(companyId) { return request(productivityPath(companyId, "/favorites")); }
+export async function addFavorite(companyId, payload) { return postJson(productivityPath(companyId, "/favorites"), payload); }
+export async function removeFavorite(companyId, favoriteId) { return request(productivityPath(companyId, `/favorites/${encodeURIComponent(favoriteId)}`), { method: "DELETE" }); }

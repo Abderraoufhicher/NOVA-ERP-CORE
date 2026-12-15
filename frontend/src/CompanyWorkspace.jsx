@@ -42,6 +42,10 @@ const EmployeeManagement = lazy(() => import("./EmployeeManagement"));
 const CompanyAdministration = lazy(() => import("./CompanyAdministration"));
 const PlatformAdministration = lazy(() => import("./PlatformAdministration"));
 const InventoryWorkspace = lazy(() => import("./InventoryWorkspace"));
+const ManufacturingWorkspace = lazy(() => import("./ManufacturingWorkspace"));
+const QualityWorkspace = lazy(() => import("./QualityWorkspace"));
+const CustomerServiceWorkspace = lazy(() => import("./CustomerServiceWorkspace"));
+const FixedAssetsWorkspace = lazy(() => import("./FixedAssetsWorkspace"));
 const PurchaseOrdersDirectory = lazy(() => import("./PurchaseOrdersDirectory"));
 const AccountsWorkspace = lazy(() => import("./AccountsWorkspace"));
 const GeneralLedgerWorkspace = lazy(() => import("./GeneralLedgerWorkspace"));
@@ -95,6 +99,7 @@ const translations = {
     supplierQuotations: "عروض أسعار الموردين",
     vendors: "الموردون",
     accounts: "الحسابات",
+    sales: "المبيعات", projects: "إدارة المشاريع", fixedAssets: "الأصول الثابتة", quality: "إدارة الجودة", manufacturing: "التصنيع", customerService: "خدمة العملاء",
     generalLedger: "دفتر الأستاذ العام",
     receivables: "العملاء والذمم المدينة",
     banking: "الحسابات البنكية والتسوية",
@@ -161,6 +166,7 @@ const translations = {
     supplierQuotations: "Offres des fournisseurs",
     vendors: "Fournisseurs",
     accounts: "Comptabilité",
+    sales: "Ventes", projects: "Gestion de projets", fixedAssets: "Immobilisations", quality: "Gestion de la qualité", manufacturing: "Fabrication", customerService: "Service client",
     generalLedger: "Grand livre général",
     receivables: "Clients et comptes clients",
     banking: "Banques et rapprochement",
@@ -227,6 +233,7 @@ const translations = {
     supplierQuotations: "Supplier Quotations",
     vendors: "Vendors",
     accounts: "Accounts",
+    sales: "Sales", projects: "Project Management", fixedAssets: "Fixed Assets", quality: "Quality Management", manufacturing: "Manufacturing", customerService: "Customer Service",
     generalLedger: "General Ledger",
     receivables: "Customers & Receivables",
     banking: "Banking & Reconciliation",
@@ -351,6 +358,7 @@ const sections = [
   { id: "awards", icon: FileCheck, label: "awards", mobile: false },
   { id: "companyModules", icon: Boxes, label: "companyModules", mobile: false },
   { id: "projects", icon: Building2, label: "projects", mobile: false },
+  { id: "fixedAssets", icon: Calculator, label: "fixedAssets", mobile: false },
   { id: "production", icon: Factory, label: "production", mobile: false },
   { id: "quality", icon: ClipboardCheck, label: "quality", mobile: false },
   { id: "customerService", icon: Headset, label: "customerService", mobile: false },
@@ -460,7 +468,7 @@ const sections = [
 
 const workspaceGroups = [
   { id: "workspace", label: "workspace", sections: ["dashboard", "copilot"] },
-  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "projects", "production", "quality", "customerService", "sales", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
+  { id: "operations", label: "operations", sections: ["vendors", "supplierQuotations", "awards", "purchaseOrders", "inventory", "items", "companyModules", "projects", "fixedAssets", "production", "quality", "customerService", "sales", "paymentTerms", "accounts", "generalLedger", "receivables", "banking", "payrollExpenses", "openingBalances", "financialClose", "taxConfiguration", "chequeRequests"] },
   { id: "people", label: "people", sections: ["employees", "humanResources"] },
   { id: "intelligence", label: "intelligence", sections: ["agents", "agentReports", "accountingAIAudit", "procurementReports"] },
   { id: "platform", label: "platform", sections: ["email", "developer", "companyAdministration", "platformAdministration"] },
@@ -568,12 +576,33 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   )?.role || "viewer";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  const canViewProjects = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "accounts_manager", "accounts_clerk", "sales_manager", "quality_manager", "production_manager", "project_manager", "project_engineer", "warehouse_manager", "warehouse_user", "employee"].includes(currentMembershipRole);
+  // Keep the workspace navigation aligned with the backend permission matrix.
+  // These checks only control visibility; every API continues to enforce its own
+  // authorization and tenant scoping.
+  const canViewSales = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_planner", "project_manager", "sales_manager", "sales_user"].includes(currentMembershipRole);
+  const canViewProjects = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "employee", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "production_manager", "project_engineer", "project_manager", "quality_manager", "sales_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  const canViewFixedAssets = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "finance_manager", "general_manager", "internal_auditor"].includes(currentMembershipRole);
+  const canViewQuality = ["board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  const canViewManufacturing = ["board_member", "company_admin", "company_admin_limited", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_operator", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "sales_manager", "sales_user", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  const canViewCustomerService = ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "production_manager", "quality_manager", "quality_user", "sales_manager", "sales_user"].includes(currentMembershipRole);
+  const canViewInventory = ["accounts_clerk", "accounts_manager", "board_member", "company_admin", "company_admin_limited", "customer_service_agent", "customer_service_manager", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "production_manager", "production_operator", "production_planner", "production_supervisor", "project_manager", "quality_manager", "quality_user", "sales_manager", "sales_user", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  const canViewProcurement = ["accounts_manager", "board_member", "company_admin", "company_admin_limited", "finance_manager", "general_manager", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "project_manager", "quality_manager"].includes(currentMembershipRole);
+  const canViewEmployees = ["company_admin", "company_admin_limited", "hr_manager", "procurement_manager"].includes(currentMembershipRole);
+  const canViewHumanResources = ["company_admin", "hr_manager"].includes(currentMembershipRole);
   const visibleSections = sections.filter((section) =>
     (section.id !== "platformAdministration" || Boolean(user?.is_platform_owner)) &&
     (section.id !== "companyAdministration" || canAdministerCompany) &&
     (section.id !== "projects" || canViewProjects) &&
-    (!["accounts", "generalLedger", "sales", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration"].includes(section.id) || canViewFinance)
+    (section.id !== "fixedAssets" || canViewFixedAssets) &&
+    (section.id !== "sales" || canViewSales) &&
+    (section.id !== "quality" || canViewQuality) &&
+    (section.id !== "production" || canViewManufacturing) &&
+    (section.id !== "customerService" || canViewCustomerService) &&
+    (section.id !== "inventory" || canViewInventory) &&
+    (!["vendors", "supplierQuotations", "purchaseOrders", "items", "paymentTerms", "procurementReports", "awards"].includes(section.id) || canViewProcurement) &&
+    (section.id !== "employees" || canViewEmployees) &&
+    (section.id !== "humanResources" || canViewHumanResources) &&
+    (!["accounts", "generalLedger", "receivables", "banking", "openingBalances", "financialClose", "taxConfiguration", "payrollExpenses", "chequeRequests", "accountingAIAudit"].includes(section.id) || canViewFinance)
   );
 
   async function loadCompanies() {
@@ -681,9 +710,10 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "supplierQuotations": return <SupplierQuotationsDirectory company={selectedCompany} language={language} />;
       case "awards": return <AwardsWorkspace company={selectedCompany} language={language} />;
       case "companyModules": return <DeveloperModulesPanel company={selectedCompany} language={language} />;
-      case "production": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="production" categoryTitle={EXTRA_SECTION_LABELS[language]?.production || EXTRA_SECTION_LABELS.en.production} onRequestDevelopment={() => setActiveSection("developer")} />;
-      case "quality": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="quality" categoryTitle={EXTRA_SECTION_LABELS[language]?.quality || EXTRA_SECTION_LABELS.en.quality} onRequestDevelopment={() => setActiveSection("developer")} />;
-      case "customerService": return <DeveloperModulesPanel company={selectedCompany} language={language} categoryFilter="customerService" categoryTitle={EXTRA_SECTION_LABELS[language]?.customerService || EXTRA_SECTION_LABELS.en.customerService} onRequestDevelopment={() => setActiveSection("developer")} />;
+      case "production": return <ManufacturingWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "quality": return <QualityWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "customerService": return <CustomerServiceWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "fixedAssets": return <FixedAssetsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "sales": return <SalesWorkspace company={selectedCompany} language={language} onRequestDevelopment={() => setActiveSection("developer")} />;
       case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "accountingAIAudit": return <AccountingAIAuditPanel company={selectedCompany} language={language} userRole={currentMembershipRole} />;

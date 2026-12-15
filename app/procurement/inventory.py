@@ -982,6 +982,12 @@ def receive_purchase_order(
         raise HTTPException(
             409, "Only issued purchase orders can be received"
         )
+    supplier = db.scalar(select(ProcurementSupplier).where(
+        ProcurementSupplier.id == order.supplier_id,
+        ProcurementSupplier.company_id == company_id,
+    ))
+    if supplier is None:
+        raise HTTPException(409, "The purchase order supplier is missing or belongs to another company")
 
     duplicate_receipt = db.scalar(
         select(InventoryReceipt.id).where(
@@ -1013,9 +1019,19 @@ def receive_purchase_order(
 
     response_lines = []
     for line in data.lines:
+        delivered_quantity = Decimal(str(line.quantity))
+        accepted_quantity = (
+            delivered_quantity
+            if line.accepted_quantity is None
+            else Decimal(str(line.accepted_quantity))
+        )
+        rejected_quantity = delivered_quantity - accepted_quantity
         line_bin = (
             get_inventory_bin(db, company_id, warehouse.id, line.bin_id, lock=True)
-            if line.bin_id else get_default_bin(db, company_id, warehouse.id, lock=True)
+            if accepted_quantity > 0 and line.bin_id
+            else get_default_bin(db, company_id, warehouse.id, lock=True)
+            if accepted_quantity > 0
+            else None
         )
         po_item_query = select(item_model).where(
             item_model.company_id == company_id,

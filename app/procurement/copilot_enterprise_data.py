@@ -86,7 +86,7 @@ def company_intelligence_evidence(db, company_id: str, role: str) -> dict[str, A
     evidence: dict[str, Any] = {
         "scope": "Only this company; all records are read-only and filtered by company_id.",
         "domains": {},
-        "not_connected": ["Payroll and individual salaries", "General ledger detail", "Budgets and cash-flow forecasts"],
+        "not_connected": ["Payroll and individual salaries", "General ledger detail", "Budgets and cash-flow forecasts", "Projects"],
     }
 
     # Department labels and aggregate headcounts are organizational

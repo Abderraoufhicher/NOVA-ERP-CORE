@@ -12,6 +12,9 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     JSON,
+    LargeBinary,
+    Index,
+    Date,
     Numeric,
     String,
     Text,
@@ -731,3 +734,44 @@ class PurchaseRequestApprovalStep(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     comment: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ProcurementSupplierDocument(Base):
+    """Company-scoped supplier evidence files with immutable upload metadata."""
+
+    __tablename__ = "procurement_supplier_documents"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_proc_supplier_document_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_proc_supplier_document_company_supplier",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "file_size > 0 AND file_size <= 10485760",
+            name="ck_proc_supplier_document_file_size",
+        ),
+        CheckConstraint(
+            "document_type IN ('bank_evidence','certificate','tax_document','trade_license','quality_certificate','other')",
+            name="ck_proc_supplier_document_type",
+        ),
+        Index("ix_proc_supplier_document_company_supplier", "company_id", "supplier_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    document_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size: Mapped[int] = mapped_column(nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(String(1000))
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    deactivated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -8,6 +8,7 @@ import {
   createPurchaseRequest,
   getProjectMembers,
   getProjectCostSummary,
+  getProjectEligibleMembers,
 } from "./services/api";
 
 const copy = {
@@ -83,9 +84,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
     } catch (err) {
       setError(err.message || t.error);
     }
-    if (canManage) {
-      try { setMembers(await getCompanyMembers(companyId)); } catch { setMembers([]); }
-    }
+    if (!selectedId) setMembers([]);
   }, [companyId, canManage, selectedId, t.error]);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -94,11 +93,11 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
     if (!companyId || !selectedId) { setTeamMembers([]); setCostSummary(null); return; }
     getProjectMembers(companyId, selectedId).then(setTeamMembers).catch(() => setTeamMembers([]));
     getProjectCostSummary(companyId, selectedId).then(setCostSummary).catch(() => setCostSummary(null));
+    getProjectEligibleMembers(companyId, selectedId).then(setMembers).catch(() => setMembers([]));
   }, [companyId, selectedId]);
 
   const selected = projects.find((project) => project.id === selectedId);
-  const currentMembershipId = members.find((member) => Number(member.user_id) === Number(currentUserId))?.id;
-  const myProjectRole = teamMembers.find((member) => member.membership_id === currentMembershipId)?.project_role;
+  const myProjectRole = teamMembers.find((member) => member.is_current_user)?.project_role;
   const canManageProject = canManage || myProjectRole === "project_manager";
 
   async function submitProject(event) {

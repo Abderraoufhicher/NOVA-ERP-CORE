@@ -15,8 +15,8 @@
     "lucide-react": "0.468.0"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "4.3.4",
-    "vite": "6.0.7",
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.1",
     "@babel/core": "7.29.15",
     "@babel/helpers": "7.29.15"
   }

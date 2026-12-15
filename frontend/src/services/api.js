@@ -1,5 +1,6 @@
 
 import { resolveApiBaseUrl } from "./apiBaseUrl.js";
+import { buildQuery } from "./operationsPaths.js";
 
 const currentHostname =
   typeof window !== "undefined" ? window.location.hostname : "";
@@ -69,7 +70,7 @@ function formatErrorDetail(detail) {
   return String(detail);
 }
 
-const API_TIMEOUT_MS = 30000;
+export const API_TIMEOUT_MS = 30000;
 const WAKEUP_RETRY_DELAY_MS = 1500;
 
 function canRetryWakeup(path, options) {
@@ -1535,3 +1536,202 @@ const productivityPath = (companyId, suffix = "") => `/procurement/companies/${e
 export async function getFavorites(companyId) { return request(productivityPath(companyId, "/favorites")); }
 export async function addFavorite(companyId, payload) { return postJson(productivityPath(companyId, "/favorites"), payload); }
 export async function removeFavorite(companyId, favoriteId) { return request(productivityPath(companyId, `/favorites/${encodeURIComponent(favoriteId)}`), { method: "DELETE" }); }
+
+
+// Restored enterprise module API bindings from the complete NOVA frontend.
+function putJson(path, body = {}) {
+  return request(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// AUTHENTICATION
+
+const projectsPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/projects${suffix}`;
+
+const platformPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}${suffix}`;
+
+const seg = encodeURIComponent;
+
+// Master data: factories, production-lines, work-centers, machines,
+// product-configs, routings, boms share list/create/get/patch shapes.
+
+const companyPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}${suffix}`;
+
+export async function acceptCompanyInvite(companyId, token) {
+  return postJson(`/procurement/companies/${companyId}/members/invite/accept`, { token });
+}
+
+export async function declineCompanyInvite(companyId, token) {
+  return postJson(`/procurement/companies/${companyId}/members/invite/decline`, { token });
+}
+
+export async function resendMemberInvite(companyId, membershipId) {
+  return postJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/invite/resend`,
+    {}
+  );
+}
+
+export async function revokeMemberInvite(companyId, membershipId) {
+  return postJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(membershipId)}/invite/revoke`,
+    {}
+  );
+}
+
+export async function getProjectsDashboard(companyId) { return request(projectsPath(companyId, "/dashboard")); }
+
+export async function getProjects(companyId) { return request(projectsPath(companyId)); }
+
+export async function getProjectDetail(companyId, projectId) {
+  return request(projectsPath(companyId, `/${encodeURIComponent(projectId)}`));
+}
+
+export async function createProject(companyId, payload) { return postJson(projectsPath(companyId), payload); }
+
+export async function updateProject(companyId, projectId, payload) {
+  return patchJson(projectsPath(companyId, `/${encodeURIComponent(projectId)}`), payload);
+}
+
+export async function getCostCenters(companyId) { return request(projectsPath(companyId, "/cost-centers")); }
+
+export async function createCostCenter(companyId, payload) { return postJson(projectsPath(companyId, "/cost-centers"), payload); }
+
+export async function getSupplierPurchaseHistory(companyId, supplierId, projectId = null) {
+  const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/purchase-history${query}`);
+}
+
+// FINANCE + FIXED ASSETS (enterprise batch 5)
+
+export async function getSupplierAdvances(companyId) { return request(financePath(companyId, "/supplier-advances")); }
+
+export async function createSupplierAdvance(companyId, payload) { return postJson(financePath(companyId, "/supplier-advances"), payload); }
+
+export async function applySupplierAdvance(companyId, advanceId, payload) {
+  return postJson(financePath(companyId, `/supplier-advances/${encodeURIComponent(advanceId)}/apply`), payload);
+}
+
+export async function capitalizeFixedAsset(companyId, payload) { return postJson(fixedAssetsPath(companyId, "/capitalize"), payload); }
+
+export async function fixedAssetAction(companyId, assetId, action, payload = {}) {
+  return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/${action}`), payload);
+}
+
+// QUALITY (enterprise batch 6)
+
+export async function getSupportTickets(companyId) { return request(platformPath(companyId, "/support/tickets")); }
+
+export async function createSupportTicket(companyId, payload) { return postJson(platformPath(companyId, "/support/tickets"), payload); }
+
+export async function getDeveloperSection(companyId) { return request(platformPath(companyId, "/platform/developer")); }
+
+export async function getEmailConnections(companyId) { return request(platformPath(companyId, "/integrations/email")); }
+
+export async function connectEmailProvider(companyId, provider) {
+  return postJson(platformPath(companyId, `/integrations/email/${encodeURIComponent(provider)}/connect`), {});
+}
+
+export async function createCompanyExport(companyId) { return postJson(platformPath(companyId, "/platform/export"), {}); }
+
+// MANUFACTURING (batches M1-M3) + CUSTOMER SERVICE (batch M4, M5 UI).
+// Role gates live in services/operationsPaths.js; the server enforces
+// the same matrix and router role tuples regardless of this client.
+
+export async function getProductionOrder(companyId, orderId) {
+  return request(manufacturingPath(companyId, `/production-orders/${seg(orderId)}`));
+}
+
+export async function updateProductionOrder(companyId, orderId, payload) {
+  return patchJson(manufacturingPath(companyId, `/production-orders/${seg(orderId)}`), payload);
+}
+
+export async function productionOrderAction(companyId, orderId, action, payload = {}) {
+  return postJson(
+    manufacturingPath(companyId, `/production-orders/${seg(orderId)}/${action}`), payload);
+}
+
+export async function listMaterialTransactions(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/material-transactions`));
+}
+
+export async function createMaterialTransaction(companyId, orderId, payload) {
+  return postJson(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/material-transactions`), payload);
+}
+
+export async function productionOperationAction(companyId, orderId, operationId, action, payload = {}) {
+  return postJson(manufacturingPath(
+    companyId,
+    `/production-orders/${seg(orderId)}/operations/${seg(operationId)}/${action}`), payload);
+}
+
+export async function listProductionTimeEntries(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/time-entries`));
+}
+
+export async function createProductionTimeEntry(companyId, orderId, operationId, payload) {
+  return postJson(manufacturingPath(
+    companyId,
+    `/production-orders/${seg(orderId)}/operations/${seg(operationId)}/time-entries`), payload);
+}
+
+export async function listFinishedGoodsReceipts(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/finished-goods-receipts`));
+}
+
+export async function createFinishedGoodsReceipt(companyId, orderId, payload) {
+  return postJson(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/finished-goods-receipts`), payload);
+}
+
+export async function getProductionOrderCosting(companyId, orderId) {
+  return request(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/costing`));
+}
+
+export async function postProductionAccounting(companyId, orderId) {
+  return postJson(manufacturingPath(
+    companyId, `/production-orders/${seg(orderId)}/accounting/post`), {});
+}
+
+export async function processSalesOrderAutomation(companyId, salesOrderId, payload = {}) {
+  return postJson(manufacturingPath(
+    companyId, `/sales-orders/${seg(salesOrderId)}/process-automation`), payload);
+}
+
+export async function getServiceTicket(companyId, ticketId) {
+  return request(customerServicePath(companyId, `/tickets/${seg(ticketId)}`));
+}
+
+export async function getReturnRequest(companyId, requestId) {
+  return request(customerServicePath(companyId, `/return-requests/${seg(requestId)}`));
+}
+
+export async function getAuditEvents(companyId) { return request(companyPath(companyId, "/audit-events")); }
+
+export async function getSignatories(companyId) { return request(companyPath(companyId, "/signatories")); }
+
+export async function createSignatory(companyId, payload) { return postJson(companyPath(companyId, "/signatories"), payload); }
+
+export async function getDocumentSignatures(companyId) { return request(companyPath(companyId, "/document-signatures")); }
+
+export async function getUnitsOfMeasure(companyId) { return request(companyPath(companyId, "/units-of-measure")); }
+
+export async function convertUnit(companyId, payload) { return postJson(companyPath(companyId, "/units-of-measure/convert"), payload); }
+
+export async function getQualityCertificates(companyId) { return request(companyPath(companyId, "/quality/certificates")); }
+
+export async function getSalesReplenishments(companyId) { return request(companyPath(companyId, "/sales/replenishments")); }
+
+export async function lookupPurchaseOrder(companyId, poNumber) { return request(companyPath(companyId, `/purchase-order-lookup/${encodeURIComponent(poNumber)}`)); }
+
+export async function receivePurchaseOrderByNumber(companyId, payload) { return postJson(companyPath(companyId, "/purchase-orders/receive-by-number"), payload); }
+
+export async function changePassword(currentPassword, newPassword) { return postJson("/auth/change-password", { current_password: currentPassword, new_password: newPassword }); }

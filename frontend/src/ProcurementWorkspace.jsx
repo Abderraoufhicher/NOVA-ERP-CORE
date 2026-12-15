@@ -732,6 +732,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                 <option value="all">{t.allStatuses}</option>
                 <option value="draft">{t.draft}</option>
                 <option value="submitted">{t.submitted}</option>
+                <option value="pending_approval">{t.pending_approval}</option>
                 <option value="approved">{t.approved}</option>
                 <option value="rejected">{t.rejected}</option>
                 <option value="cancelled">{t.cancelled}</option>

@@ -808,3 +808,119 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
         )
         assert resolved.status_code == 200, resolved.text
         assert resolved.json()["return_status"] == "resolved"
+
+
+def test_manual_purchase_order_receipt_runs_quality_inspection_and_supplier_return(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = purchase_order_client
+
+    company_response = client.post(
+        "/procurement/companies",
+        json={
+            "name": "Manual Receipt Test Company",
+            "legal_name": "Manual Receipt Test Company LLC",
+            "country": "AE",
+            "currency": "AED",
+        },
+    )
+    assert company_response.status_code == 201, company_response.text
+    company_id = company_response.json()["id"]
+
+    supplier_response = client.post(
+        f"/procurement/companies/{company_id}/suppliers",
+        json={
+            "supplier_code": "MANUAL-REC-SUP-001",
+            "name": "Manual Receipt Supplier",
+            "country": "AE",
+            "email": "manual-receipt@example.com",
+            "phone": "+971531000006",
+        },
+    )
+    assert supplier_response.status_code == 201, supplier_response.text
+    supplier_id = supplier_response.json()["id"]
+
+    order_response = client.post(
+        f"/procurement/companies/{company_id}/manual-purchase-orders",
+        json={
+            "supplier_id": supplier_id,
+            "currency": "AED",
+            "items": [{
+                "item_description": "Manual receipt test steel",
+                "item_no": "MAN-STEEL-001",
+                "quantity": "5",
+                "unit": "pcs",
+                "unit_price": "20",
+            }],
+        },
+    )
+    assert order_response.status_code == 201, order_response.text
+    order = order_response.json()
+    assert order["status"] == "draft"
+
+    issue = client.post(
+        f"/procurement/companies/{company_id}/manual-purchase-orders/{order['id']}/issue",
+        json={"comment": "Approved for manual goods receipt."},
+    )
+    assert issue.status_code == 200, issue.text
+    assert issue.json()["status"] == "issued"
+
+    warehouse = client.post(
+        f"/procurement/companies/{company_id}/inventory/warehouses",
+        json={"warehouse_code": "MANUAL-QA", "name": "Manual QA Warehouse"},
+    )
+    assert warehouse.status_code == 201, warehouse.text
+
+    po_line = order["items"][0]
+    receipt = client.post(
+        f"/procurement/companies/{company_id}/inventory/receipts",
+        json={
+            "warehouse_id": warehouse.json()["id"],
+            "purchase_order_id": order["id"],
+            "purchase_order_type": "manual",
+            "receipt_number": "GRN-MANUAL-QA-001",
+            "lines": [{
+                "purchase_order_item_id": po_line["id"],
+                "quantity": "5",
+                "accepted_quantity": "4",
+                "rejection_reason": "One unit failed quality inspection",
+            }],
+        },
+    )
+    assert receipt.status_code == 201, receipt.text
+    receipt_line = receipt.json()["lines"][0]
+    assert receipt_line["purchase_order_type"] == "manual"
+    assert Decimal(str(receipt_line["quantity_received"])) == Decimal("4")
+    assert Decimal(str(receipt_line["quantity_rejected"])) == Decimal("1")
+    assert receipt_line["return_status"] == "awaiting_supplier_collection"
+
+    returns_url = f"/procurement/companies/{company_id}/inventory/supplier-returns"
+    returns = client.get(returns_url)
+    assert returns.status_code == 200, returns.text
+    manual_returns = [
+        row for row in returns.json()
+        if row["purchase_order_id"] == order["id"]
+    ]
+    assert len(manual_returns) == 1
+    inspection = manual_returns[0]
+    assert inspection["purchase_order_type"] == "manual"
+    assert Decimal(str(inspection["accepted_quantity"])) == Decimal("4")
+    assert Decimal(str(inspection["rejected_quantity"])) == Decimal("1")
+
+    collected = client.post(
+        f"{returns_url}/{inspection['id']}/status",
+        json={"status": "collected"},
+    )
+    assert collected.status_code == 200, collected.text
+
+    resolved = client.post(
+        f"{returns_url}/{inspection['id']}/status",
+        json={
+            "status": "resolved",
+            "resolution_reference": "SUPPLIER-REPLACEMENT-001",
+            "resolution_note": "Supplier collected the rejected unit and confirmed replacement.",
+        },
+    )
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["return_status"] == "resolved"
+

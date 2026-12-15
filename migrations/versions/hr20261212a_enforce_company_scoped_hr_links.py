@@ -177,6 +177,14 @@ def _ensure_fk(bind, table, name, local_columns, remote_table, remote_columns):
             )
 
 
+def _drop_constraint(bind, name, table, type_):
+    if bind.dialect.name == "sqlite":
+        with op.batch_alter_table(table) as batch_op:
+            batch_op.drop_constraint(name, type_=type_)
+    else:
+        op.drop_constraint(name, table, type_=type_)
+
+
 def upgrade():
     bind = op.get_bind()
     tables = _tables(bind)
@@ -360,12 +368,12 @@ def downgrade():
         ("procurement_award_decisions", "fk_award_decision_company_rfq"),
     ):
         if table in _tables(bind) and _has_fk(bind, table, name):
-            op.drop_constraint(name, table, type_="foreignkey")
+            _drop_constraint(bind, name, table, type_="foreignkey")
     if (
         "company_hr_leave_requests" in _tables(bind)
         and _has_unique(bind, "company_hr_leave_requests", ("company_id", "id"))
     ):
-        op.drop_constraint(
+        _drop_constraint(bind, 
             "uq_hr_leave_request_company_id",
             "company_hr_leave_requests",
             type_="unique",
@@ -374,7 +382,7 @@ def downgrade():
         "procurement_award_decisions" in _tables(bind)
         and _has_unique(bind, "procurement_award_decisions", ("company_id", "id"))
     ):
-        op.drop_constraint(
+        _drop_constraint(bind, 
             "uq_award_decision_company_id",
             "procurement_award_decisions",
             type_="unique",
@@ -383,7 +391,7 @@ def downgrade():
         "procurement_rfqs" in _tables(bind)
         and _has_unique(bind, "procurement_rfqs", ("company_id", "id"))
     ):
-        op.drop_constraint(
+        _drop_constraint(bind, 
             "uq_procurement_rfq_company_id",
             "procurement_rfqs",
             type_="unique",
@@ -392,7 +400,7 @@ def downgrade():
         "procurement_suppliers" in _tables(bind)
         and _has_unique(bind, "procurement_suppliers", ("company_id", "id"))
     ):
-        op.drop_constraint(
+        _drop_constraint(bind, 
             "uq_supplier_company_id",
             "procurement_suppliers",
             type_="unique",
@@ -404,4 +412,4 @@ def downgrade():
         ("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id"),
     ):
         if table in _tables(bind) and _has_unique(bind, table, columns):
-            op.drop_constraint(name, table, type_="unique")
+            _drop_constraint(bind, name, table, type_="unique")

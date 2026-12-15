@@ -14,14 +14,21 @@ def upgrade():
     if "tracking_mode" not in item_columns:
         op.add_column("inventory_items", sa.Column("tracking_mode", sa.String(12), nullable=False, server_default="none"))
     item_checks = {entry.get("name") for entry in sa.inspect(bind).get_check_constraints("inventory_items")}
-    if "ck_inventory_item_tracking_mode" not in item_checks:
-        op.create_check_constraint(
-            "ck_inventory_item_tracking_mode", "inventory_items",
-            "tracking_mode IN ('none', 'lot', 'serial')",
-        )
     item_uniques = {tuple(c.get("column_names") or ()) for c in sa.inspect(bind).get_unique_constraints("inventory_items")}
-    if ("company_id", "id") not in item_uniques:
-        op.create_unique_constraint("uq_inventory_item_company_id", "inventory_items", ["company_id", "id"])
+    if (
+        "ck_inventory_item_tracking_mode" not in item_checks
+        or ("company_id", "id") not in item_uniques
+    ):
+        with op.batch_alter_table("inventory_items") as batch_op:
+            if "ck_inventory_item_tracking_mode" not in item_checks:
+                batch_op.create_check_constraint(
+                    "ck_inventory_item_tracking_mode",
+                    "tracking_mode IN ('none', 'lot', 'serial')",
+                )
+            if ("company_id", "id") not in item_uniques:
+                batch_op.create_unique_constraint(
+                    "uq_inventory_item_company_id", ["company_id", "id"]
+                )
 
     tables = set(sa.inspect(bind).get_table_names())
     if "inventory_lots" not in tables:

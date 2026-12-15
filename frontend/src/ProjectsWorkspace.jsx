@@ -98,6 +98,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
   const selected = projects.find((project) => project.id === selectedId);
   const myProjectRole = teamMembers.find((member) => member.is_current_user)?.project_role;
   const canManageProject = canManage || myProjectRole === "project_manager";
+  const canRequestMaterials = ["project_manager", "project_engineer", "site_supervisor"].includes(myProjectRole);
 
   async function submitProject(event) {
     event.preventDefault();
@@ -185,7 +186,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
             </form>}
             <div className="nova-projects-team"><h4>{t.team}</h4>{teamMembers.length ? teamMembers.map((member) => <div key={member.id}>{member.member_name || member.member_email || member.membership_id} · {t[member.project_role] || member.project_role}</div>) : <p>{t.teamEmpty}</p>}</div>
             <div className="nova-projects-costs"><h4>{t.costSummary}</h4><p>{t.committed}</p>{(costSummary?.committed_purchase_orders || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<p>{t.received}</p>{(costSummary?.received_merchandise_value || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}</div>
-            <form onSubmit={submitMaterial} className="nova-projects-form">
+            {canRequestMaterials && <form onSubmit={submitMaterial} className="nova-projects-form">
               <h4><ClipboardList size={17} /> {t.request}</h4>
               <input value={material.item_description} onChange={(e) => setMaterial({ ...material, item_description: e.target.value })} placeholder={t.item} required />
               <div className="nova-projects-inline">
@@ -193,7 +194,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
                 <input value={material.unit} onChange={(e) => setMaterial({ ...material, unit: e.target.value })} placeholder={t.unit} required />
               </div>
               <button type="submit" disabled={busy}><ClipboardList size={16} /> {t.send}</button>
-            </form>
+            </form>}
           </> : <p>{projects.length ? t.select : t.empty}</p>}
         </div>
       </div>

@@ -16,7 +16,8 @@ from app.models import User
 from app.security import get_current_user
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.general_ledger_models import LedgerAccount, JournalEntry, JournalLine
-from app.procurement.quotations import require_company_access
+from app.permissions import roles_with_access
+from app.procurement.quotations import READ_ROLES, require_company_access
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.purchase_orders import (
     PurchaseOrder,
@@ -30,6 +31,7 @@ from app.procurement.manual_purchase_orders import (
 )
 from app.procurement.inventory_costing import receive_cost, valuation_snapshot, _company_currency
 from app.procurement.inventory_models import InventoryValuationBalance, InventoryCostTransaction
+from app.procurement.quality_models import InventoryQualityHold
 from app.procurement.inventory_models import (
     InventoryWarehouse,
     InventoryBin,
@@ -44,12 +46,42 @@ from app.procurement.inventory_models import (
 
 router = APIRouter(prefix="/procurement", tags=["Inventory"])
 
-MANAGER_ROLES = ("company_admin", "procurement_manager")
+MANAGER_ROLES = (
+    "company_admin", "procurement_manager",
+    "warehouse_manager", "operations_manager",
+)
 WRITE_ROLES = (
     "company_admin",
     "procurement_manager",
     "procurement_user",
+    "warehouse_manager",
+    "warehouse_user",
+    "operations_manager",
 )
+# Stock visibility is the union of the permission-matrix
+# inventory-read set (sales/quality/project/production/customer-
+# service read stock status) and the procurement READ_ROLES
+# (finance/procurement roles such as accounts_clerk keep the
+# warehouse/item/balance/movement/receipt reads they had before
+# the matrix migration), minus
+# ``viewer``: the matrix grants viewer inventory read, but viewer is
+# denied procurement commercial data and must not read stock either
+# (tests/test_fix_read_roles.py). hr_manager/requester/employee are
+# in neither set and stay denied. Valuation/cost endpoints keep the
+# narrower procurement READ_ROLES (unit costs are commercial data,
+# not stock status).
+_MATRIX_INVENTORY_READ_ROLES = tuple(
+    role for role in roles_with_access("inventory", "read")
+    if role != "viewer"
+)
+INVENTORY_READ_ROLES = tuple(sorted(
+    set(_MATRIX_INVENTORY_READ_ROLES) | set(READ_ROLES)
+))
+# Bin layout is narrower: matrix inventory-read only (minus viewer),
+# so accounts_clerk keeps general stock reads via READ_ROLES above
+# but does not see warehouse bin locations
+# (tests/test_e2e_defect_fixes.py).
+INVENTORY_BIN_READ_ROLES = _MATRIX_INVENTORY_READ_ROLES
 
 
 def make_id() -> str:
@@ -397,7 +429,7 @@ def list_warehouses(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     return list(
         db.scalars(
@@ -467,7 +499,7 @@ def list_inventory_items(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     return list(
         db.scalars(
@@ -572,7 +604,7 @@ def list_inventory_balances(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
     reservations = (
         select(
             InventoryMovement.company_id.label("company_id"),
@@ -606,6 +638,33 @@ def list_inventory_balances(
             reservations.c.item_id,
         )
     ).subquery("inventory_warehouse_reserved_totals")
+    # Quality quarantine holds are unavailable stock (batch 6).
+    holds = (
+        select(
+            InventoryQualityHold.company_id.label("company_id"),
+            InventoryQualityHold.warehouse_id.label("warehouse_id"),
+            InventoryQualityHold.item_id.label("item_id"),
+            InventoryQualityHold.bin_id.label("bin_id"),
+            func.sum(InventoryQualityHold.quantity).label("held_quantity"),
+        )
+        .where(
+            InventoryQualityHold.company_id == company_id,
+            InventoryQualityHold.status == "active",
+        )
+        .group_by(
+            InventoryQualityHold.company_id,
+            InventoryQualityHold.warehouse_id,
+            InventoryQualityHold.item_id,
+            InventoryQualityHold.bin_id,
+        )
+    ).subquery("inventory_quality_held_totals")
+    warehouse_holds = (
+        select(
+            holds.c.company_id, holds.c.warehouse_id, holds.c.item_id,
+            func.sum(holds.c.held_quantity).label("held_quantity"),
+        )
+        .group_by(holds.c.company_id, holds.c.warehouse_id, holds.c.item_id)
+    ).subquery("inventory_warehouse_held_totals")
     warehouse_stock = (
         select(
             InventoryBalance.company_id.label("company_id"),
@@ -633,6 +692,8 @@ def list_inventory_balances(
             func.coalesce(reservations.c.reserved_quantity, 0).label("reserved_quantity"),
             func.coalesce(warehouse_stock.c.total_quantity, 0).label("warehouse_quantity"),
             func.coalesce(warehouse_reservations.c.reserved_quantity, 0).label("warehouse_reserved_quantity"),
+            func.coalesce(holds.c.held_quantity, 0).label("held_quantity"),
+            func.coalesce(warehouse_holds.c.held_quantity, 0).label("warehouse_held_quantity"),
             InventoryItem.minimum_stock,
         )
         .select_from(InventoryItem)
@@ -647,6 +708,17 @@ def list_inventory_balances(
             reservations.c.warehouse_id == InventoryWarehouse.id,
             reservations.c.item_id == InventoryItem.id,
             reservations.c.bin_id == InventoryBin.id,
+        ))
+        .outerjoin(holds, and_(
+            holds.c.company_id == company_id,
+            holds.c.warehouse_id == InventoryWarehouse.id,
+            holds.c.item_id == InventoryItem.id,
+            holds.c.bin_id == InventoryBin.id,
+        ))
+        .outerjoin(warehouse_holds, and_(
+            warehouse_holds.c.company_id == company_id,
+            warehouse_holds.c.warehouse_id == InventoryWarehouse.id,
+            warehouse_holds.c.item_id == InventoryItem.id,
         ))
         .outerjoin(warehouse_stock, and_(
             warehouse_stock.c.company_id == company_id,
@@ -683,14 +755,17 @@ def list_inventory_balances(
         reserved = Decimal(str(row.reserved_quantity))
         warehouse_quantity = Decimal(str(row.warehouse_quantity))
         warehouse_reserved = Decimal(str(row.warehouse_reserved_quantity))
-        warehouse_available = warehouse_quantity - warehouse_reserved
+        warehouse_available = (warehouse_quantity - warehouse_reserved
+                               - Decimal(str(row.warehouse_held_quantity)))
         result.append(BalanceOut(
             item_id=row.item_id, sku=row.sku, item_name=row.item_name,
             unit=row.unit, warehouse_id=row.warehouse_id,
             warehouse_name=row.warehouse_name, bin_id=row.bin_id,
             bin_code=row.bin_code, bin_name=row.bin_name,
             quantity=quantity, reserved_quantity=reserved,
-            available_quantity=max(quantity - reserved, Decimal("0")),
+            available_quantity=max(quantity - reserved
+                                   - Decimal(str(row.held_quantity)),
+                                   Decimal("0")),
             minimum_stock=row.minimum_stock,
             below_minimum=warehouse_available < Decimal(str(row.minimum_stock)),
             suggested_replenishment=(
@@ -698,6 +773,60 @@ def list_inventory_balances(
                 if row.is_default_bin else Decimal("0")
             ),
         ))
+    return result
+
+
+@router.get("/companies/{company_id}/inventory/receiving-orders")
+def list_receiving_orders(
+    company_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Issued POs available for goods receipt, without commercial data.
+
+    Warehouse roles hold inventory OPERATE but no procurement access in
+    the permission matrix, so the Inventory receiving screen must not
+    depend on the priced purchase-order lists. This returns only what
+    receiving needs (number, supplier name, currency, line quantities)
+    to the same roles that may post a receipt (WRITE_ROLES); unit
+    prices, totals, discounts and supplier contacts never leave here.
+    """
+    check_membership(db, company_id, user, WRITE_ROLES)
+    result = []
+    for source, order_model, item_model in (
+        ("rfq", PurchaseOrder, PurchaseOrderItem),
+        ("manual", ManualPurchaseOrder, ManualPurchaseOrderItem),
+    ):
+        orders = db.scalars(select(order_model).where(
+            order_model.company_id == company_id,
+            order_model.status == "issued",
+        ).order_by(order_model.created_at.desc())).all()
+        if not orders:
+            continue
+        lines = db.scalars(select(item_model).where(
+            item_model.company_id == company_id,
+            item_model.purchase_order_id.in_([o.id for o in orders]),
+        )).all()
+        lines_by_order = {}
+        for line in lines:
+            lines_by_order.setdefault(line.purchase_order_id, []).append({
+                "id": line.id,
+                "item_no": getattr(line, "item_no", None) or getattr(line, "item_code", None),
+                "item_description": line.item_description,
+                "unit": line.unit,
+                "quantity": str(line.quantity),
+            })
+        for order in orders:
+            result.append({
+                "id": order.id,
+                "source": source,
+                "po_number": order.po_number,
+                "status": order.status,
+                "currency": order.currency,
+                "supplier_name_snapshot": order.supplier_name_snapshot,
+                "warehouse_id": getattr(order, "warehouse_id", None),
+                "items": lines_by_order.get(order.id, []),
+            })
     return result
 
 
@@ -712,7 +841,7 @@ def list_inventory_movements(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     stmt = select(InventoryMovement).where(
         InventoryMovement.company_id == company_id
@@ -756,7 +885,7 @@ def get_purchase_order_received_quantities(
     db: Session = Depends(get_db),
 ):
     """Return received and remaining quantities for either PO source."""
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
 
     if purchase_order_type == "manual":
         order_model = ManualPurchaseOrder
@@ -811,7 +940,10 @@ def get_purchase_order_received_quantities(
             received_subquery,
             received_subquery.c.po_item_id == item_model.id,
         )
-        .where(item_model.purchase_order_id == purchase_order_id)
+        .where(
+            item_model.company_id == company_id,
+            item_model.purchase_order_id == purchase_order_id,
+        )
         .order_by(item_model.id)
     ).all()
 
@@ -933,6 +1065,7 @@ def receive_purchase_order(
         company_id=company_id,
         warehouse_id=warehouse.id,
         purchase_order_id=order.id,
+        project_id=order.project_id,
         receipt_number=data.receipt_number.strip(),
         supplier_delivery_note=data.supplier_delivery_note,
         notes=data.notes,
@@ -948,14 +1081,12 @@ def receive_purchase_order(
             get_inventory_bin(db, company_id, warehouse.id, line.bin_id, lock=True)
             if line.bin_id else get_default_bin(db, company_id, warehouse.id, lock=True)
         )
-        po_item = db.scalar(
-            select(item_model)
-            .where(
-                item_model.id == line.purchase_order_item_id,
-                item_model.purchase_order_id == order.id,
-            )
-            .with_for_update()
+        po_item_query = select(item_model).where(
+            item_model.company_id == company_id,
+            item_model.id == line.purchase_order_item_id,
+            item_model.purchase_order_id == order.id,
         )
+        po_item = db.scalar(po_item_query.with_for_update())
         if po_item is None:
             raise HTTPException(404, "Purchase order line not found")
 
@@ -1108,7 +1239,12 @@ def receive_purchase_order(
         received_before = Decimal(str(received_before or 0))
         ordered_quantity = Decimal(str(po_item.quantity))
         requested_quantity = Decimal(str(line.quantity))
-        remaining = ordered_quantity - received_before
+        # Batch 2: quantities formally cancelled as remaining can
+        # never be received afterwards.
+        cancelled_quantity = Decimal(
+            str(getattr(po_item, "cancelled_quantity", 0) or 0)
+        )
+        remaining = ordered_quantity - received_before - cancelled_quantity
         if requested_quantity > remaining:
             raise HTTPException(
                 409,
@@ -1117,7 +1253,9 @@ def receive_purchase_order(
             )
 
         receipt_line = receipt_line_model(
+            company_id=company_id,
             receipt_id=receipt.id,
+            purchase_order_id=order.id,
             purchase_order_item_id=po_item.id,
             item_id=item.id,
             quantity=requested_quantity,
@@ -1214,13 +1352,18 @@ def receive_purchase_order(
     # received quantity. Aggregate by each PO line to avoid stale subquery
     # results when multiple partial receipts are posted in one session.
     db.flush()
-    order_lines = db.execute(
-        select(item_model.id, item_model.quantity)
-        .where(item_model.purchase_order_id == order.id)
-        .order_by(item_model.id)
-    ).all()
+    order_lines_query = select(
+        item_model.id, item_model.quantity, item_model.cancelled_quantity
+    ).where(
+        item_model.purchase_order_id == order.id
+    )
+    if data.purchase_order_type == "manual":
+        order_lines_query = order_lines_query.where(
+            ManualPurchaseOrderItem.company_id == company_id
+        )
+    order_lines = db.execute(order_lines_query).all()
     fully_received = bool(order_lines)
-    for po_item_id, ordered_qty in order_lines:
+    for po_item_id, ordered_qty, cancelled_qty in order_lines:
         received_qty = db.scalar(
             select(func.coalesce(func.sum(receipt_line_model.quantity), 0))
             .join(receipt_model, receipt_model.id == receipt_line_model.receipt_id)
@@ -1231,7 +1374,9 @@ def receive_purchase_order(
                 receipt_line_model.purchase_order_item_id == po_item_id,
             )
         )
-        if Decimal(str(received_qty or 0)) < Decimal(str(ordered_qty)):
+        if Decimal(str(received_qty or 0)) < (
+            Decimal(str(ordered_qty)) - Decimal(str(cancelled_qty or 0))
+        ):
             fully_received = False
             break
     if fully_received and order.status == "issued":
@@ -1269,6 +1414,7 @@ def receive_purchase_order(
         "purchase_order_id": order.id,
         "purchase_order_number": order.po_number,
         "purchase_order_type": data.purchase_order_type,
+        "project_id": order.project_id,
         "warehouse_id": warehouse.id,
         "warehouse_name": warehouse.name,
         "received_by": user.id,
@@ -1285,10 +1431,11 @@ from app.procurement import inventory_adjustments
 @router.get("/companies/{company_id}/inventory/receipts")
 def list_inventory_receipts(
     company_id: str,
+    project_id: str | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, INVENTORY_READ_ROLES)
     records = []
     for receipt_model, line_model, order_model, order_type in (
         (InventoryReceipt, InventoryReceiptLine, PurchaseOrder, "rfq"),
@@ -1296,9 +1443,23 @@ def list_inventory_receipts(
     ):
         receipt_rows = db.execute(
             select(receipt_model, order_model, InventoryWarehouse)
-            .join(order_model, order_model.id == receipt_model.purchase_order_id)
-            .join(InventoryWarehouse, InventoryWarehouse.id == receipt_model.warehouse_id)
-            .where(receipt_model.company_id == company_id)
+            .join(
+                order_model,
+                and_(
+                    order_model.id == receipt_model.purchase_order_id,
+                    order_model.company_id == company_id,
+                ),
+            )
+            .join(
+                InventoryWarehouse,
+                and_(
+                    InventoryWarehouse.id == receipt_model.warehouse_id,
+                    InventoryWarehouse.company_id == company_id,
+                ),
+            )
+            .where(receipt_model.company_id == company_id,
+                   *([receipt_model.project_id == project_id]
+                     if project_id else []))
             .order_by(receipt_model.received_at.desc())
         ).all()
         receipt_ids = [receipt.id for receipt, _order, _warehouse in receipt_rows]
@@ -1327,6 +1488,7 @@ def list_inventory_receipts(
                 "id": receipt.id,
                 "receipt_number": receipt.receipt_number,
                 "purchase_order_id": receipt.purchase_order_id,
+                "project_id": receipt.project_id or order.project_id,
                 "purchase_order_number": order.po_number,
                 "purchase_order_type": order_type,
                 "supplier_name": getattr(order, "supplier_name_snapshot", None) or "—",
@@ -1362,7 +1524,7 @@ def get_inventory_valuation(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     return {
         "costing_method": "moving_weighted_average",
         "cost_pool": "company_item_warehouse",
@@ -1500,7 +1662,7 @@ def list_inventory_cost_transactions(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     filters = [
         InventoryCostTransaction.company_id == company_id,
         InventoryCostTransaction.item_id == item_id,
@@ -1546,7 +1708,7 @@ def get_inventory_reconciliation(
     db: Session = Depends(get_db),
 ):
     """Read-only control report: physical stock, WAC pools, and posted inventory GL."""
-    check_membership(db, company_id, user)
+    check_membership(db, company_id, user, READ_ROLES)
     base_currency = _company_currency(db, company_id)
 
     physical_rows = db.execute(select(

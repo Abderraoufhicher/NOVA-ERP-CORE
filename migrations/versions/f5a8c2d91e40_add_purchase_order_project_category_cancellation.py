@@ -120,6 +120,38 @@ def upgrade() -> None:
             + ", ".join(sorted(missing_tables))
         )
 
+    # The manual PO model now carries a composite (company_id, supplier_id)
+    # foreign key. The supplier table predates this migration, so install its
+    # composite target key before create_all() attempts to create manual POs.
+    supplier_uniques = {
+        tuple(item.get("column_names") or ())
+        for item in sa.inspect(bind).get_unique_constraints("procurement_suppliers")
+    }
+    if ("company_id", "id") not in supplier_uniques:
+        op.create_unique_constraint(
+            "uq_supplier_company_id",
+            "procurement_suppliers",
+            ["company_id", "id"],
+        )
+
+    # Same for the manual PO model's composite
+    # (company_id, source_purchase_request_id) FK (Project
+    # Management Batch 2): purchase_requests predates this
+    # migration but its composite target key is only installed by
+    # proc20261212o, which checks for existence first.
+    if "purchase_requests" in existing_tables:
+        request_uniques = {
+            tuple(item.get("column_names") or ())
+            for item in sa.inspect(bind).get_unique_constraints(
+                "purchase_requests")
+        }
+        if ("company_id", "id") not in request_uniques:
+            op.create_unique_constraint(
+                "uq_purchase_request_company_id",
+                "purchase_requests",
+                ["company_id", "id"],
+            )
+
     # Create manual PO tables if they do not exist.
     # Existing tables and their data are preserved.
     manual_tables = [

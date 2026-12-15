@@ -42,6 +42,7 @@ class InventoryWarehouse(Base):
             "company_id", "warehouse_code",
             name="uq_inventory_warehouse_company_code",
         ),
+        UniqueConstraint("company_id", "id", name="uq_inventory_warehouse_company_id"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -126,10 +127,18 @@ class InventoryBin(Base):
     __tablename__ = "inventory_bins"
     __table_args__ = (
         UniqueConstraint("warehouse_id", "bin_code", name="uq_inventory_bin_warehouse_code"),
+        UniqueConstraint("company_id", "id", name="uq_inventory_bin_company_id"),
+        UniqueConstraint("company_id", "warehouse_id", "id", name="uq_inventory_bin_company_warehouse_id"),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_bin_company_warehouse",
+            ondelete="RESTRICT",
+        ),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     bin_code: Mapped[str] = mapped_column(String(60), nullable=False)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     zone: Mapped[str | None] = mapped_column(String(80))
@@ -150,6 +159,24 @@ class InventoryBalance(Base):
             "warehouse_id", "item_id", "bin_id",
             name="uq_inventory_balance_warehouse_item_bin",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_balance_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_balance_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id", "bin_id"],
+            ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+            name="fk_inventory_balance_company_warehouse_bin",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "quantity >= 0",
             name="ck_inventory_balance_quantity_nonnegative",
@@ -162,13 +189,9 @@ class InventoryBalance(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
-    bin_id: Mapped[str] = mapped_column(ForeignKey("inventory_bins.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    bin_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), default=Decimal("0"), nullable=False
     )
@@ -186,6 +209,20 @@ class InventoryReceipt(Base):
             "company_id", "receipt_number",
             name="uq_inventory_receipt_company_number",
         ),
+        UniqueConstraint("company_id", "id", name="uq_inventory_receipt_company_id"),
+        UniqueConstraint("company_id", "id", "purchase_order_id", name="uq_inventory_receipt_company_order_id"),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_receipt_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_inventory_receipt_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -194,13 +231,10 @@ class InventoryReceipt(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    purchase_order_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_purchase_orders.id"),
-        nullable=False, index=True
-    )
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # Batch 2: project allocation inherited from the PO at receipt.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     receipt_number: Mapped[str] = mapped_column(
         String(80), nullable=False
     )
@@ -223,16 +257,34 @@ class InventoryReceiptLine(Base):
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=inventory_id
     )
-    receipt_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_receipts.id"), nullable=False, index=True
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_inventory_receipt_line_company_id"),
+        UniqueConstraint("company_id", "id", "item_id", name="uq_inventory_receipt_line_company_item"),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_id", "purchase_order_id"],
+            ["inventory_receipts.company_id", "inventory_receipts.id", "inventory_receipts.purchase_order_id"],
+            name="fk_inventory_receipt_line_company_receipt_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_receipt_line_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.purchase_order_id", "procurement_purchase_order_items.id"],
+            name="fk_inventory_receipt_line_company_order_po_item",
+            ondelete="RESTRICT",
+        ),
     )
-    purchase_order_item_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_purchase_order_items.id"),
-        nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
+
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    receipt_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False
     )
@@ -244,9 +296,67 @@ class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
 
     __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_inventory_movement_company_id"),
         CheckConstraint(
             "quantity > 0",
             name="ck_inventory_movement_quantity_positive",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_movement_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_movement_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id", "bin_id"],
+            ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+            name="fk_inventory_movement_company_warehouse_bin",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_line_id"],
+            ["inventory_receipt_lines.company_id", "inventory_receipt_lines.id"],
+            name="fk_inventory_movement_company_receipt_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "source_receipt_line_id"],
+            ["manual_inventory_receipt_lines.company_id", "manual_inventory_receipt_lines.id"],
+            name="fk_inventory_movement_company_manual_receipt_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_line_id", "item_id"],
+            ["inventory_receipt_lines.company_id", "inventory_receipt_lines.id", "inventory_receipt_lines.item_id"],
+            name="fk_inventory_movement_receipt_line_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "source_receipt_line_id", "item_id"],
+            ["manual_inventory_receipt_lines.company_id", "manual_inventory_receipt_lines.id", "manual_inventory_receipt_lines.item_id"],
+            name="fk_inventory_movement_manual_receipt_line_item",
+            ondelete="RESTRICT",
+        ),
+        # Batch 3: project allocation of a movement (issue/return/
+        # reservation/project transfer). Composite FKs keep it
+        # tenant-safe; legacy movements have no project.
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_inventory_movement_company_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "phase_id"],
+            ["project_phases.company_id", "project_phases.id"],
+            name="fk_inventory_movement_company_phase",
+            ondelete="RESTRICT",
         ),
     )
 
@@ -256,16 +366,10 @@ class InventoryMovement(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
-    bin_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_bins.id"), nullable=True, index=True)
-    receipt_line_id: Mapped[str | None] = mapped_column(
-        ForeignKey("inventory_receipt_lines.id"), index=True
-    )
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    bin_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    receipt_line_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     source_receipt_line_id: Mapped[str | None] = mapped_column(String(36), index=True)
     movement_type: Mapped[str] = mapped_column(
         String(30), nullable=False, index=True
@@ -273,6 +377,18 @@ class InventoryMovement(Base):
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False
     )
+    # Batch 3 project allocation + valuation snapshot. unit_cost /
+    # total_value mirror the WAC cost transaction for issue/return;
+    # for project-to-project transfers (no physical/valuation-pool
+    # change) they record the WAC value moved between projects.
+    # counts_toward_actual is explicit: material already invoiced to
+    # the project via AP must not be charged again on issue.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    phase_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    total_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    counts_toward_actual: Mapped[bool] = mapped_column(
+        default=False, server_default="false", nullable=False)
     reference_type: Mapped[str | None] = mapped_column(String(40))
     reference_id: Mapped[str | None] = mapped_column(String(36), index=True)
     notes: Mapped[str | None] = mapped_column(Text)
@@ -295,6 +411,20 @@ class ManualInventoryReceipt(Base):
             "company_id", "receipt_number",
             name="uq_manual_inventory_receipt_company_number",
         ),
+        UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_company_id"),
+        UniqueConstraint("company_id", "id", "purchase_order_id", name="uq_manual_inventory_receipt_company_order_id"),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_manual_inventory_receipt_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_manual_inventory_receipt_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -303,13 +433,9 @@ class ManualInventoryReceipt(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )
-    warehouse_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_warehouses.id"), nullable=False, index=True
-    )
-    purchase_order_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_manual_purchase_orders.id"),
-        nullable=False, index=True
-    )
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     receipt_number: Mapped[str] = mapped_column(String(80), nullable=False)
     supplier_delivery_note: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(Text)
@@ -332,16 +458,34 @@ class ManualInventoryReceiptLine(Base):
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=inventory_id
     )
-    receipt_id: Mapped[str] = mapped_column(
-        ForeignKey("manual_inventory_receipts.id"), nullable=False, index=True
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_manual_inventory_receipt_line_company_id"),
+        UniqueConstraint("company_id", "id", "item_id", name="uq_manual_inventory_receipt_line_company_item"),
+        ForeignKeyConstraint(
+            ["company_id", "receipt_id", "purchase_order_id"],
+            ["manual_inventory_receipts.company_id", "manual_inventory_receipts.id", "manual_inventory_receipts.purchase_order_id"],
+            name="fk_manual_inventory_receipt_line_company_receipt_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_manual_inventory_receipt_line_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.purchase_order_id", "procurement_manual_purchase_order_items.id"],
+            name="fk_manual_inventory_receipt_line_company_order_po_item",
+            ondelete="RESTRICT",
+        ),
     )
-    purchase_order_item_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_manual_purchase_order_items.id"),
-        nullable=False, index=True
-    )
-    item_id: Mapped[str] = mapped_column(
-        ForeignKey("inventory_items.id"), nullable=False, index=True
-    )
+
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    receipt_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     unit: Mapped[str] = mapped_column(String(30), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
@@ -433,6 +577,7 @@ class InventoryLot(Base):
         UniqueConstraint("company_id", "item_id", "lot_number", name="uq_inventory_lot_company_item_number"),
         Index("uq_inventory_lot_company_item_number_ci", "company_id", "item_id", text("lower(lot_number)"), unique=True),
         UniqueConstraint("company_id", "id", name="uq_inventory_lot_company_id"),
+        UniqueConstraint("company_id", "item_id", "id", name="uq_inventory_lot_company_item_id"),
         CheckConstraint("expiry_date IS NULL OR manufacture_date IS NULL OR expiry_date >= manufacture_date",
                         name="ck_inventory_lot_dates_order"),
         ForeignKeyConstraint(["company_id", "item_id"], ["inventory_items.company_id", "inventory_items.id"],
@@ -454,14 +599,20 @@ class InventoryLotBalance(Base):
     __table_args__ = (
         UniqueConstraint("warehouse_id", "item_id", "bin_id", "lot_id", name="uq_inventory_lot_balance_location"),
         CheckConstraint("quantity >= 0", name="ck_inventory_lot_balance_nonnegative"),
-        ForeignKeyConstraint(["company_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.id"],
-                             name="fk_inventory_lot_balance_company_lot", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "warehouse_id"], ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+                             name="fk_inventory_lot_balance_company_warehouse", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "item_id"], ["inventory_items.company_id", "inventory_items.id"],
+                             name="fk_inventory_lot_balance_company_item", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "warehouse_id", "bin_id"], ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+                             name="fk_inventory_lot_balance_company_warehouse_bin", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "item_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.item_id", "inventory_lots.id"],
+                             name="fk_inventory_lot_balance_company_item_lot", ondelete="RESTRICT"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
-    item_id: Mapped[str] = mapped_column(ForeignKey("inventory_items.id"), nullable=False, index=True)
-    bin_id: Mapped[str] = mapped_column(ForeignKey("inventory_bins.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    bin_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     lot_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, onupdate=inventory_now, nullable=False)
@@ -479,16 +630,26 @@ class InventorySerial(Base):
                              name="fk_inventory_serial_company_item", ondelete="RESTRICT"),
         ForeignKeyConstraint(["company_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.id"],
                              name="fk_inventory_serial_company_lot", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "item_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.item_id", "inventory_lots.id"],
+                             name="fk_inventory_serial_company_item_lot", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "current_warehouse_id"], ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+                             name="fk_inventory_serial_company_current_warehouse", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "current_warehouse_id", "current_bin_id"], ["inventory_bins.company_id", "inventory_bins.warehouse_id", "inventory_bins.id"],
+                             name="fk_inventory_serial_company_current_warehouse_bin", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "last_movement_id"], ["inventory_movements.company_id", "inventory_movements.id"],
+                             name="fk_inventory_serial_company_last_movement", ondelete="RESTRICT"),
+        CheckConstraint("current_bin_id IS NULL OR current_warehouse_id IS NOT NULL",
+                        name="ck_inventory_serial_bin_requires_warehouse"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     serial_number: Mapped[str] = mapped_column(String(120), nullable=False)
     lot_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    current_warehouse_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=True, index=True)
-    current_bin_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_bins.id"), nullable=True, index=True)
+    current_warehouse_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    current_bin_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="in_stock", nullable=False, index=True)
-    last_movement_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_movements.id"), nullable=True)
+    last_movement_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)
 
@@ -502,6 +663,12 @@ class InventoryMovementTracking(Base):
         CheckConstraint("quantity > 0", name="ck_inventory_movement_tracking_quantity_positive"),
         UniqueConstraint("movement_id", "lot_id", name="uq_inventory_movement_tracking_lot"),
         UniqueConstraint("movement_id", "serial_id", name="uq_inventory_movement_tracking_serial"),
+        ForeignKeyConstraint(
+            ["company_id", "movement_id"],
+            ["inventory_movements.company_id", "inventory_movements.id"],
+            name="fk_inventory_movement_tracking_company_movement",
+            ondelete="CASCADE",
+        ),
         ForeignKeyConstraint(["company_id", "lot_id"], ["inventory_lots.company_id", "inventory_lots.id"],
                              name="fk_inventory_movement_tracking_company_lot", ondelete="RESTRICT"),
         ForeignKeyConstraint(["company_id", "serial_id"], ["inventory_serials.company_id", "inventory_serials.id"],
@@ -509,7 +676,7 @@ class InventoryMovementTracking(Base):
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    movement_id: Mapped[str] = mapped_column(ForeignKey("inventory_movements.id", ondelete="CASCADE"), nullable=False, index=True)
+    movement_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     lot_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     serial_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -529,10 +696,16 @@ class InventoryValuationBalance(Base):
             name="fk_inventory_valuation_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_valuation_company_warehouse",
+            ondelete="RESTRICT",
+        ),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
@@ -560,16 +733,40 @@ class InventoryCostTransaction(Base):
             name="fk_inventory_cost_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "warehouse_id"],
+            ["inventory_warehouses.company_id", "inventory_warehouses.id"],
+            name="fk_inventory_cost_company_warehouse",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "movement_id"],
+            ["inventory_movements.company_id", "inventory_movements.id"],
+            name="fk_inventory_cost_company_movement",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "reference_movement_id"],
+            ["inventory_movements.company_id", "inventory_movements.id"],
+            name="fk_inventory_cost_company_reference_movement",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "journal_entry_id"],
+            ["ledger_journal_entries.company_id", "ledger_journal_entries.id"],
+            name="fk_inventory_cost_company_journal_entry",
+            ondelete="RESTRICT",
+        ),
         Index("ix_inventory_cost_company_item_created", "company_id", "item_id", "created_at"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    movement_id: Mapped[str] = mapped_column(ForeignKey("inventory_movements.id", ondelete="RESTRICT"), nullable=False)
-    reference_movement_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_movements.id", ondelete="RESTRICT"), nullable=True, index=True)
+    movement_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    reference_movement_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     movement_type: Mapped[str] = mapped_column(String(30), nullable=False)
-    journal_entry_id: Mapped[str | None] = mapped_column(ForeignKey("ledger_journal_entries.id", ondelete="RESTRICT", name="fk_inventory_cost_tx_journal_entry"), nullable=True, index=True)
+    journal_entry_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     accounting_status: Mapped[str] = mapped_column(String(24), default="pending_period", server_default="pending_period", nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     # Original transaction currency and applied base-currency rate. NULL on legacy
@@ -602,20 +799,24 @@ class InventoryCostAdjustment(Base):
             name="fk_inventory_cost_adjustment_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(["company_id", "warehouse_id"], ["inventory_warehouses.company_id", "inventory_warehouses.id"], name="fk_inventory_cost_adjustment_company_warehouse", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "invoice_id"], ["accounts_invoices.company_id", "accounts_invoices.id"], name="fk_inventory_cost_adjustment_company_invoice", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "invoice_id", "invoice_line_id"], ["accounts_invoice_lines.company_id", "accounts_invoice_lines.invoice_id", "accounts_invoice_lines.id"], name="fk_inventory_cost_adjustment_company_invoice_line", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "journal_entry_id"], ["ledger_journal_entries.company_id", "ledger_journal_entries.id"], name="fk_inventory_cost_adjustment_company_journal", ondelete="RESTRICT"),
         Index("ix_inventory_cost_adjustment_company_invoice", "company_id", "invoice_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    warehouse_id: Mapped[str] = mapped_column(ForeignKey("inventory_warehouses.id"), nullable=False, index=True)
+    warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    invoice_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoices.id", ondelete="RESTRICT"), nullable=False)
-    invoice_line_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoice_lines.id", ondelete="RESTRICT"), nullable=False)
+    invoice_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    invoice_line_id: Mapped[str] = mapped_column(String(36), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     quantity_basis: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     unit_cost_increase: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     source_receipt_cost_allocations: Mapped[list] = mapped_column(JSON, nullable=False)
-    journal_entry_id: Mapped[str] = mapped_column(ForeignKey("ledger_journal_entries.id", ondelete="RESTRICT"), nullable=False, index=True)
+    journal_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)
 
@@ -632,13 +833,16 @@ class InventoryWACReplayAdjustment(Base):
             name="fk_inventory_wac_replay_company_item",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(["company_id", "invoice_id"], ["accounts_invoices.company_id", "accounts_invoices.id"], name="fk_inventory_wac_replay_company_invoice", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "invoice_id", "invoice_line_id"], ["accounts_invoice_lines.company_id", "accounts_invoice_lines.invoice_id", "accounts_invoice_lines.id"], name="fk_inventory_wac_replay_company_invoice_line", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["company_id", "journal_entry_id"], ["ledger_journal_entries.company_id", "ledger_journal_entries.id"], name="fk_inventory_wac_replay_company_journal", ondelete="RESTRICT"),
         Index("ix_inventory_wac_replay_company_invoice", "company_id", "invoice_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    invoice_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoices.id", ondelete="RESTRICT"), nullable=False)
-    invoice_line_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoice_lines.id", ondelete="RESTRICT"), nullable=False)
+    invoice_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    invoice_line_id: Mapped[str] = mapped_column(String(36), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     tax_amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     inventory_delta_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
@@ -649,7 +853,7 @@ class InventoryWACReplayAdjustment(Base):
     source_receipt_cost_allocations: Mapped[list] = mapped_column(JSON, nullable=False)
     warehouse_deltas: Mapped[list] = mapped_column(JSON, nullable=False)
     replay_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
-    journal_entry_id: Mapped[str] = mapped_column(ForeignKey("ledger_journal_entries.id", ondelete="RESTRICT"), nullable=False, index=True)
+    journal_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)
 
@@ -659,6 +863,17 @@ class InventoryInvoiceCostSettlement(Base):
     __tablename__ = "inventory_invoice_cost_settlements"
     __table_args__ = (
         UniqueConstraint("company_id", "invoice_line_id", name="uq_inventory_invoice_settlement_line"),
+        CheckConstraint(
+            "((purchase_order_id IS NOT NULL AND purchase_order_item_id IS NOT NULL "
+            "AND manual_purchase_order_id IS NULL AND manual_purchase_order_item_id IS NULL) "
+            "OR (purchase_order_id IS NULL AND purchase_order_item_id IS NULL "
+            "AND manual_purchase_order_id IS NOT NULL AND manual_purchase_order_item_id IS NOT NULL))",
+            name="ck_inventory_invoice_settlement_exactly_one_po_source",
+        ),
+        CheckConstraint(
+            "po_line_id = COALESCE(purchase_order_item_id, manual_purchase_order_item_id)",
+            name="ck_inventory_invoice_settlement_legacy_line_matches_source",
+        ),
         CheckConstraint("quantity > 0", name="ck_inventory_invoice_settlement_quantity_positive"),
         CheckConstraint(
             "grni_amount_base >= 0 AND invoice_amount_base >= 0",
@@ -670,13 +885,59 @@ class InventoryInvoiceCostSettlement(Base):
             name="fk_inventory_invoice_settlement_company_invoice",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "invoice_id", "invoice_line_id"],
+            ["accounts_invoice_lines.company_id", "accounts_invoice_lines.invoice_id", "accounts_invoice_lines.id"],
+            name="fk_inventory_invoice_settlement_company_invoice_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "item_id"],
+            ["inventory_items.company_id", "inventory_items.id"],
+            name="fk_inventory_invoice_settlement_company_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_inventory_invoice_settlement_company_po",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.purchase_order_id", "procurement_purchase_order_items.id"],
+            name="fk_inventory_invoice_settlement_company_po_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id"],
+            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
+            name="fk_inventory_invoice_settlement_company_manual_po",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"],
+            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.purchase_order_id", "procurement_manual_purchase_order_items.id"],
+            name="fk_inventory_invoice_settlement_company_manual_po_line",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "journal_entry_id"],
+            ["ledger_journal_entries.company_id", "ledger_journal_entries.id"],
+            name="fk_inventory_invoice_settlement_company_journal",
+            ondelete="RESTRICT",
+        ),
         Index("ix_inventory_invoice_settlement_po_line", "company_id", "po_line_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=inventory_id)
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     invoice_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    invoice_line_id: Mapped[str] = mapped_column(ForeignKey("accounts_invoice_lines.id", ondelete="RESTRICT"), nullable=False)
+    invoice_line_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     po_line_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    purchase_order_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    manual_purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    manual_purchase_order_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     item_id: Mapped[str] = mapped_column(String(36), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
@@ -686,6 +947,6 @@ class InventoryInvoiceCostSettlement(Base):
     grni_amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     invoice_amount_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     price_variance_base: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
-    journal_entry_id: Mapped[str] = mapped_column(ForeignKey("ledger_journal_entries.id", ondelete="RESTRICT"), nullable=False, index=True)
+    journal_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)

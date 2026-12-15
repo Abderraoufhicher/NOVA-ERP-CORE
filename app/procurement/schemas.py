@@ -56,6 +56,18 @@ class SupplierCreate(BaseModel):
     whatsapp: str | None = Field(default=None, max_length=40)
     address: str | None = None
     notes: str | None = None
+    classification: Literal["supplier", "subcontractor", "service_provider"] = "supplier"
+    contact_person: str | None = Field(default=None, max_length=150)
+    tax_registration_number: str | None = Field(default=None, max_length=100)
+    payment_term_id: str | None = Field(default=None, max_length=36)
+    payment_terms_text: str | None = Field(default=None, max_length=2000)
+    bank_name: str | None = Field(default=None, max_length=200)
+    bank_account_name: str | None = Field(default=None, max_length=200)
+    bank_account_number: str | None = Field(default=None, max_length=80)
+    bank_iban: str | None = Field(default=None, max_length=80)
+    bank_swift: str | None = Field(default=None, max_length=30)
+    status: Literal["active", "inactive", "suspended"] = "active"
+    approval_status: Literal["pending", "approved", "rejected"] = "approved"
 
     @field_validator("name")
     @classmethod
@@ -65,7 +77,7 @@ class SupplierCreate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift")
     @classmethod
     def clean_optional_text(cls, value):
         value = value.strip() if value else None
@@ -88,6 +100,18 @@ class SupplierUpdate(BaseModel):
     whatsapp: str | None = Field(default=None, max_length=40)
     address: str | None = None
     notes: str | None = None
+    classification: Literal["supplier", "subcontractor", "service_provider"] | None = None
+    contact_person: str | None = Field(default=None, max_length=150)
+    tax_registration_number: str | None = Field(default=None, max_length=100)
+    payment_term_id: str | None = Field(default=None, max_length=36)
+    payment_terms_text: str | None = Field(default=None, max_length=2000)
+    bank_name: str | None = Field(default=None, max_length=200)
+    bank_account_name: str | None = Field(default=None, max_length=200)
+    bank_account_number: str | None = Field(default=None, max_length=80)
+    bank_iban: str | None = Field(default=None, max_length=80)
+    bank_swift: str | None = Field(default=None, max_length=30)
+    status: Literal["active", "inactive", "suspended"] | None = None
+    approval_status: Literal["pending", "approved", "rejected"] | None = None
 
     @field_validator("name")
     @classmethod
@@ -99,7 +123,7 @@ class SupplierUpdate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift")
     @classmethod
     def clean_updated_optional_text(cls, value):
         value = value.strip() if value else None
@@ -126,8 +150,24 @@ class SupplierOut(BaseModel):
     whatsapp: str | None
     address: str | None
     notes: str | None
+    classification: str = "supplier"
+    contact_person: str | None = None
+    tax_registration_number: str | None = None
+    payment_term_id: str | None = None
+    payment_terms_text: str | None = None
+    bank_name: str | None = None
+    bank_account_name: str | None = None
+    bank_account_number: str | None = None
+    bank_iban: str | None = None
+    bank_swift: str | None = None
+    bank_details_masked: bool = False
+    status: str = "active"
+    approval_status: str = "approved"
     is_active: bool
+    created_by: int | None = None
+    updated_by: int | None = None
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 class SupplierContactCreate(BaseModel):
@@ -189,7 +229,10 @@ class SupplierContactOut(BaseModel):
     phone: str | None
     whatsapp: str | None = None
     is_primary: bool
+    created_by: int | None = None
+    updated_by: int | None = None
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 class PurchaseRequestItemCreate(BaseModel):
@@ -236,6 +279,7 @@ class PurchaseRequestItemCreate(BaseModel):
 
 
 class PurchaseRequestCreate(BaseModel):
+    project_id: str | None = Field(default=None, max_length=36)
     department: str | None = Field(default=None, max_length=120)
     description: str | None = None
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
@@ -265,6 +309,13 @@ class PurchaseRequestItemOut(BaseModel):
     estimated_unit_price: Decimal | None
     currency: str
     notes: str | None
+    # Batch 2 project-material line fields.
+    company_id: str | None = None
+    project_phase_id: str | None = None
+    catalog_item_id: str | None = None
+    item_code: str | None = None
+    preferred_supplier_id: str | None = None
+    estimated_total: Decimal | None = None
 
 
 class PurchaseRequestOut(BaseModel):
@@ -272,6 +323,7 @@ class PurchaseRequestOut(BaseModel):
     company_id: str
     request_number: str
     requested_by: int
+    project_id: str | None = None
     department: str | None
     description: str | None
     priority: str
@@ -281,6 +333,22 @@ class PurchaseRequestOut(BaseModel):
     reviewed_by: int | None = None
     reviewed_at: datetime | None = None
     rejection_reason: str | None = None
+    # Batch 2: project-material provenance on the procurement view.
+    source_type: str = "procurement"
+    project_phase_id: str | None = None
+    engineer_membership_id: str | None = None
+    engineer_user_id: int | None = None
+    justification: str | None = None
+    delivery_location: str | None = None
+    preferred_supplier_id: str | None = None
+    currency: str | None = None
+    estimated_total: Decimal | None = None
+    approval_round: int = 0
+    current_approval_level: int = 0
+    submitted_at: datetime | None = None
+    final_approved_by: int | None = None
+    final_approved_at: datetime | None = None
+    transferred_at: datetime | None = None
     items: list[PurchaseRequestItemOut]
 
 
@@ -318,6 +386,9 @@ class ProcurementRFQCreate(BaseModel):
     title: str = Field(min_length=2, max_length=250)
     description: str | None = None
     project_name: str | None = Field(default=None, max_length=250)
+    # Batch 2: optional; must match the source request's project
+    # when the request has one (provenance cannot be reassigned).
+    project_id: str | None = Field(default=None, max_length=36)
     cost_center: str | None = Field(default=None, max_length=120)
     currency: str = Field(default="AED", min_length=3, max_length=3)
     delivery_location: str | None = None
@@ -390,6 +461,7 @@ class ProcurementRFQItemOut(BaseModel):
     id: str
     rfq_id: str
     source_purchase_request_item_id: str | None
+    project_phase_id: str | None = None
     item_description: str
     specification: str | None
     category: str | None = None
@@ -408,6 +480,14 @@ class ProcurementRFQSupplierOut(BaseModel):
     contact_id: str | None
     invitation_status: str
     communication_channel: str
+    # Auto-pulled from the supplier profile at read time (batch 2).
+    supplier_name: str | None = None
+    supplier_email: str | None = None
+    supplier_whatsapp: str | None = None
+    supplier_phone: str | None = None
+    contact_person: str | None = None
+    # Latest communication outcome: pending/sent/failed/not_configured.
+    delivery_status: str = "pending"
     invited_at: datetime | None
     responded_at: datetime | None
     notes: str | None
@@ -423,6 +503,9 @@ class ProcurementRFQOut(BaseModel):
     rfq_number: str
     title: str
     description: str | None
+    project_id: str | None = None
+    project_phase_id: str | None = None
+    project_code: str | None = None
     project_name: str | None = None
     cost_center: str | None = None
     status: str
@@ -529,6 +612,10 @@ class ProcurementQuotationOut(BaseModel):
 
     id: str
     rfq_supplier_id: str
+    rfq_id: str | None = None
+    project_id: str | None = None
+    project_code: str | None = None
+    project_name: str | None = None
     quotation_number: str | None
     status: str
     currency: str
@@ -542,6 +629,7 @@ class ProcurementQuotationOut(BaseModel):
     validity_until: datetime | None
     supplier_notes: str | None
     received_at: datetime
+    entered_by: int | None = None
     created_at: datetime
     items: list[ProcurementQuotationItemOut] = Field(default_factory=list)
 
@@ -566,6 +654,7 @@ class SupplierCategoryOut(BaseModel):
     name: str
     description: str | None
     is_active: bool
+    created_by: int | None = None
     created_at: datetime
 
 

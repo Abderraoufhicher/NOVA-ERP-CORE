@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import get_db
 from app.models import User
 from app.procurement.models import (
     Company,
@@ -22,6 +22,7 @@ from app.procurement.models import (
     ProcurementRFQSupplier,
     ProcurementSupplier,
 )
+from app.procurement.project_models import Project
 from app.procurement.schemas import (
     ProcurementQuotationCreate,
     ProcurementQuotationOut,
@@ -31,6 +32,28 @@ from app.security import get_current_user
 router = APIRouter(prefix="/procurement", tags=["Procurement Quotations"])
 
 WRITE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
+# Read access to procurement commercial data (suppliers, prices, RFQs,
+# inventory valuation). Finance roles are included for AP/PO context;
+# hr_manager/viewer/requester and unknown roles are denied by default.
+READ_ROLES = (
+    "company_admin",
+    "company_admin_limited",
+    "procurement_manager",
+    "procurement_user",
+    "accounts_manager",
+    "accounts_clerk",
+    # Enterprise roles with procurement read in the batch-1 matrix.
+    "general_manager",
+    "finance_manager",
+    "board_member",
+    "internal_auditor",
+    # Batch 7: remaining matrix procurement-read roles. Sales/HR are
+    # deliberately absent (supplier pricing is not sales/HR data;
+    # sales sees PO status counts via Copilot only).
+    "project_manager",
+    "quality_manager",
+    "operations_manager",
+)
 CENT = Decimal("0.0001")
 SCORE_QUANTUM = Decimal("0.01")
 
@@ -114,7 +137,7 @@ def score_value(value):
     )
 
 
-def require_company_access(db, company_id, user, write=False):
+def require_company_access(db, company_id, user, write=False, allowed_roles=None):
     company = db.get(Company, company_id)
     if company is None or not company.is_active:
         raise HTTPException(404, "Company not found")
@@ -139,9 +162,12 @@ def require_company_access(db, company_id, user, write=False):
             "You do not have permission to manage quotations",
         )
 
-    # Install RLS tenant scope only after active membership and role checks.
-    # The value comes from the authorized membership lookup, not merely the URL.
-    set_tenant_context(db, membership.company_id)
+    if allowed_roles is not None and membership.role not in allowed_roles:
+        raise HTTPException(
+            403,
+            "You do not have permission to view this data",
+        )
+
     return membership
 
 
@@ -160,15 +186,39 @@ def get_rfq_or_404(db, company_id, rfq_id, lock=False):
 
 
 def quotation_response(db, quotation):
-    items = list(
-        db.scalars(
-            select(ProcurementQuotationItem)
-            .where(ProcurementQuotationItem.quotation_id == quotation.id)
-            .order_by(ProcurementQuotationItem.id)
-        ).all()
-    )
+    # Fail closed if the quotation's invitation cannot be resolved. A
+    # quotation item must belong to the exact RFQ that owns its invitation;
+    # an otherwise valid item ID from another RFQ must never be serialized.
+    quotation_rfq_id = quotation.rfq_id
+    items = []
+    if quotation_rfq_id is not None:
+        items = list(
+            db.scalars(
+                select(ProcurementQuotationItem)
+                .join(
+                    ProcurementRFQItem,
+                    ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+                )
+                .where(
+                    ProcurementQuotationItem.quotation_id == quotation.id,
+                    ProcurementQuotationItem.rfq_id == quotation_rfq_id,
+                    ProcurementRFQItem.rfq_id == quotation_rfq_id,
+                )
+                .order_by(ProcurementQuotationItem.id)
+            ).all()
+        )
 
+    rfq = db.scalar(select(ProcurementRFQ).where(
+        ProcurementRFQ.id == quotation_rfq_id)) \
+        if quotation_rfq_id else None
+    project = db.scalar(select(Project).where(
+        Project.id == rfq.project_id)) if rfq and rfq.project_id \
+        else None
     return ProcurementQuotationOut(
+        rfq_id=quotation_rfq_id,
+        project_id=rfq.project_id if rfq else None,
+        project_code=project.project_code if project else None,
+        project_name=project.name if project else None,
         id=quotation.id,
         rfq_supplier_id=quotation.rfq_supplier_id,
         quotation_number=quotation.quotation_number,
@@ -231,6 +281,7 @@ def create_quotation(
         .where(
             ProcurementRFQSupplier.id == rfq_supplier_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
         )
         .with_for_update()
     )
@@ -295,6 +346,34 @@ def create_quotation(
             "Quotation currency must match the RFQ currency",
         )
 
+    # Quantity and unit must match the RFQ exactly. The award amount and
+    # the purchase order copy the quoted quantity/line totals, and there
+    # is no partial-quantity award flow, so a different quantity would
+    # make comparison totals misleading and order the wrong amount.
+    # A supplier offering a different pack size/quantity must be handled
+    # by revising the RFQ, not by silently quoting another quantity.
+    rfq_item_by_id = {item.id: item for item in rfq_items}
+    for item in payload.items:
+        rfq_item = rfq_item_by_id[item.rfq_item_id]
+        if Decimal(str(item.quantity)) != Decimal(str(rfq_item.quantity)):
+            raise HTTPException(
+                422,
+                (
+                    "Quotation quantity must match the RFQ quantity "
+                    f"({rfq_item.quantity} {rfq_item.unit}) for every item; "
+                    f"got {item.quantity} for item {item.rfq_item_id}"
+                ),
+            )
+        if item.unit.strip().casefold() != rfq_item.unit.strip().casefold():
+            raise HTTPException(
+                422,
+                (
+                    "Quotation unit must match the RFQ unit "
+                    f"({rfq_item.unit}) for every item; "
+                    f"got {item.unit} for item {item.rfq_item_id}"
+                ),
+            )
+
     line_items = []
     subtotal = Decimal("0")
 
@@ -334,6 +413,7 @@ def create_quotation(
 
     quotation = ProcurementQuotation(
         rfq_supplier_id=rfq_supplier_id,
+        rfq_id=rfq_id,
         quotation_number=payload.quotation_number,
         status="submitted",
         currency=payload.currency,
@@ -347,6 +427,7 @@ def create_quotation(
         validity_until=payload.validity_until,
         supplier_notes=payload.supplier_notes,
         received_at=now_utc(),
+        entered_by=user.id,
     )
 
     try:
@@ -358,6 +439,7 @@ def create_quotation(
                 ProcurementQuotationItem(
                     quotation_id=quotation.id,
                     rfq_item_id=item.rfq_item_id,
+                    rfq_id=rfq_id,
                     quoted_description=item.quoted_description,
                     quoted_specification=item.quoted_specification,
                     quantity=item.quantity,
@@ -402,7 +484,7 @@ def list_quotations(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     statement = (
@@ -412,7 +494,16 @@ def list_quotations(
             ProcurementRFQSupplier.id
             == ProcurementQuotation.rfq_supplier_id,
         )
-        .where(ProcurementRFQSupplier.rfq_id == rfq_id)
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
+        .where(
+            ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementQuotation.rfq_id == rfq_id,
+            ProcurementSupplier.company_id == company_id,
+        )
         .order_by(ProcurementQuotation.received_at.asc())
     )
 
@@ -434,7 +525,7 @@ def get_quotation(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     quotation = db.scalar(
@@ -444,9 +535,16 @@ def get_quotation(
             ProcurementRFQSupplier.id
             == ProcurementQuotation.rfq_supplier_id,
         )
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
         .where(
             ProcurementQuotation.id == quotation_id,
+            ProcurementQuotation.rfq_id == rfq_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementSupplier.company_id == company_id,
         )
     )
 
@@ -506,6 +604,9 @@ def compare_quotations(
         )
         .where(
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
+            ProcurementQuotation.rfq_id == rfq_id,
+            ProcurementSupplier.company_id == company_id,
             ProcurementQuotation.status == "submitted",
         )
         .order_by(ProcurementQuotation.received_at.asc())
@@ -564,10 +665,61 @@ def compare_quotations(
 
     total_weight = sum(weights.values(), Decimal("0"))
 
-    prices = [
-        money(quotation.total_amount)
+    # Normalize every quotation to the RFQ quantities (unit price x RFQ
+    # quantity) for price scoring. New quotations must already match the
+    # RFQ quantity, but legacy rows may not; without normalization a
+    # supplier quoting half the quantity looks half the price. Tax and
+    # discount are absolute amounts as quoted, so the normalized total
+    # is exact when quantities match and a close approximation (flagged
+    # via quantity_mismatch) for legacy mismatched rows.
+    rfq_quantity_by_id = {
+        item.id: Decimal(str(item.quantity)) for item in rfq_items
+    }
+
+    def normalized_total(quotation, item_rows):
+        if not item_rows:
+            return (
+                money(quotation.total_amount)
+                if quotation.total_amount is not None
+                else None
+            )
+        subtotal = sum(
+            (
+                Decimal(str(item.unit_price))
+                * rfq_quantity_by_id.get(
+                    item.rfq_item_id, Decimal(str(item.quantity))
+                )
+                for item in item_rows
+            ),
+            Decimal("0"),
+        )
+        return money(
+            subtotal
+            + Decimal(str(quotation.tax_amount or 0))
+            - Decimal(str(quotation.discount_amount or 0))
+        )
+
+    items_by_quotation = {}
+    for quotation in quotations:
+        items_by_quotation[quotation.id] = list(
+            db.scalars(
+                select(ProcurementQuotationItem).where(
+                    ProcurementQuotationItem.quotation_id == quotation.id
+                )
+            ).all()
+        )
+
+    normalized_by_quotation = {
+        quotation.id: normalized_total(
+            quotation, items_by_quotation[quotation.id]
+        )
         for quotation in quotations
-        if quotation.total_amount is not None
+    }
+
+    prices = [
+        value
+        for value in normalized_by_quotation.values()
+        if value is not None
     ]
     lowest_price = min(prices) if prices else None
 
@@ -582,13 +734,7 @@ def compare_quotations(
     results = []
 
     for quotation, invitation, supplier in rows:
-        item_rows = list(
-            db.scalars(
-                select(ProcurementQuotationItem).where(
-                    ProcurementQuotationItem.quotation_id == quotation.id
-                )
-            ).all()
-        )
+        item_rows = items_by_quotation[quotation.id]
 
         quoted_item_ids = {
             item.rfq_item_id for item in item_rows
@@ -602,8 +748,9 @@ def compare_quotations(
         )
 
         price_score = Decimal("0")
-        if lowest_price is not None and quotation.total_amount is not None:
-            quoted_total = money(quotation.total_amount)
+        normalized = normalized_by_quotation[quotation.id]
+        if lowest_price is not None and normalized is not None:
+            quoted_total = normalized
             if lowest_price == 0:
                 price_score = (
                     Decimal("100") if quoted_total == 0 else Decimal("0")
@@ -683,6 +830,15 @@ def compare_quotations(
                 "quotation_number": quotation.quotation_number,
                 "currency": quotation.currency,
                 "total_amount": quotation.total_amount,
+                "normalized_total_amount": normalized,
+                "quantity_mismatch": any(
+                    Decimal(str(item.quantity))
+                    != rfq_quantity_by_id.get(
+                        item.rfq_item_id, Decimal(str(item.quantity))
+                    )
+                    for item in item_rows
+                ),
+                "entered_by": quotation.entered_by,
                 "delivery_days": quotation.delivery_days,
                 "payment_terms": quotation.payment_terms,
                 "delivery_terms": quotation.delivery_terms,
@@ -702,8 +858,8 @@ def compare_quotations(
         key=lambda item: (
             -item["weighted_score"],
             (
-                money(item["total_amount"])
-                if item["total_amount"] is not None
+                item["normalized_total_amount"]
+                if item["normalized_total_amount"] is not None
                 else Decimal("Infinity")
             ),
             item["supplier_name"].casefold(),

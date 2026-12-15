@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
-    DateTime, ForeignKey, JSON, Numeric, String, Text,
+    Boolean, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
     UniqueConstraint, select,
 )
 from sqlalchemy.exc import IntegrityError
@@ -25,10 +25,12 @@ from app.procurement.models import (
     ProcurementRFQItem,
     ProcurementRFQSupplier,
     ProcurementSupplier,
+    PurchaseRequest,
 )
 from app.procurement.po_numbering import generate_purchase_order_number
+from app.procurement.project_models import Project, validate_project_id
 from app.procurement.inventory_models import InventoryReceipt
-from app.procurement.quotations import require_company_access
+from app.procurement.quotations import READ_ROLES, require_company_access
 from app.security import get_current_user
 
 
@@ -43,7 +45,7 @@ def _now() -> datetime:
 router = APIRouter(prefix="/procurement", tags=["Purchase Orders"])
 
 CREATE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
-ISSUE_ROLES = ("company_admin", "procurement_manager")
+ISSUE_ROLES = ("company_admin", "procurement_manager", "general_manager")
 
 
 class PurchaseOrder(Base):
@@ -51,6 +53,50 @@ class PurchaseOrder(Base):
     __table_args__ = (
         UniqueConstraint("award_decision_id", name="uq_po_award_decision"),
         UniqueConstraint("company_id", "po_number", name="uq_po_company_number"),
+        UniqueConstraint("company_id", "id", name="uq_po_company_id"),
+        UniqueConstraint("rfq_id", "id", name="uq_po_rfq_id"),
+        ForeignKeyConstraint(
+            ["company_id", "award_decision_id"],
+            ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
+            name="fk_po_company_award_decision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "award_decision_id", "rfq_id", "quotation_id", "supplier_id"],
+            [
+                "procurement_award_decisions.company_id",
+                "procurement_award_decisions.id",
+                "procurement_award_decisions.rfq_id",
+                "procurement_award_decisions.quotation_id",
+                "procurement_award_decisions.supplier_id",
+            ],
+            name="fk_po_company_award_source_chain",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_po_company_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_po_company_supplier",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_po_company_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_request_id"],
+            ["purchase_requests.company_id", "purchase_requests.id"],
+            name="fk_po_company_purchase_request",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
@@ -68,6 +114,38 @@ class PurchaseOrder(Base):
 
     project_name: Mapped[str | None] = mapped_column(String(250))
     cost_center: Mapped[str | None] = mapped_column(String(120))
+
+    # Enterprise batch 2 header extension (ent20261213b).
+    supplier_contact_name_snapshot: Mapped[str | None] = mapped_column(String(150))
+    supplier_whatsapp_snapshot: Mapped[str | None] = mapped_column(String(40))
+    project_reference: Mapped[str | None] = mapped_column(String(120))
+    # Enterprise batch 4: structured project link; the free-text
+    # project_reference above is kept for history.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    # Batch 2: originating purchase request (via the RFQ), so the
+    # project material request -> PO link needs no free-text match.
+    purchase_request_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
+    warehouse_id: Mapped[str | None] = mapped_column(String(36))
+    notes: Mapped[str | None] = mapped_column(Text)
+    stamp_ref: Mapped[str | None] = mapped_column(String(500))
+    signature_ref: Mapped[str | None] = mapped_column(String(500))
+    discount_type: Mapped[str] = mapped_column(
+        String(10), default="fixed", server_default="fixed", nullable=False
+    )
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    requires_reapproval: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    amendment_count: Mapped[int] = mapped_column(
+        default=0, server_default="0", nullable=False
+    )
+    last_amended_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    is_closed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
@@ -97,8 +175,36 @@ class PurchaseOrder(Base):
 
 class PurchaseOrderItem(Base):
     __tablename__ = "procurement_purchase_order_items"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_purchase_order_item_company_id"),
+        UniqueConstraint("company_id", "purchase_order_id", "id", name="uq_purchase_order_item_company_order_id"),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_item_company_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "purchase_order_id"],
+            ["procurement_purchase_orders.rfq_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_item_matching_rfq",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "source_quotation_item_id"],
+            ["procurement_quotation_items.rfq_id", "procurement_quotation_items.id"],
+            name="fk_purchase_order_item_matching_quotation_rfq",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True
+    )
+    rfq_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_rfqs.id"), nullable=False, index=True
+    )
     purchase_order_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_purchase_orders.id"), nullable=False, index=True
     )
@@ -116,9 +222,34 @@ class PurchaseOrderItem(Base):
     lead_time_days: Mapped[int | None] = mapped_column()
     notes: Mapped[str | None] = mapped_column(Text)
 
+    # Enterprise batch 2 line extension (ent20261213b).
+    item_code: Mapped[str | None] = mapped_column(String(80))
+    discount_type: Mapped[str] = mapped_column(
+        String(10), default="fixed", server_default="fixed", nullable=False
+    )
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    tax_rate_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    tax_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    cancelled_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+
 
 class PurchaseOrderAudit(Base):
     __tablename__ = "procurement_purchase_order_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_purchase_order_audit_company_order",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
     purchase_order_id: Mapped[str] = mapped_column(
@@ -131,6 +262,13 @@ class PurchaseOrderAudit(Base):
     before_state: Mapped[dict | None] = mapped_column(JSON)
     after_state: Mapped[dict] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CreatePurchaseOrderRequest(BaseModel):
+    # Optional: link the award PO to a project. Without it, the
+    # project of the RFQ's purchase request is inherited if set.
+    project_id: str | None = Field(default=None, max_length=36)
+    project_reference: str | None = Field(default=None, max_length=120)
 
 
 class IssuePurchaseOrderRequest(BaseModel):
@@ -155,6 +293,17 @@ class PurchaseOrderItemOut(BaseModel):
     currency: str
     lead_time_days: int | None
     notes: str | None
+    item_code: str | None = None
+    discount_type: str = "fixed"
+    discount_percent: Decimal | None = None
+    discount_amount: Decimal = Decimal("0")
+    tax_rate_percent: Decimal | None = None
+    tax_amount: Decimal = Decimal("0")
+    ordered_quantity: Decimal | None = None
+    received_quantity: Decimal = Decimal("0")
+    cancelled_quantity: Decimal = Decimal("0")
+    remaining_quantity: Decimal | None = None
+    invoiced_quantity: Decimal = Decimal("0")
 
 
 class PurchaseOrderOut(BaseModel):
@@ -170,6 +319,23 @@ class PurchaseOrderOut(BaseModel):
 
     project_name: str | None
     cost_center: str | None
+    supplier_contact_name_snapshot: str | None = None
+    supplier_whatsapp_snapshot: str | None = None
+    project_reference: str | None = None
+    project_id: str | None = None
+    project_code: str | None = None
+    purchase_request_id: str | None = None
+    purchase_request_number: str | None = None
+    warehouse_id: str | None = None
+    notes: str | None = None
+    stamp_ref: str | None = None
+    signature_ref: str | None = None
+    discount_type: str = "fixed"
+    discount_percent: Decimal | None = None
+    requires_reapproval: bool = False
+    amendment_count: int = 0
+    is_closed: bool = False
+    computed_status: str = "open"
 
     subtotal: Decimal
     tax_amount: Decimal
@@ -222,22 +388,58 @@ def _order_or_404(db: Session, company_id: str, order_id: str, lock: bool = Fals
     return order
 
 
-def _items(db: Session, order_id: str):
+def _items(db: Session, company_id: str, order_id: str):
     return list(
         db.scalars(
             select(PurchaseOrderItem)
-            .where(PurchaseOrderItem.purchase_order_id == order_id)
+            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id)
+            .where(
+                PurchaseOrderItem.company_id == company_id,
+                PurchaseOrderItem.purchase_order_id == order_id,
+                PurchaseOrder.company_id == company_id,
+            )
             .order_by(PurchaseOrderItem.id)
         ).all()
     )
 
 
 def _response(db: Session, order: PurchaseOrder) -> PurchaseOrderOut:
+    from app.procurement.po_lifecycle import (
+        computed_status,
+        enrich_lines,
+        line_quantities,
+    )
+
     data = {
         column.name: getattr(order, column.name)
         for column in PurchaseOrder.__table__.columns
     }
-    data["items"] = _items(db, order.id)
+    items = _items(db, order.company_id, order.id)
+    quantities = line_quantities(db, order.company_id, order.id, "rfq")
+    enriched = enrich_lines(items, quantities)
+    data["computed_status"] = computed_status(order, items, quantities)
+    project = db.scalar(select(Project).where(
+        Project.company_id == order.company_id,
+        Project.id == order.project_id)) if order.project_id else None
+    data["project_code"] = project.project_code if project else None
+    if project and not data.get("project_name"):
+        data["project_name"] = project.name
+    source_request = db.scalar(select(PurchaseRequest).where(
+        PurchaseRequest.company_id == order.company_id,
+        PurchaseRequest.id == order.purchase_request_id)) \
+        if order.purchase_request_id else None
+    data["purchase_request_number"] = (
+        source_request.request_number if source_request else None)
+    data["items"] = [
+        {
+            **{
+                column.name: getattr(item, column.name)
+                for column in PurchaseOrderItem.__table__.columns
+            },
+            **enriched[item.id],
+        }
+        for item in items
+    ]
     return PurchaseOrderOut(**data)
 
 
@@ -250,6 +452,9 @@ def _state(order: PurchaseOrder) -> dict:
         "currency": order.currency,
         "project_name": order.project_name,
         "cost_center": order.cost_center,
+        "project_reference": order.project_reference,
+        "project_id": order.project_id,
+        "purchase_request_id": order.purchase_request_id,
         "cancellation_reason": order.cancellation_reason,
     }
 
@@ -263,6 +468,7 @@ def create_purchase_order(
     company_id: str,
     rfq_id: str,
     decision_id: str,
+    payload: CreatePurchaseOrderRequest | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -286,7 +492,8 @@ def create_purchase_order(
 
     existing = db.scalar(
         select(PurchaseOrder).where(
-            PurchaseOrder.award_decision_id == decision.id
+            PurchaseOrder.award_decision_id == decision.id,
+            PurchaseOrder.company_id == company_id,
         )
     )
 
@@ -300,9 +507,28 @@ def create_purchase_order(
         )
     )
 
-    quotation = db.get(ProcurementQuotation, decision.quotation_id)
-    supplier = db.get(ProcurementSupplier, decision.supplier_id)
-    invitation = db.get(ProcurementRFQSupplier, quotation.rfq_supplier_id) if quotation else None
+    # Resolve the award's source chain in one tenant-scoped query.  Do not
+    # load a quotation, invitation, or supplier by globally unique ID alone.
+    source = db.execute(
+        select(ProcurementQuotation, ProcurementRFQSupplier, ProcurementSupplier)
+        .join(
+            ProcurementRFQSupplier,
+            ProcurementRFQSupplier.id == ProcurementQuotation.rfq_supplier_id,
+        )
+        .join(
+            ProcurementSupplier,
+            ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id,
+        )
+        .join(ProcurementRFQ, ProcurementRFQ.id == ProcurementRFQSupplier.rfq_id)
+        .where(
+            ProcurementQuotation.id == decision.quotation_id,
+            ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementSupplier.id == decision.supplier_id,
+            ProcurementSupplier.company_id == company_id,
+            ProcurementRFQ.company_id == company_id,
+        )
+    ).first()
+    quotation, invitation, supplier = source if source is not None else (None, None, None)
 
     if (
         rfq is None
@@ -349,8 +575,33 @@ def create_purchase_order(
             "the purchase order",
         )
 
+    source_request = db.scalar(select(PurchaseRequest).where(
+        PurchaseRequest.company_id == company_id,
+        PurchaseRequest.id == rfq.purchase_request_id)) \
+        if rfq.purchase_request_id else None
+    provenance_project_id = (
+        (source_request.project_id if source_request else None)
+        or rfq.project_id or decision.project_id)
+    project_id = payload.project_id if payload else None
+    if project_id:
+        validate_project_id(db, company_id, project_id)
+        if provenance_project_id and project_id != provenance_project_id:
+            raise HTTPException(
+                422, "Purchase order project must match the project "
+                     "of the originating request/RFQ/award")
+    else:
+        project_id = provenance_project_id
+    project = db.scalar(select(Project).where(
+        Project.company_id == company_id,
+        Project.id == project_id)) if project_id else None
+
     order = PurchaseOrder(
         id=po_id,
+        project_id=project_id,
+        purchase_request_id=rfq.purchase_request_id,
+        project_reference=(
+            (payload.project_reference if payload else None)
+            or (project.project_code if project else None)),
         company_id=company_id,
         award_decision_id=decision.id,
         rfq_id=rfq_id,
@@ -359,7 +610,8 @@ def create_purchase_order(
         po_number=po_number,
         status="draft",
         currency=decision.currency,
-        project_name=rfq.project_name,
+        project_name=rfq.project_name or (
+            project.name if project else None),
         cost_center=rfq.cost_center,
         subtotal=subtotal,
         tax_amount=tax,
@@ -368,11 +620,16 @@ def create_purchase_order(
         supplier_name_snapshot=supplier.name,
         supplier_email_snapshot=supplier.email,
         supplier_phone_snapshot=supplier.phone,
+        supplier_contact_name_snapshot=supplier.contact_person,
+        supplier_whatsapp_snapshot=supplier.whatsapp,
         quotation_number_snapshot=quotation.quotation_number,
         payment_terms_snapshot=quotation.payment_terms,
         delivery_terms_snapshot=quotation.delivery_terms,
         delivery_days_snapshot=quotation.delivery_days,
-        delivery_location_snapshot=rfq.delivery_location,
+        delivery_location_snapshot=(
+            rfq.delivery_location
+            or (source_request.delivery_location
+                if source_request else None)),
         award_snapshot={
             "award_decision_id": decision.id,
             "selection_reason": decision.selection_reason,
@@ -391,7 +648,20 @@ def create_purchase_order(
 
     quotation_items = db.scalars(
         select(ProcurementQuotationItem)
-        .where(ProcurementQuotationItem.quotation_id == quotation.id)
+        .join(
+            ProcurementQuotation,
+            ProcurementQuotation.id == ProcurementQuotationItem.quotation_id,
+        )
+        .join(
+            ProcurementRFQItem,
+            ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+        )
+        .where(
+            ProcurementQuotationItem.quotation_id == quotation.id,
+            ProcurementQuotationItem.rfq_id == rfq_id,
+            ProcurementQuotation.rfq_id == rfq_id,
+            ProcurementRFQItem.rfq_id == rfq_id,
+        )
         .order_by(ProcurementQuotationItem.id)
     ).all()
 
@@ -440,6 +710,8 @@ def create_purchase_order(
 
         db.add(
             PurchaseOrderItem(
+                company_id=company_id,
+                rfq_id=rfq_id,
                 purchase_order_id=order.id,
                 source_quotation_item_id=quoted_item.id,
                 item_description=quoted_item.quoted_description or rfq_item.item_description,
@@ -466,6 +738,13 @@ def create_purchase_order(
             after_state=_state(order),
         )
     )
+    from app.enterprise_foundation import notify_roles
+    notify_roles(
+        db, company_id=company_id, roles=ISSUE_ROLES,
+        type="purchase_order_approval",
+        title=f"Purchase order {order.po_number} is ready to issue",
+        entity_type="purchase_order", entity_id=order.id,
+        dedupe_key=f"po-draft:{order.id}", exclude_user_id=user.id)
 
     try:
         db.commit()
@@ -484,28 +763,47 @@ def create_purchase_order(
 def list_purchase_orders(
     company_id: str,
     status: str | None = None,
+    project_id: str | None = None,
+    purchase_request_id: str | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
 
     stmt = select(PurchaseOrder).where(
         PurchaseOrder.company_id == company_id
     )
+    if project_id:
+        stmt = stmt.where(PurchaseOrder.project_id == project_id)
+    if purchase_request_id:
+        stmt = stmt.where(
+            PurchaseOrder.purchase_request_id == purchase_request_id)
 
+    computed_filter = None
     if status:
-        if status not in ("draft", "issued", "received", "cancelled"):
+        if status in ("draft", "issued", "received", "cancelled"):
+            stmt = stmt.where(PurchaseOrder.status == status)
+        elif status in (
+            "open", "partially_received", "partially_invoiced",
+            "invoiced", "closed",
+        ):
+            computed_filter = status
+        else:
             raise HTTPException(
                 422,
-                "Status must be draft, issued, received or cancelled",
+                "Status must be draft, issued, received, cancelled, open, "
+                "partially_received, partially_invoiced, invoiced or closed",
             )
-        stmt = stmt.where(PurchaseOrder.status == status)
 
     orders = db.scalars(
         stmt.order_by(PurchaseOrder.created_at.desc())
     ).all()
-
-    return [_response(db, order) for order in orders]
+    responses = [_response(db, order) for order in orders]
+    if computed_filter:
+        responses = [
+            row for row in responses if row.computed_status == computed_filter
+        ]
+    return responses
 
 
 @router.get(
@@ -518,7 +816,7 @@ def get_purchase_order(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_company_access(db, company_id, user, write=False)
+    require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
     return _response(db, _order_or_404(db, company_id, order_id))
 
 
@@ -539,8 +837,14 @@ def issue_purchase_order(
 
     if order.status != "draft":
         raise HTTPException(409, "Only draft purchase orders can be issued")
+    if order.requires_reapproval:
+        raise HTTPException(
+            409,
+            "This purchase order was amended and requires reapproval "
+            "before it can be issued",
+        )
 
-    if not _items(db, order.id):
+    if not _items(db, company_id, order.id):
         raise HTTPException(409, "A purchase order without line items cannot be issued")
 
     before = _state(order)
@@ -560,6 +864,13 @@ def issue_purchase_order(
             after_state=_state(order),
         )
     )
+    from app.enterprise_foundation import notify_user
+    notify_user(
+        db, company_id=company_id, user_id=order.created_by,
+        type="purchase_order_issued",
+        title=f"Purchase order {order.po_number} issued",
+        entity_type="purchase_order", entity_id=order.id,
+        dedupe_key=f"po-issued:{order.id}", exclude_user_id=user.id)
 
     db.commit()
     db.refresh(order)

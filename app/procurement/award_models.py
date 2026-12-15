@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     JSON,
     Numeric,
     String,
@@ -35,6 +36,33 @@ class ProcurementAwardDecision(Base):
             "rfq_id",
             name="uq_procurement_award_decision_rfq",
         ),
+        UniqueConstraint("company_id", "id", name="uq_award_decision_company_id"),
+        UniqueConstraint(
+            "company_id", "id", "rfq_id", "quotation_id", "supplier_id",
+            name="uq_award_decision_company_source_chain",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "rfq_id"],
+            ["procurement_rfqs.company_id", "procurement_rfqs.id"],
+            name="fk_award_decision_company_rfq",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_award_decision_company_supplier",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_award_decision_company_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "quotation_id"],
+            ["procurement_quotations.rfq_id", "procurement_quotations.id"],
+            name="fk_award_decision_rfq_quotation",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -52,6 +80,8 @@ class ProcurementAwardDecision(Base):
     supplier_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_suppliers.id"), nullable=False, index=True
     )
+    # Batch 2: project provenance snapshot from RFQ/source request.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     status: Mapped[str] = mapped_column(
         String(30), default="pending_approval", nullable=False, index=True
     )
@@ -80,6 +110,13 @@ class ProcurementAwardDecision(Base):
 
 class ProcurementAwardAudit(Base):
     __tablename__ = "procurement_award_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "decision_id"],
+            ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
+            name="fk_award_audit_company_decision",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_award_id
@@ -111,6 +148,13 @@ class MembershipPermissionAudit(Base):
     """Immutable history of employee award permission changes."""
 
     __tablename__ = "membership_permission_audits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_membership_permission_audit_company_membership",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=generate_award_id

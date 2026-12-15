@@ -2450,6 +2450,13 @@ def test_project_team_member_can_submit_material_purchase_request(procurement_cl
     assert request_response.json()["project_id"] == project["id"]
     assert request_response.json()["project_name"] == "Sharjah Warehouse"
 
+    cost_response = client.get(
+        f"/procurement/companies/{company_id}/projects/{project['id']}/cost-summary"
+    )
+    assert cost_response.status_code == 200, cost_response.text
+    assert cost_response.json()["committed_purchase_orders"] == []
+    assert cost_response.json()["received_merchandise_value"] == []
+
 
 def test_project_membership_rejects_cross_company_employee(procurement_client):
     client, active_user, user_one, user_two = procurement_client

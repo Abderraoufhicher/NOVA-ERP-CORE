@@ -1986,6 +1986,31 @@ export default function InventoryWorkspace({ company, language = "ar", currentUs
                   </form>
                 )}
 
+
+                <div className="inv-panel" style={{ marginBottom: 14 }}>
+                  <div className="inv-head"><h3>{t.supplierReturns}</h3><span className="inv-muted">{supplierReturns.length} · {t.resultCount}</span></div>
+                  {supplierReturns.length === 0 ? <div className="inv-empty">{t.noSupplierReturns}</div> : <div className="inv-table-wrap"><table>
+                    <thead><tr><th>{t.receiptNumber}</th><th>{t.supplier}</th><th>{t.inventoryItem}</th><th>{t.deliveredQuantity}</th><th>{t.accepted}</th><th>{t.rejected}</th><th>{t.rejectionReason}</th><th>{t.returnStatus}</th><th>{t.status}</th></tr></thead>
+                    <tbody>{supplierReturns.map(row => (
+                      <tr key={row.id}>
+                        <td>{row.receipt_number}</td>
+                        <td>{row.supplier_name}</td>
+                        <td>{row.item_name}</td>
+                        <td>{Number(row.delivered_quantity).toLocaleString()}</td>
+                        <td>{Number(row.accepted_quantity).toLocaleString()}</td>
+                        <td>{Number(row.rejected_quantity).toLocaleString()}</td>
+                        <td>{row.rejection_reason || "—"}</td>
+                        <td>{row.return_status === "awaiting_supplier_collection" ? t.awaitingSupplierCollection : row.return_status === "collected" ? t.collected : row.return_status === "resolved" ? t.resolved : "—"}</td>
+                        <td>
+                          {canManageSupplierReturns && row.return_status === "awaiting_supplier_collection" && <button type="button" disabled={returnSavingId === row.id} onClick={() => updateSupplierReturn(row, "collected")}>{returnSavingId === row.id ? "…" : t.markCollected}</button>}
+                          {canManageSupplierReturns && row.return_status === "collected" && <button type="button" disabled={returnSavingId === row.id} onClick={() => updateSupplierReturn(row, "resolved")}>{returnSavingId === row.id ? "…" : t.resolveReturn}</button>}
+                          {row.return_status === "resolved" && <small>{row.resolution_reference || "—"}</small>}
+                        </td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>}
+                </div>
+
                 {warehouses.length === 0 ? (
                   <div className="inv-empty">{t.noWarehouses}</div>
                 ) : (

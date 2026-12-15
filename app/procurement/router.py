@@ -719,7 +719,7 @@ def deactivate_supplier_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
+    require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
     document = db.scalar(select(ProcurementSupplierDocument).where(
         ProcurementSupplierDocument.id == document_id,
         ProcurementSupplierDocument.company_id == company_id,

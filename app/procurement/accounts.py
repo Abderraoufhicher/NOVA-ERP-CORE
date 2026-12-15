@@ -715,12 +715,11 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
         row.match_notes = "Invoice currency differs from purchase order currency"
         return
     withholding_total = _invoice_withholding_total(db, row.id)
-    reverse_charge_total = db.scalar(select(func.coalesce(func.sum(AccountsInvoiceLine.tax_amount), 0)).where(
-        AccountsInvoiceLine.invoice_id == row.id, AccountsInvoiceLine.tax_treatment == "reverse_charge",
-    ))
-    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total - Decimal(str(reverse_charge_total or 0)) != Decimal(str(row.total_amount)):
+    # Reverse-charge tax is self-assessed and does not alter the supplier
+    # payable. Only withholding is deducted from the supplier invoice total.
+    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total != Decimal(str(row.total_amount)):
         row.match_status = "exception"
-        row.match_notes = "Invoice subtotal plus tax does not equal invoice total"
+        row.match_notes = "Invoice subtotal plus supplier tax, less withholding, does not equal invoice total"
         return
 
     po_filter = (

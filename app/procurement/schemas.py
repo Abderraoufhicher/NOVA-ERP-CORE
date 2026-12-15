@@ -332,6 +332,8 @@ class PurchaseRequestItemOut(BaseModel):
 
 
 class PurchaseRequestApprovalStepOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     step_order: int
     approver_role: Literal["company_admin", "procurement_manager"]

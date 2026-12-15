@@ -241,6 +241,9 @@ def create_rfq(
             detail="Purchase request not found in this company",
         )
 
+    if payload.project_id and payload.project_id != purchase_request.project_id:
+        raise HTTPException(status_code=409, detail="RFQ project must match its source purchase request")
+
     if purchase_request.status != "approved":
         raise HTTPException(status_code=409, detail="Purchase request must be approved before creating an RFQ")
 

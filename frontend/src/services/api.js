@@ -469,6 +469,22 @@ export async function createSupplierCategory(companyId, data) { return postJson(
 export async function getSupplierCategoryAssignments(companyId, supplierId) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/categories`); }
 export async function assignSupplierCategories(companyId, supplierId, categoryIds) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/categories`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category_ids: categoryIds }) }); }
 export async function getSuppliersInCategory(companyId, categoryId) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/supplier-categories/${encodeURIComponent(categoryId)}/suppliers`); }
+export async function getPurchaseApprovalPolicies(companyId) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-approval-policies`); }
+export async function createPurchaseApprovalPolicy(companyId, data) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-approval-policies`, {
+    name: data.name.trim(),
+    department: data.department?.trim() || null,
+    project_name: data.project_name?.trim() || null,
+    currency: String(data.currency || "AED").trim().toUpperCase(),
+    min_amount: Number(data.min_amount || 0),
+    max_amount: data.max_amount === "" || data.max_amount == null ? null : Number(data.max_amount),
+    approval_roles: data.approval_roles,
+    priority: Number(data.priority || 0),
+  });
+}
+export async function deactivatePurchaseApprovalPolicy(companyId, policyId) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-approval-policies/${encodeURIComponent(policyId)}/deactivate`, {});
+}
 export async function submitPurchaseRequest(companyId, requestId) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/submit`, {}); }
 export async function approvePurchaseRequest(companyId, requestId) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/approve`, {}); }
 export async function rejectPurchaseRequest(companyId, requestId, reason) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/reject`, { reason }); }
@@ -493,6 +509,7 @@ export async function createPurchaseRequest(companyId, data) {
     `/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests`,
     {
       department: data.department?.trim() || null,
+      project_name: data.project_name?.trim() || null,
       description: data.description?.trim() || null,
       priority: data.priority || "normal",
       required_date: data.required_date || null,

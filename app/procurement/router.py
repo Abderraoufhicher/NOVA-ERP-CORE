@@ -2,6 +2,7 @@
 """Company-scoped procurement API routes for NOVA."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -22,6 +23,8 @@ from app.procurement.models import (
     SupplierCategoryLink,
     PurchaseRequest,
     PurchaseRequestItem,
+    ProcurementApprovalPolicy,
+    PurchaseRequestApprovalStep,
     SupplierContact,
 )
 from app.procurement.schemas import (
@@ -41,6 +44,9 @@ from app.procurement.schemas import (
     SupplierCategoryOut,
     SupplierCategoryAssignment,
     PurchaseRequestDecision,
+    PurchaseApprovalPolicyCreate,
+    PurchaseApprovalPolicyOut,
+    PurchaseRequestApprovalStepOut,
 )
 from app.security import get_current_user
 

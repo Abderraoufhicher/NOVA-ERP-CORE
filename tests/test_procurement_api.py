@@ -473,7 +473,7 @@ def test_supplier_contacts_can_be_created_and_listed(
     assert created.json()["is_primary"] is True
 
     listed = client.get(contacts_url(company_id, supplier_id))
-    assert listed.status_code == 403
+    assert listed.status_code == 200
     assert listed.json()[0]["id"] == created.json()["id"]
 
 
@@ -575,8 +575,7 @@ def test_viewer_cannot_read_or_modify_supplier_contacts(
     active_user["user"] = user_two
 
     listed = client.get(contacts_url(company_id, supplier_id))
-    assert listed.status_code == 200
-    assert len(listed.json()) == 1
+    assert listed.status_code == 403
 
     denied_create = create_contact(
         client,

@@ -39,6 +39,7 @@ import {
 
 import { getCompanies, createCompany } from "./services/api";
 const EmployeeManagement = lazy(() => import("./EmployeeManagement"));
+const ProjectsWorkspace = lazy(() => import("./ProjectsWorkspace"));
 const CompanyAdministration = lazy(() => import("./CompanyAdministration"));
 const PlatformAdministration = lazy(() => import("./PlatformAdministration"));
 const InventoryWorkspace = lazy(() => import("./InventoryWorkspace"));
@@ -111,6 +112,7 @@ const translations = {
     agentReports: "تقارير الوكلاء",
     dashboard: "لوحة التحكم",
     employees: "الموظفون",
+    projects: "المشاريع",
     humanResources: "الموارد البشرية",
     companyModules: "وحدات الشركة المخصصة",
     inventory: "المخزون",
@@ -177,6 +179,7 @@ const translations = {
     agentReports: "Rapports des agents",
     dashboard: "Tableau de bord",
     employees: "Employés",
+    projects: "Projets",
     humanResources: "Ressources humaines",
     companyModules: "Modules personnalisés de l’entreprise",
     inventory: "Stocks",
@@ -243,6 +246,7 @@ const translations = {
     agentReports: "Agent Report",
     dashboard: "Dashboard",
     employees: "Employees",
+    projects: "Projects",
     humanResources: "Human Resources",
     companyModules: "Custom Company Modules",
     inventory: "Inventory",
@@ -327,6 +331,12 @@ const sections = [
     id: "employees",
     icon: Users,
     label: "employees",
+    mobile: true,
+  },
+  {
+    id: "projects",
+    icon: Building2,
+    label: "projects",
     mobile: true,
   },
   {
@@ -719,6 +729,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "platformAdministration": return user?.is_platform_owner ? <PlatformAdministration language={language} /> : null;
       case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
+      case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} currentUserRole={currentMembershipRole} />;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
 
       case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} currentUserRole={currentMembershipRole} />;

@@ -43,6 +43,20 @@ def upgrade():
                 batch.create_unique_constraint("uq_inventory_item_company_id", ["company_id", "id"])
         else:
             op.create_unique_constraint("uq_inventory_item_company_id", "inventory_items", ["company_id", "id"])
+    # Ensure the composite tenant key exists on older inventory schemas
+    # before receipt lines add their (company_id, item_id) foreign key.
+    if "inventory_items" in __import__("sqlalchemy").inspect(bind).get_table_names():
+        item_uniques = {
+            tuple(item.get("column_names") or ())
+            for item in __import__("sqlalchemy").inspect(bind).get_unique_constraints("inventory_items")
+        }
+        if ("company_id", "id") not in item_uniques:
+            if bind.dialect.name == "sqlite":
+                with op.batch_alter_table("inventory_items") as batch:
+                    batch.create_unique_constraint("uq_inventory_item_company_id", ["company_id", "id"])
+            else:
+                op.create_unique_constraint("uq_inventory_item_company_id", "inventory_items", ["company_id", "id"])
+
     # The projects table is introduced by the later Project Management
     # migration. Create the legacy receipt tables without this one deferred
     # composite FK; pm20261215b installs it after projects exists.

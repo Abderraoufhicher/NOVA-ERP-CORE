@@ -1987,6 +1987,8 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
     )
     assert created.status_code == 201, created.text
     supplier = created.json()
+    assert supplier["bank_details_updated_by"] == user_one.id
+    assert supplier["bank_details_updated_at"] is not None
     endpoint = (
         f"/procurement/companies/{company['id']}/suppliers/"
         f"{supplier['id']}/bank-verification"
@@ -2026,6 +2028,8 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
     assert changed.json()["bank_verification_status"] == "unverified"
     assert changed.json()["bank_reviewed_at"] is None
     assert changed.json()["bank_reviewed_by"] is None
+    assert changed.json()["bank_details_updated_by"] == user_one.id
+    assert changed.json()["bank_details_updated_at"] is not None
 
     active_user["user"] = user_two
     missing_reason = client.post(endpoint, json={"status": "rejected"})

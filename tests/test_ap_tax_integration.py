@@ -2141,6 +2141,67 @@ def test_supplier_partial_and_legacy_payment_recording_block_pending_invoice_rev
     assert accounts._active_installment_payment_total(db, c["company"].id, invoice.id, installment.id) == Decimal("0")
 
 
+
+def test_legacy_payment_journal_preparation_rejects_pending_invoice_reversal(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    today = date.today()
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    invoice.total_amount = Decimal("100.0000")
+    period = FiscalPeriod(
+        company_id=c["company"].id, name="FY-AP-PREPARE-PENDING-REVERSAL",
+        start_date=today-timedelta(days=5), end_date=today+timedelta(days=5),
+        status="open",
+    )
+    db.add(period)
+    db.flush()
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id, period_id=period.id,
+        entry_number="JE-AP-PREPARE-PENDING-REVERSAL-INV", entry_date=today,
+        description="Supplier invoice", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="posted",
+        reference_type="supplier_invoice", reference_id=invoice.id,
+        request_hash="7"*64, created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=invoice.id, amount=Decimal("100.0000"),
+        due_date=today+timedelta(days=30), status="payment_pending_ledger",
+        external_payment_reference="LEGACY-PENDING-REVERSAL-PAYMENT",
+        paid_at=datetime.now(timezone.utc), recorded_by=c["maker"].id,
+    )
+    db.add_all([invoice_journal, installment])
+    db.flush()
+    pending_reversal = JournalEntry(
+        company_id=c["company"].id, period_id=period.id,
+        entry_number="JE-AP-PREPARE-PENDING-REVERSAL-DRAFT", entry_date=today,
+        description="Pending supplier invoice reversal", currency="AED",
+        base_currency="AED", exchange_rate=Decimal("1"), status="draft",
+        reference_type="reversal", reference_id=invoice_journal.id,
+        request_hash="8"*64, created_by=c["maker"].id,
+    )
+    db.add(pending_reversal)
+    db.commit()
+
+    with pytest.raises(HTTPException) as conflict:
+        accounts.prepare_installment_ledger_payment(
+            c["company"].id, invoice.id, installment.id,
+            accounts.InstallmentLedgerPosting(
+                period_id=period.id,
+                payable_account_id=c["payable"].id,
+                cash_account_id=c["cash"].id,
+                exchange_rate=Decimal("1"),
+            ),
+            db, c["maker"],
+        )
+    assert conflict.value.status_code == 409
+    assert db.scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "supplier_payment",
+        JournalEntry.reference_id == installment.id,
+    )) == 0
+
+
 def test_legacy_installment_payment_reference_cannot_be_overwritten(ap_tax_context):
     c = ap_tax_context
     db = c["db"]

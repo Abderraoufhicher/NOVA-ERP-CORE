@@ -69,6 +69,25 @@ function formatErrorDetail(detail) {
   return String(detail);
 }
 
+const API_TIMEOUT_MS = 30000;
+const WAKEUP_RETRY_DELAY_MS = 1500;
+
+function canRetryWakeup(path, options) {
+  const method = String(options.method || "GET").toUpperCase();
+  // Retry safe reads and login only. Never replay financial or other mutations.
+  return method === "GET" || (method === "POST" && path === "/auth/login");
+}
+
+async function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function request(path, options = {}) {
   const headers = {
     Accept: "application/json",
@@ -82,16 +101,35 @@ async function request(path, options = {}) {
   }
 
   let response;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+      });
+    } catch (error) {
+      if (attempt === 0 && canRetryWakeup(path, options)) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("nova:server-waking"));
+        }
+        await new Promise((resolve) => setTimeout(resolve, WAKEUP_RETRY_DELAY_MS));
+        continue;
+      }
+      if (error?.name === "AbortError") {
+        throw new Error("NOVA server request timed out. Please try again.");
+      }
+      throw new Error(
+        "Unable to connect to NOVA server. Check your internet connection."
+      );
+    }
 
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch {
-    throw new Error(
-      "Unable to connect to NOVA server. Check your internet connection."
-    );
+    if (response.status !== 503 || attempt !== 0 || !canRetryWakeup(path, options)) {
+      break;
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("nova:server-waking"));
+    }
+    await new Promise((resolve) => setTimeout(resolve, WAKEUP_RETRY_DELAY_MS));
   }
 
   const contentType = response.headers.get("content-type") || "";

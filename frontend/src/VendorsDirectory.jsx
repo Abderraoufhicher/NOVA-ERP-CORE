@@ -454,6 +454,7 @@ export default function VendorsDirectory({ company, language = "en", currentUser
             <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-label={t.chooseFile} onChange={e=>setDocumentDraft(v=>({...v,file:e.target.files?.[0]||null}))} required/>
             <button type="submit" disabled={documentSaving || !documentDraft.file}>{documentSaving ? "…" : t.uploadDocument}</button>
           </form>}
+          {detail.is_active !== false && canUploadSupplierDocuments && <small>{t.documentMaxSize}</small>}
           {documentsLoading ? <p>{t.documentsLoading}</p> : supplierDocuments.length === 0 ? <p>{t.documentEmpty}</p> : supplierDocuments.map(doc => (
             <div key={doc.id} className="nv-command" style={{justifyContent:"space-between",marginTop:6}}>
               <span>

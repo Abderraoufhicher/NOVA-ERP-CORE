@@ -15,21 +15,21 @@ depends_on = None
 def upgrade():
     op.add_column(
         "procurement_suppliers",
-        sa.Column("bank_verified_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("bank_reviewed_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.add_column(
         "procurement_suppliers",
-        sa.Column("bank_verified_by", sa.Integer(), nullable=True),
+        sa.Column("bank_reviewed_by", sa.Integer(), nullable=True),
     )
     op.add_column(
         "procurement_suppliers",
         sa.Column("bank_verification_note", sa.String(length=500), nullable=True),
     )
     op.create_foreign_key(
-        "fk_procurement_suppliers_bank_verified_by_users",
+        "fk_procurement_suppliers_bank_reviewed_by_users",
         "procurement_suppliers",
         "users",
-        ["bank_verified_by"],
+        ["bank_reviewed_by"],
         ["id"],
         ondelete="SET NULL",
     )
@@ -37,10 +37,10 @@ def upgrade():
 
 def downgrade():
     op.drop_constraint(
-        "fk_procurement_suppliers_bank_verified_by_users",
+        "fk_procurement_suppliers_bank_reviewed_by_users",
         "procurement_suppliers",
         type_="foreignkey",
     )
     op.drop_column("procurement_suppliers", "bank_verification_note")
-    op.drop_column("procurement_suppliers", "bank_verified_by")
-    op.drop_column("procurement_suppliers", "bank_verified_at")
+    op.drop_column("procurement_suppliers", "bank_reviewed_by")
+    op.drop_column("procurement_suppliers", "bank_reviewed_at")

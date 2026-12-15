@@ -621,7 +621,12 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
         if row.purchase_order_id
         else AccountsInvoice.manual_purchase_order_id == row.manual_purchase_order_id
     )
-    billed_total = db.scalar(select(func.coalesce(func.sum(AccountsInvoice.total_amount), 0)).where(
+    # Compare gross supplier invoice value with the PO ceiling. total_amount is
+    # the net payable after withholding, so summing it can understate committed
+    # procurement cost and allow gross invoices to exceed the PO total.
+    billed_total = db.scalar(select(func.coalesce(
+        func.sum(AccountsInvoice.subtotal + AccountsInvoice.tax_amount), 0
+    )).where(
         AccountsInvoice.company_id == row.company_id,
         po_filter,
         AccountsInvoice.status.notin_(("rejected", "reversed")),

@@ -325,7 +325,7 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) { setError(err.message || t.error); }
   }
 
@@ -451,7 +451,7 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
                 {item.attachment && <div className="nova-cheques-attachment"><Paperclip size={12}/>{item.attachment.filename}</div>}
               </td>
               <td>
-                {canApprove && item.status === "pending_procurement_approval" && <div className="nova-cheques-inline">
+                {canApprove && item.created_by !== currentUserId && item.status === "pending_procurement_approval" && <div className="nova-cheques-inline">
                   <input value={reviewNotes[item.id] || ""} onChange={(event) => setReviewNotes((current) => ({ ...current, [item.id]: event.target.value }))} placeholder={t.reviewHint}/>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <button type="button" className="primary" disabled={busy} onClick={() => review(item, "approve")}><Check size={13}/>{t.approve}</button>

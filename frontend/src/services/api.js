@@ -820,7 +820,7 @@ export async function createChequeRequest(companyId, data) {
   const created = await postJson(`/procurement/companies/${encodeURIComponent(companyId)}/accounts/cheque-requests`, {
     invoice_id: data.invoice_id,
     installment_id: data.installment_id || null,
-    amount: Number(data.amount),
+    amount: String(data.amount),
     reason: data.reason.trim(),
   });
   if (data.file) {

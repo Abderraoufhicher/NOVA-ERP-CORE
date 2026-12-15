@@ -332,15 +332,62 @@ def _install_rls(bind):
             f"USING ({_FAIL_CLOSED}) WITH CHECK ({_FAIL_CLOSED})")
 
 
+def _manual_receipt_project_fk(bind):
+    """Install the project link only after the projects table exists.
+
+    The legacy manual-receipt migration runs before Project Management and
+    creates these tables from ORM metadata. Keeping this FK out of that
+    early metadata prevents a fresh-database ordering failure.
+    """
+    if "manual_inventory_receipts" not in _tables(bind) or "projects" not in _tables(bind):
+        return
+    constraints = {
+        item["name"] for item in
+        sa.inspect(bind).get_foreign_keys("manual_inventory_receipts")
+    }
+    name = "fk_manual_inventory_receipt_company_project"
+    if name in constraints:
+        return
+    if bind.dialect.name == "sqlite":
+        with op.batch_alter_table("manual_inventory_receipts") as batch:
+            batch.create_foreign_key(
+                name, "projects", ["company_id", "project_id"],
+                ["company_id", "id"], ondelete="RESTRICT")
+    else:
+        op.create_foreign_key(
+            name, "manual_inventory_receipts", "projects",
+            ["company_id", "project_id"], ["company_id", "id"],
+            ondelete="RESTRICT")
+
+
+def _drop_manual_receipt_project_fk(bind):
+    if "manual_inventory_receipts" not in _tables(bind):
+        return
+    name = "fk_manual_inventory_receipt_company_project"
+    constraints = {
+        item["name"] for item in
+        sa.inspect(bind).get_foreign_keys("manual_inventory_receipts")
+    }
+    if name not in constraints:
+        return
+    if bind.dialect.name == "sqlite":
+        with op.batch_alter_table("manual_inventory_receipts") as batch:
+            batch.drop_constraint(name, type_="foreignkey")
+    else:
+        op.drop_constraint(name, "manual_inventory_receipts", type_="foreignkey")
+
+
 def upgrade():
     bind = op.get_bind()
     _create_tables(bind)
+    _manual_receipt_project_fk(bind)
     _movement_columns(bind)
     _install_rls(bind)
 
 
 def downgrade():
     bind = op.get_bind()
+    _drop_manual_receipt_project_fk(bind)
     for table in reversed(NEW_TABLES):
         if table in _tables(bind):
             op.drop_table(table)

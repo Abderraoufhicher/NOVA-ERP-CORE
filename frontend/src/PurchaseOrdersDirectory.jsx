@@ -1087,7 +1087,7 @@ export default function PurchaseOrdersDirectory({
           </select>
           <button type="button" className="nova-po-directory-btn" onClick={saveCurrentStandardView}>{language==="ar"?"حفظ العرض":language==="fr"?"Enregistrer la vue":"Save view"}</button>
           <button type="button" className="nova-po-directory-btn" onClick={restoreDefaultStandardView}>{language==="ar"?"الافتراضي":language==="fr"?"Par défaut":"Default"}</button>
-          <button type="button" className="nova-po-directory-btn" onClick={()=>downloadExport(company.id,"purchase-orders","xlsx").catch((err)=>setError(err.message||t.error))}>Excel</button>
+          <button type="button" className="nova-po-directory-btn" onClick={()=>downloadExport(company.id,"purchase-orders","csv",filteredOrders).catch((err)=>setError(err.message||t.error))}>CSV</button>
         </div>
         <div className="nova-po-filter-row">
           <div className="nova-po-search-box nova-po-main-search">

@@ -32,6 +32,8 @@ import {
   receivePurchaseOrder,
   getPurchaseOrderReceivedQuantities,
   getInventoryReceipts,
+  getSupplierReturns,
+  updateSupplierReturnStatus,
   getInventoryValuation,
   seedInventoryValuation,
   getInventoryCostTransactions,
@@ -905,6 +907,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         orderData,
         manualOrderData,
         receiptData,
+        supplierReturnData,
       ] = await Promise.all([
         getWarehouses(company.id),
         getInventoryBins(company.id),
@@ -914,6 +917,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         getPurchaseOrders(company.id),
         getManualPurchaseOrders(company.id),
         getInventoryReceipts(company.id),
+        getSupplierReturns(company.id),
       ]);
 
       setWarehouses(Array.isArray(warehouseData) ? warehouseData : []);
@@ -922,6 +926,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
       setBalances(Array.isArray(balanceData) ? balanceData : []);
       setMovements(Array.isArray(movementData) ? movementData : []);
       setReceipts(Array.isArray(receiptData) ? receiptData : []);
+      setSupplierReturns(Array.isArray(supplierReturnData) ? supplierReturnData : []);
       const rfqOrders = (Array.isArray(orderData) ? orderData : []).map(
         (order) => ({ ...order, source: "rfq" })
       );

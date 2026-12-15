@@ -1,7 +1,7 @@
 
 """Validated API schemas for NOVA procurement."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -176,6 +176,28 @@ class SupplierOut(BaseModel):
     notes: str | None
     is_active: bool
     created_at: datetime
+
+
+
+
+class SupplierDocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company_id: str
+    supplier_id: str
+    document_type: Literal["bank_evidence", "certificate", "tax_document", "trade_license", "quality_certificate", "other"]
+    original_filename: str
+    content_type: str
+    file_size: int
+    sha256: str
+    expires_on: date | None
+    notes: str | None
+    uploaded_by: int
+    uploaded_at: datetime
+    is_active: bool
+    deactivated_by: int | None
+    deactivated_at: datetime | None
 
 
 class SupplierBankVerificationDecision(BaseModel):

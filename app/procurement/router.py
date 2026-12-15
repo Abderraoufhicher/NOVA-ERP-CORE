@@ -283,6 +283,16 @@ def create_supplier(
         phone=payload.phone,
         whatsapp=payload.whatsapp,
         address=payload.address,
+        legal_name=payload.legal_name,
+        tax_registration_number=payload.tax_registration_number,
+        default_currency=payload.default_currency,
+        payment_terms_days=payload.payment_terms_days,
+        bank_name=payload.bank_name,
+        bank_account_holder=payload.bank_account_holder,
+        bank_iban_last4=payload.bank_iban_last4,
+        bank_swift_bic=payload.bank_swift_bic,
+        certification_reference=payload.certification_reference,
+        certification_expiry_date=payload.certification_expiry_date,
         notes=payload.notes,
     )
     db.add(supplier)

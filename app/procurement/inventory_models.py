@@ -1011,6 +1011,7 @@ class ProcurementReceiptInspection(Base):
             "(rejection_reason IS NOT NULL AND length(trim(rejection_reason)) >= 3)",
             name="ck_proc_receipt_inspection_rejection_reason",
         ),
+        CheckConstraint("purchase_order_type IN ('rfq','manual')", name="ck_proc_receipt_inspection_po_type"),
         CheckConstraint(
             "return_status IN ('not_required','awaiting_supplier_collection','collected','resolved')",
             name="ck_proc_receipt_inspection_return_status",

@@ -98,7 +98,7 @@ const translations = {
     erp: {
       save:"تعديل المسودة", new:"جديد", del:"إلغاء المحدد", purchase:"شراء", purchaseRfq:"شراء (RFQ)", menu:["أمر الشراء","الشراء","استلام","فاتورة"],
       search:"بحث", attachments:"سجل النشاط", counter:"العداد", allOrders:"كل أوامر الشراء", myView:"عرضي", allView:"جميع الأوامر", draftView:"أوامر المسودة", issuedView:"الأوامر الصادرة", filter:"تصفية",
-      columns:["","أمر الشراء","حساب المورد","حساب الفاتورة","اسم المورد","نوع الشراء","حالة الموافقة","حالة أمر الشراء","العملة","تاريخ الاستلام المطلوب","طريقة التسليم","شروط التسليم","حالة فحص الجودة","تسليم مباشر","مقاولة المشروع","مرجع العميل","أنشئ بواسطة","تاريخ ووقت الإنشاء","معرّف المشروع"],
+      columns:["","أمر الشراء","حساب المورد","اسم المورد","نوع الشراء","حالة الأمر","العملة","شروط التسليم","أنشئ بواسطة","تاريخ ووقت الإنشاء","المشروع"],
       groups:[["إنشاء","أمر شراء جديد"],["الإجراءات","إصدار المحدد","إلغاء المحدد"],["المورد","إرسال للمورد بالبريد","الأوامر الصادرة"]]
     },
   },
@@ -174,7 +174,7 @@ const translations = {
     erp: {
       save:"Modifier le brouillon", new:"Nouveau", del:"Annuler la sélection", purchase:"Achat", purchaseRfq:"Achat (RFQ)", menu:["Bon de commande","Achat","Réceptionner","Facture"],
       search:"Rechercher", attachments:"Historique", counter:"Compteur", allOrders:"Tous les bons de commande", myView:"Ma vue", allView:"Tous les bons", draftView:"Bons brouillons", issuedView:"Bons émis", filter:"Filtrer",
-      columns:["","Bon de commande","Compte fournisseur","Compte facture","Nom du fournisseur","Type d'achat","Statut d'approbation","Statut du bon","Devise","Date de réception demandée","Mode de livraison","Conditions de livraison","Statut qualité","Livraison directe","Sous-traitance projet","Référence client","Créé par","Date et heure de création","ID du projet"],
+      columns:["","Bon de commande","Compte fournisseur","Nom du fournisseur","Type d'achat","Statut du bon","Devise","Conditions de livraison","Créé par","Date et heure de création","Projet"],
       groups:[["Créer","Nouveau bon de commande"],["Actions","Émettre la sélection","Annuler la sélection"],["Fournisseur","Envoyer un e-mail au fournisseur","Bons émis"]]
     },
   },
@@ -250,7 +250,7 @@ const translations = {
     erp: {
       save:"Edit draft", new:"New", del:"Cancel selected", purchase:"Purchase", purchaseRfq:"Purchase (RFQ)", menu:["Purchase order","Purchase","Receive","Invoice"],
       search:"Search", attachments:"Activity history", counter:"Counter", allOrders:"All purchase orders", myView:"My view", allView:"All orders", draftView:"Draft orders", issuedView:"Issued orders", filter:"Filter",
-      columns:["","Purchase order","Vendor account","Invoice account","Vendor name","Purchase type","Approval status","Purchase order status","Currency","Requested receipt date","Mode of delivery","Delivery terms","Quality order status","Direct delivery","Project subcontract","Customer reference","Created by","Created date and time","Project ID"],
+      columns:["","Purchase order","Vendor account","Vendor name","Purchase type","Order status","Currency","Delivery terms","Created by","Created date and time","Project"],
       groups:[["Create","New purchase order"],["Actions","Issue selected","Cancel selected"],["Vendor","Email supplier","Issued purchase orders"]]
     },
   },
@@ -1146,11 +1146,19 @@ export default function PurchaseOrdersDirectory({
         )}
 
         {!loading && filteredOrders.length>0 && <div className="nova-po-directory-table-wrap"><table>
-          <thead><tr>{["","Purchase order","Vendor account","Invoice account","Vendor name","Purchase type","Approval status","Purchase order status","Currency","Requested receipt date","Mode of delivery","Delivery terms","Quality order status","Direct delivery","Project subcontract","Customer reference","Created by","Created date and time","Project ID"].map((h,i)=><th key={h||"select"} onClick={()=>{if(i>0){const k=["","po_number","supplier_account","supplier_account","supplier_name_snapshot","source","status","status","currency","created_at","delivery_terms_snapshot","delivery_terms_snapshot","","","","","created_by","created_at","project_name"][i];setSortDirection(sortColumn===k&&sortDirection==="asc"?"desc":"asc");setSortColumn(k);}}}>{i===0?<input type="checkbox" checked={selectedRows.length===filteredOrders.length&&filteredOrders.length>0} onChange={e=>setSelectedRows(e.target.checked?filteredOrders.map(o=>o.id):[])}/>:h}</th>)}</tr></thead>
+          <thead><tr>{t.erp.columns.map((h,i)=><th key={h||"select"} onClick={()=>{if(i>0){const k=["","po_number","supplier_account","supplier_name_snapshot","source","status","currency","delivery_terms_snapshot","created_by","created_at","project_name"][i];setSortDirection(sortColumn===k&&sortDirection==="asc"?"desc":"asc");setSortColumn(k);}}}>{i===0?<input type="checkbox" checked={selectedRows.length===filteredOrders.length&&filteredOrders.length>0} onChange={e=>setSelectedRows(e.target.checked?filteredOrders.map(o=>o.id):[])}/>:h}</th>)}</tr></thead>
           <tbody>{filteredOrders.map(order=><tr key={order.id} className={selectedRows.includes(order.id)?"selected":""}>
             <td><input type="checkbox" checked={selectedRows.includes(order.id)} onChange={e=>setSelectedRows(v=>e.target.checked?[...v,order.id]:v.filter(id=>id!==order.id))}/></td>
             <td><strong>{order.po_number||"—"}</strong></td>
-            <td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td><td>{order.supplier_name_snapshot||supplierById.get(order.supplier_id)?.name||"—"}</td><td>{order.source==="manual"?t.erp.purchase:t.erp.purchaseRfq}</td><td>—</td><td>{statusLabel(order.status)}</td><td>{order.currency||"—"}</td><td>—</td><td>—</td><td>{order.delivery_terms_snapshot||"—"}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>{order.created_by||"—"}</td><td>{dateText(order.created_at)}</td><td>—</td>
+            <td>{supplierById.get(order.supplier_id)?.supplier_code||"—"}</td>
+            <td>{order.supplier_name_snapshot||supplierById.get(order.supplier_id)?.name||"—"}</td>
+            <td>{order.source==="manual"?t.erp.purchase:t.erp.purchaseRfq}</td>
+            <td>{statusLabel(order.status)}</td>
+            <td>{order.currency||"—"}</td>
+            <td>{order.delivery_terms_snapshot||"—"}</td>
+            <td>{order.created_by||"—"}</td>
+            <td>{dateText(order.created_at)}</td>
+            <td>{order.project_name||"—"}</td>
           </tr>)}</tbody></table></div>}
         </> : <ProcurementWorkspace company={company} language={language} requestsOnly />}
       </section>

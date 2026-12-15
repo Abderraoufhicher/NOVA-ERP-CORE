@@ -1,0 +1,128 @@
+/* NOVA design system — tokens.
+ *
+ * Consolidation layer, not a competing theme: values are taken from the
+ * palette the legacy sheets already converged on (nova-operations-ui.css
+ * final overrides: ink #1f2937, active blue #124f86, muted #64748b,
+ * sidebar #fdfbf7, line #e5e7eb) and from the .app-shell variables in
+ * index.css (--accent/--surface/--text/...). Legacy sheets keep working;
+ * new and unified rules reference --ds-* only, so a future cleanup can
+ * delete legacy layers without changing rendered values.
+ *
+ * Breakpoints (CSS variables cannot be used in media queries; these are
+ * the canonical widths every design-system sheet uses):
+ *   --ds-bp-sm: 560px   phones
+ *   --ds-bp-md: 760px   sidebar becomes a drawer, mobile nav appears
+ *   --ds-bp-lg: 1100px  compact sidebar / content padding
+ */
+:root {
+  /* Color — semantic, light */
+  --ds-color-bg: #f3f6fb;
+  --ds-color-surface: #ffffff;
+  --ds-color-surface-muted: #f7f9fd;
+  --ds-color-surface-sidebar: #fdfbf7;
+  --ds-color-text: #1f2937;
+  --ds-color-text-strong: #17233b;
+  /* #64748b on white = 4.76:1 (WCAG AA for normal text). The legacy
+     #888 muted used in component <style> blocks is only ~3.5:1. */
+  --ds-color-text-muted: #64748b;
+  --ds-color-border: #e5e7eb;
+  --ds-color-border-strong: #cbd5e1;
+  --ds-color-accent: #2563eb;
+  --ds-color-accent-strong: #124f86;
+  --ds-color-accent-soft: #e5eff9;
+  --ds-color-accent-contrast: #ffffff;
+  --ds-color-danger: #b4232f;
+  --ds-color-danger-soft: rgba(180, 35, 47, 0.09);
+  --ds-color-success: #177245;
+  --ds-color-success-soft: rgba(23, 114, 69, 0.1);
+  --ds-color-warning: #92580a;
+  --ds-color-warning-soft: rgba(146, 88, 10, 0.12);
+  --ds-color-focus: #2563eb;
+  --ds-color-topbar-bg: #1e2a38;
+  --ds-color-topbar-text: #f8fafc;
+
+  /* Spacing scale (4px base) */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-5: 20px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+  --ds-space-10: 40px;
+
+  /* Typography */
+  --ds-font-sans: "DM Sans", "Cairo", system-ui, sans-serif;
+  --ds-font-sans-rtl: "Cairo", "DM Sans", system-ui, sans-serif;
+  --ds-text-xs: 11px;
+  --ds-text-sm: 12px;
+  --ds-text-md: 14px;
+  --ds-text-lg: 16px;
+  --ds-text-xl: 18px;
+  --ds-text-2xl: clamp(22px, 1.8vw, 28px);
+  --ds-leading-tight: 1.35;
+  --ds-leading-normal: 1.6;
+  --ds-weight-normal: 400;
+  --ds-weight-medium: 600;
+  --ds-weight-bold: 750;
+
+  /* Radius */
+  --ds-radius-sm: 6px;
+  --ds-radius-md: 8px;
+  --ds-radius-lg: 12px;
+  --ds-radius-xl: 16px;
+  --ds-radius-full: 999px;
+
+  /* Shadow */
+  --ds-shadow-sm: 0 1px 4px rgba(31, 41, 55, 0.06);
+  --ds-shadow-md: 0 3px 14px rgba(31, 41, 55, 0.08);
+  --ds-shadow-lg: 0 22px 70px rgba(0, 0, 0, 0.28);
+  --ds-focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.35);
+
+  /* Shell geometry */
+  --ds-topbar-height: 56px;
+  --ds-company-header-height: 72px;
+  --ds-sidebar-width: minmax(238px, 260px);
+  --ds-sidebar-width-compact: minmax(205px, 224px);
+  --ds-sidebar-width-collapsed: 76px;
+  --ds-content-padding-inline: clamp(16px, 2.2vw, 34px);
+  --ds-touch-target: 44px;
+  --ds-control-height: 40px;
+
+  /* Stacking order (legacy values, named) */
+  --ds-z-mobile-nav: 170;
+  --ds-z-drawer-backdrop: 150;
+  --ds-z-drawer: 160;
+  --ds-z-topbar: 500;
+  --ds-z-dialog: 1400;
+}
+
+/* Dark theme: same token names, values from index.css .app-shell.dark.
+   Later legacy sheets hard-code white workspace surfaces with
+   !important, which silently broke dark mode inside the company
+   workspace; shell.css/components.css re-apply these tokens there. */
+.app-shell.dark {
+  --ds-color-bg: #0a1020;
+  --ds-color-surface: #111a2d;
+  --ds-color-surface-muted: #17233a;
+  --ds-color-surface-sidebar: #111a2d;
+  --ds-color-text: #e2e8f0;
+  --ds-color-text-strong: #f2f6ff;
+  --ds-color-text-muted: #a8b8cc;
+  --ds-color-border: rgba(174, 195, 224, 0.16);
+  --ds-color-border-strong: #334155;
+  --ds-color-accent: #60a5fa;
+  --ds-color-accent-strong: #93c5fd;
+  --ds-color-accent-soft: rgba(96, 165, 250, 0.16);
+  --ds-color-accent-contrast: #0a1020;
+  --ds-color-danger: #fda4af;
+  --ds-color-danger-soft: rgba(253, 164, 175, 0.14);
+  --ds-color-success: #6ee7b7;
+  --ds-color-success-soft: rgba(110, 231, 183, 0.14);
+  --ds-color-warning: #fcd34d;
+  --ds-color-warning-soft: rgba(252, 211, 77, 0.14);
+  --ds-color-focus: #93c5fd;
+  --ds-focus-ring: 0 0 0 3px rgba(147, 197, 253, 0.4);
+  --ds-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.3);
+  --ds-shadow-md: 0 3px 14px rgba(0, 0, 0, 0.35);
+}

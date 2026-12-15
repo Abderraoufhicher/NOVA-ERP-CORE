@@ -1438,6 +1438,9 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
           notes: line.notes || null,
         };
         if (selectedItem?.tracking_mode === "lot") {
+          if (acceptedQuantity === 0) {
+            payload.lot_allocations = [];
+          } else {
           const allocations = String(line.lot_allocations_text || "").split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
           const quantityUnits = (value) => {
             const numeric = Number(value);
@@ -1478,7 +1481,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
           const receivedUnits = quantityUnits(acceptedQuantity);
           if (acceptedQuantity > 0 && !payload.lot_allocations.length && !trackingInputError) trackingInputError = t.lotAllocationRequired;
           if (acceptedQuantity > 0 && !trackingInputError && (receivedUnits === null || allocatedUnits !== receivedUnits)) trackingInputError = t.lotAllocationSum;
-          if (acceptedQuantity === 0) payload.lot_allocations = [];
+          }
         } else if (selectedItem?.tracking_mode === "serial") {
           payload.serial_numbers = String(line.serial_numbers_text || "").split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean);
           const receivedQuantity = acceptedQuantity;
@@ -2345,9 +2348,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                       );
                       const isFullyReceived = remainingQuantity <= 0;
                       const deliveredNow = Number(state.quantity || 0);
-                      const acceptedNow = state.accepted_quantity === "" || state.accepted_quantity == null
-                        ? deliveredNow
-                        : Number(state.accepted_quantity);
+                      const acceptedNow = state.accepted_quantity === "" || state.accepted_quantity == null ? deliveredNow : Number(state.accepted_quantity);
                       const rejectedNow = Math.max(0, deliveredNow - acceptedNow);
 
                       return (

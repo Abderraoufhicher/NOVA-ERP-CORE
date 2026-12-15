@@ -128,7 +128,7 @@ def add_membership(active_user, company_id, user_id, role):
         return membership.id
 
 
-def prepare_closed_rfq_with_quotation(client):
+def prepare_closed_rfq_with_quotation(client, with_project=False):
     company_response = client.post(
         "/procurement/companies",
         json={
@@ -141,6 +141,14 @@ def prepare_closed_rfq_with_quotation(client):
     assert company_response.status_code == 201
     company = company_response.json()
     company_id = company["id"]
+    project = None
+    if with_project:
+        project_response = client.post(
+            f"/procurement/companies/{company_id}/projects",
+            json={"code": "PO-PROJECT-001", "name": "NOVA Tower Project", "status": "active"},
+        )
+        assert project_response.status_code == 201, project_response.text
+        project = project_response.json()
 
     supplier_response = client.post(
         f"/procurement/companies/{company_id}/suppliers",
@@ -160,6 +168,7 @@ def prepare_closed_rfq_with_quotation(client):
         json={
             "department": "Procurement",
             "description": "Steel materials for purchase order tests",
+            "project_id": project["id"] if project else None,
             "priority": "normal",
             "items": [
                 {
@@ -189,6 +198,7 @@ def prepare_closed_rfq_with_quotation(client):
             "title": "Purchase Order Steel RFQ",
             "description": "RFQ for purchase order tests",
             "project_name": "NOVA Tower Project",
+            "project_id": project["id"] if project else None,
             "cost_center": "CC-2026-001",
             "currency": "AED",
             "supplier_ids": [supplier["id"]],
@@ -267,6 +277,7 @@ def prepare_closed_rfq_with_quotation(client):
 
     return {
         "company_id": company_id,
+        "project": project,
         "supplier": supplier,
         "purchase_request": purchase_request,
         "rfq": rfq,
@@ -337,7 +348,7 @@ def test_create_purchase_order_from_approved_award(
     client, active_user, user_one, user_two, user_three, user_four = (
         purchase_order_client
     )
-    data = prepare_closed_rfq_with_quotation(client)
+    data = prepare_closed_rfq_with_quotation(client, with_project=True)
 
     approve_award(client, active_user, user_two, data)
     active_user["user"] = user_one
@@ -356,6 +367,8 @@ def test_create_purchase_order_from_approved_award(
     assert result["currency"] == "AED"
 
     assert result["project_name"] == "NOVA Tower Project"
+    assert result["project_id"] == data["project"]["id"]
+    assert data["rfq"]["project_id"] == data["project"]["id"]
     assert result["cost_center"] == "CC-2026-001"
 
     assert result["supplier_name_snapshot"] == "PO Steel Supplier"

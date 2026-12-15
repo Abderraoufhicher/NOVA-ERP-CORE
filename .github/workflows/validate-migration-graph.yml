@@ -18,7 +18,21 @@ jobs:
   validate:
     name: Validate Alembic revision graph
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nova_migration_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nova_migration_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,15 +47,15 @@ jobs:
       - name: Show migration heads
         env:
           SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
-          DATABASE_URL: "sqlite:///./nova-migration-ci.db"
+          DATABASE_URL: "postgresql+psycopg://postgres:postgres@localhost:5432/nova_migration_ci"
           PYTHONPATH: ${{ github.workspace }}
         run: |
           python -m alembic heads --verbose
           python -m alembic history --verbose
-      - name: Exercise full migration chain on an isolated SQLite database
+      - name: Exercise full migration chain on an isolated PostgreSQL database
         env:
           SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
-          DATABASE_URL: "sqlite:///./nova-migration-ci.db"
+          DATABASE_URL: "postgresql+psycopg://postgres:postgres@localhost:5432/nova_migration_ci"
           PYTHONPATH: ${{ github.workspace }}
         run: |
           python -m alembic upgrade head

@@ -16,6 +16,7 @@ from app.procurement.general_ledger_models import FiscalPeriod, JournalEntry
 from app.procurement.ar_models import ARCustomer, ARInvoice, ARInvoiceLine
 from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine
 from app.procurement.manual_purchase_orders import ManualPurchaseOrder, ManualPurchaseOrderItem
+from app.procurement.manual_purchase_orders import ManualPurchaseOrder, ManualPurchaseOrderItem
 from app.procurement.models import ProcurementSupplier
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxReturn, CompanyTaxReturnLine
 from app.procurement import tax
@@ -254,8 +255,36 @@ def test_reversed_supplier_invoice_and_reversal_net_to_zero_in_same_tax_period(t
     db.add(manual_po_line)
     db.flush()
     invoice_date = datetime.combine(c["today"], datetime.min.time(), tzinfo=timezone.utc)
+    po = ManualPurchaseOrder(
+        company_id=c["company"].id,
+        supplier_id=supplier.id,
+        po_number="PO-TAX-REV",
+        status="issued",
+        currency="AED",
+        subtotal=Decimal("100"),
+        tax_amount=Decimal("5"),
+        discount_amount=Decimal("0"),
+        total_amount=Decimal("105"),
+        supplier_name_snapshot="Tax Reversal Supplier",
+        created_by=c["maker"].id,
+    )
+    db.add(po)
+    db.flush()
+    po_line = ManualPurchaseOrderItem(
+        company_id=c["company"].id,
+        purchase_order_id=po.id,
+        item_description="Taxable supplier purchase",
+        quantity=Decimal("1"),
+        unit="unit",
+        unit_price=Decimal("100"),
+        line_total=Decimal("105"),
+        currency="AED",
+    )
+    db.add(po_line)
+    db.flush()
     invoice = AccountsInvoice(
         company_id=c["company"].id,
+        manual_purchase_order_id=po.id,
         supplier_id=supplier.id,
         manual_purchase_order_id=manual_po.id,
         invoice_number="SUP-REV-SAME-PERIOD",

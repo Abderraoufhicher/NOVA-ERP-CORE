@@ -174,6 +174,15 @@ class ProjectMemberOut(BaseModel):
     assigned_at: datetime
     member_name: str | None = None
     member_email: str | None = None
+    is_current_user: bool = False
+
+
+class ProjectEligibleMemberOut(BaseModel):
+    id: str
+    full_name: str | None = None
+    email: str | None = None
+    role: str
+    is_active: bool
 
 
 def _project_or_404(db: Session, company_id: str, project_id: str) -> Project:
@@ -335,7 +344,7 @@ def list_project_members(
     if actor.role not in PROJECT_ADMIN_ROLES and membership_access is None:
         raise HTTPException(status_code=403, detail="Project membership is required")
     rows = db.execute(
-        select(ProjectMembership, User.full_name, User.email)
+        select(ProjectMembership, User.full_name, User.email, User.id)
         .join(
             CompanyMembership,
             (CompanyMembership.company_id == ProjectMembership.company_id)
@@ -355,8 +364,9 @@ def list_project_members(
             **{column.name: getattr(assignment, column.name) for column in ProjectMembership.__table__.columns},
             "member_name": full_name,
             "member_email": email,
+            "is_current_user": user_id == user.id,
         })
-        for assignment, full_name, email in rows
+        for assignment, full_name, email, user_id in rows
     ]
 
 
@@ -443,3 +453,34 @@ def project_cost_summary(
         ],
         "received_value_basis": "accepted posted receipt quantities multiplied by purchase-order item unit prices; excludes order-level tax, discounts, freight and posted supplier-invoice adjustments",
     }
+
+
+@router.get("/{project_id}/eligible-members", response_model=list[ProjectEligibleMemberOut])
+def list_eligible_project_members(
+    company_id: str,
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    _project_or_404(db, company_id, project_id)
+    _require_project_manager(db, company_id, project_id, actor)
+    rows = db.execute(
+        select(CompanyMembership, User.full_name, User.email)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.is_active.is_(True),
+        )
+        .order_by(User.full_name.asc(), User.email.asc())
+    ).all()
+    return [
+        ProjectEligibleMemberOut(
+            id=membership.id,
+            full_name=full_name,
+            email=email,
+            role=membership.role,
+            is_active=membership.is_active,
+        )
+        for membership, full_name, email in rows
+    ]

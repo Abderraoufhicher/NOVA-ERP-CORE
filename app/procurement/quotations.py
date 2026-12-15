@@ -22,6 +22,7 @@ from app.procurement.models import (
     ProcurementRFQSupplier,
     ProcurementSupplier,
 )
+from app.procurement.project_models import Project
 from app.procurement.schemas import (
     ProcurementQuotationCreate,
     ProcurementQuotationOut,
@@ -207,7 +208,17 @@ def quotation_response(db, quotation):
             ).all()
         )
 
+    rfq = db.scalar(select(ProcurementRFQ).where(
+        ProcurementRFQ.id == quotation_rfq_id)) \
+        if quotation_rfq_id else None
+    project = db.scalar(select(Project).where(
+        Project.id == rfq.project_id)) if rfq and rfq.project_id \
+        else None
     return ProcurementQuotationOut(
+        rfq_id=quotation_rfq_id,
+        project_id=rfq.project_id if rfq else None,
+        project_code=project.project_code if project else None,
+        project_name=project.name if project else None,
         id=quotation.id,
         rfq_supplier_id=quotation.rfq_supplier_id,
         quotation_number=quotation.quotation_number,

@@ -309,6 +309,13 @@ class PurchaseRequestItemOut(BaseModel):
     estimated_unit_price: Decimal | None
     currency: str
     notes: str | None
+    # Batch 2 project-material line fields.
+    company_id: str | None = None
+    project_phase_id: str | None = None
+    catalog_item_id: str | None = None
+    item_code: str | None = None
+    preferred_supplier_id: str | None = None
+    estimated_total: Decimal | None = None
 
 
 class PurchaseRequestOut(BaseModel):
@@ -326,6 +333,22 @@ class PurchaseRequestOut(BaseModel):
     reviewed_by: int | None = None
     reviewed_at: datetime | None = None
     rejection_reason: str | None = None
+    # Batch 2: project-material provenance on the procurement view.
+    source_type: str = "procurement"
+    project_phase_id: str | None = None
+    engineer_membership_id: str | None = None
+    engineer_user_id: int | None = None
+    justification: str | None = None
+    delivery_location: str | None = None
+    preferred_supplier_id: str | None = None
+    currency: str | None = None
+    estimated_total: Decimal | None = None
+    approval_round: int = 0
+    current_approval_level: int = 0
+    submitted_at: datetime | None = None
+    final_approved_by: int | None = None
+    final_approved_at: datetime | None = None
+    transferred_at: datetime | None = None
     items: list[PurchaseRequestItemOut]
 
 
@@ -363,6 +386,9 @@ class ProcurementRFQCreate(BaseModel):
     title: str = Field(min_length=2, max_length=250)
     description: str | None = None
     project_name: str | None = Field(default=None, max_length=250)
+    # Batch 2: optional; must match the source request's project
+    # when the request has one (provenance cannot be reassigned).
+    project_id: str | None = Field(default=None, max_length=36)
     cost_center: str | None = Field(default=None, max_length=120)
     currency: str = Field(default="AED", min_length=3, max_length=3)
     delivery_location: str | None = None
@@ -435,6 +461,7 @@ class ProcurementRFQItemOut(BaseModel):
     id: str
     rfq_id: str
     source_purchase_request_item_id: str | None
+    project_phase_id: str | None = None
     item_description: str
     specification: str | None
     category: str | None = None
@@ -476,6 +503,9 @@ class ProcurementRFQOut(BaseModel):
     rfq_number: str
     title: str
     description: str | None
+    project_id: str | None = None
+    project_phase_id: str | None = None
+    project_code: str | None = None
     project_name: str | None = None
     cost_center: str | None = None
     status: str
@@ -582,6 +612,10 @@ class ProcurementQuotationOut(BaseModel):
 
     id: str
     rfq_supplier_id: str
+    rfq_id: str | None = None
+    project_id: str | None = None
+    project_code: str | None = None
+    project_name: str | None = None
     quotation_number: str | None
     status: str
     currency: str

@@ -1952,6 +1952,7 @@ def _create_purchase_request_for_rec(db, company_id, membership, user, rec):
     db.add(pr)
     db.flush()
     db.add(PurchaseRequestItem(
+        company_id=company_id,
         purchase_request_id=pr.id,
         item_description=f"{item.sku} - {item.name}",
         specification=item.specification, category=item.category,

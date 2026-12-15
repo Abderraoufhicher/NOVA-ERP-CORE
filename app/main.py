@@ -86,6 +86,11 @@ from app.procurement.enterprise_projects import (
 from app.procurement.project_management import (
     router as project_management_router,
 )
+from app.procurement.project_material_requests import (
+    inbox_router as project_material_inbox_router,
+    policy_router as project_material_policy_router,
+    router as project_material_requests_router,
+)
 from app.procurement.enterprise_finance import (
     assets_router as enterprise_fixed_assets_router,
     finance_router as enterprise_finance_router,
@@ -227,6 +232,9 @@ app.include_router(manufacturing_automation_router)
 # Project-management literal routes (/my-assignments,
 # /employees/...) must precede /{project_id}.
 app.include_router(project_management_router)
+app.include_router(project_material_requests_router)
+app.include_router(project_material_policy_router)
+app.include_router(project_material_inbox_router)
 app.include_router(enterprise_projects_router)
 app.include_router(enterprise_supplier_history_router)
 app.include_router(enterprise_finance_router)

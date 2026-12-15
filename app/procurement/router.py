@@ -756,6 +756,46 @@ def update_supplier_contact(
     return contact
 
 
+
+def _purchase_request_out(request, items):
+    return PurchaseRequestOut(
+        id=request.id, company_id=request.company_id,
+        request_number=request.request_number,
+        requested_by=request.requested_by,
+        project_id=request.project_id, department=request.department,
+        description=request.description, priority=request.priority,
+        status=request.status, required_date=request.required_date,
+        created_at=request.created_at, reviewed_by=request.reviewed_by,
+        reviewed_at=request.reviewed_at,
+        rejection_reason=request.rejection_reason,
+        source_type=request.source_type,
+        project_phase_id=request.project_phase_id,
+        engineer_membership_id=request.engineer_membership_id,
+        engineer_user_id=request.engineer_user_id,
+        justification=request.justification,
+        delivery_location=request.delivery_location,
+        preferred_supplier_id=request.preferred_supplier_id,
+        currency=request.currency,
+        estimated_total=request.estimated_total,
+        approval_round=request.approval_round,
+        current_approval_level=request.current_approval_level,
+        submitted_at=request.submitted_at,
+        final_approved_by=request.final_approved_by,
+        final_approved_at=request.final_approved_at,
+        transferred_at=request.transferred_at,
+        items=[PurchaseRequestItemOut.model_validate(item)
+               for item in items])
+
+
+def _reject_project_material_bypass(request):
+    if request.source_type == "project_material":
+        raise HTTPException(
+            status_code=409,
+            detail="Project material requests are approved through "
+                   "the project approval workflow, not the generic "
+                   "procurement endpoints")
+
+
 @router.post(
     "/companies/{company_id}/purchase-requests",
     response_model=PurchaseRequestOut,
@@ -767,7 +807,7 @@ def create_purchase_request(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(
+    membership = require_membership(
         company_id,
         db,
         user,
@@ -780,6 +820,16 @@ def create_purchase_request(
     )
 
     validate_project_id(db, company_id, payload.project_id)
+    if payload.project_id and membership.role not in (
+            "company_admin", "procurement_manager"):
+        # Project material needs go through the project approval
+        # workflow (engineer assignment + multi-level approval);
+        # only procurement/admin may raise a procurement-originated
+        # request directly against a project.
+        raise HTTPException(
+            status_code=422,
+            detail="Use the project material request workflow for "
+                   "project materials")
     request = PurchaseRequest(
         company_id=company_id,
         project_id=payload.project_id,
@@ -801,6 +851,7 @@ def create_purchase_request(
 
         items = [
             PurchaseRequestItem(
+                company_id=company_id,
                 purchase_request_id=request.id,
                 item_description=item.item_description,
                 specification=item.specification,
@@ -808,12 +859,21 @@ def create_purchase_request(
                 quantity=item.quantity,
                 unit=item.unit,
                 estimated_unit_price=item.estimated_unit_price,
+                estimated_total=(
+                    item.quantity * item.estimated_unit_price
+                    if item.estimated_unit_price is not None else None),
                 currency=item.currency,
                 notes=item.notes,
             )
             for item in payload.items
         ]
         db.add_all(items)
+        currencies = {item.currency for item in items}
+        request.currency = currencies.pop() if len(currencies) == 1 \
+            else None
+        if all(item.estimated_total is not None for item in items):
+            request.estimated_total = sum(
+                item.estimated_total for item in items)
         db.commit()
         db.refresh(request)
 
@@ -827,23 +887,7 @@ def create_purchase_request(
             detail="Could not create purchase request",
         )
 
-    return PurchaseRequestOut(
-        id=request.id,
-        company_id=request.company_id,
-        request_number=request.request_number,
-        requested_by=request.requested_by,
-        project_id=request.project_id,
-        department=request.department,
-        description=request.description,
-        priority=request.priority,
-        status=request.status,
-        required_date=request.required_date,
-        created_at=request.created_at,
-        items=[
-            PurchaseRequestItemOut.model_validate(item)
-            for item in items
-        ],
-    )
+    return _purchase_request_out(request, items)
 
 
 @router.get(
@@ -853,6 +897,8 @@ def create_purchase_request(
 def list_purchase_requests(
     company_id: str,
     request_status: str | None = None,
+    project_id: str | None = None,
+    source_type: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -873,6 +919,12 @@ def list_purchase_requests(
         statement = statement.where(
             PurchaseRequest.status == request_status
         )
+    if project_id:
+        statement = statement.where(
+            PurchaseRequest.project_id == project_id)
+    if source_type:
+        statement = statement.where(
+            PurchaseRequest.source_type == source_type)
 
     statement = statement.order_by(PurchaseRequest.created_at.desc())
     requests = list(db.scalars(statement).all())
@@ -888,28 +940,7 @@ def list_purchase_requests(
             ).all()
         )
 
-        results.append(
-            PurchaseRequestOut(
-                id=request.id,
-                company_id=request.company_id,
-                request_number=request.request_number,
-                requested_by=request.requested_by,
-                project_id=request.project_id,
-                department=request.department,
-                description=request.description,
-                priority=request.priority,
-                status=request.status,
-                required_date=request.required_date,
-                created_at=request.created_at,
-                reviewed_by=request.reviewed_by,
-                reviewed_at=request.reviewed_at,
-                rejection_reason=request.rejection_reason,
-                items=[
-                    PurchaseRequestItemOut.model_validate(item)
-                    for item in items
-                ],
-            )
-        )
+        results.append(_purchase_request_out(request, items))
 
     return results
 
@@ -1020,6 +1051,7 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
+    _reject_project_material_bypass(request)
     if membership.role == "requester" and request.requested_by != user.id:
         raise HTTPException(status_code=403, detail="You can only submit your own purchase requests")
     if request.status != "draft":
@@ -1040,7 +1072,7 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, project_id=request.project_id, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return _purchase_request_out(request, items)
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/approve", response_model=PurchaseRequestOut)
@@ -1049,6 +1081,7 @@ def approve_purchase_request(company_id: str, request_id: str, db: Session = Dep
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
+    _reject_project_material_bypass(request)
     if request.status != "submitted":
         raise HTTPException(status_code=409, detail="Only submitted requests can be approved")
     request.status = "approved"
@@ -1066,7 +1099,7 @@ def approve_purchase_request(company_id: str, request_id: str, db: Session = Dep
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, project_id=request.project_id, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return _purchase_request_out(request, items)
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/reject", response_model=PurchaseRequestOut)
@@ -1078,6 +1111,7 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
+    _reject_project_material_bypass(request)
     if request.status != "submitted":
         raise HTTPException(status_code=409, detail="Only submitted requests can be rejected")
     request.status = "rejected"
@@ -1096,4 +1130,4 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, project_id=request.project_id, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return _purchase_request_out(request, items)

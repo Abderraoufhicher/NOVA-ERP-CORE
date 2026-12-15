@@ -473,6 +473,7 @@ def test_rfq_multi_supplier_contacts_and_honest_delivery(ctx):
         db.add(request)
         db.flush()
         db.add(PurchaseRequestItem(
+            company_id=ctx["company_a"],
             purchase_request_id=request.id,
             item_description="Steel plate", quantity=Decimal("10"),
             unit="kg",

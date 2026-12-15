@@ -1344,6 +1344,7 @@ def confirm_order(company_id: str, order_id: str, payload: ConfirmOrder,
         db.add(pr)
         db.flush()
         db.add(PurchaseRequestItem(
+            company_id=company_id,
             purchase_request_id=pr.id,
             item_description=f"{item.sku} - {item.name}",
             specification=item.specification, category=item.category,

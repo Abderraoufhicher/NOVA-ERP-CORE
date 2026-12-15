@@ -554,6 +554,10 @@ def create_advance(company_id: str, payload: AdvanceCreate,
     supplier = _supplier(db, company_id, payload.supplier_id)
     po = _validate_po(db, company_id, payload.purchase_order_id,
                       payload.manual_purchase_order_id, payload.supplier_id)
+    if payload.project_id and po is not None and po.project_id \
+            and payload.project_id != po.project_id:
+        raise HTTPException(
+            422, "Project must match the purchase order project")
     project_id = payload.project_id or (po.project_id if po else None)
     validate_project_id(db, company_id, project_id)
     if db.scalar(select(SupplierAdvance.id).where(
@@ -1448,6 +1452,10 @@ def create_asset(company_id: str, payload: AssetCreate,
         _supplier(db, company_id, payload.supplier_id)
     po = _validate_po(db, company_id, payload.purchase_order_id,
                       payload.manual_purchase_order_id, payload.supplier_id)
+    if payload.project_id and po is not None and po.project_id \
+            and payload.project_id != po.project_id:
+        raise HTTPException(
+            422, "Project must match the purchase order project")
     project_id = payload.project_id or (po.project_id if po else None)
     validate_project_id(db, company_id, project_id)
     _validate_cost_center(db, company_id, payload.cost_center_id)

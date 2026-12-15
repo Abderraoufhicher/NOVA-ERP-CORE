@@ -109,6 +109,7 @@ class AwardDecisionOut(BaseModel):
     rfq_id: str
     quotation_id: str
     supplier_id: str
+    project_id: str | None = None
     status: str
     currency: str
     awarded_amount: Decimal
@@ -246,6 +247,7 @@ def decision_state(decision: ProcurementAwardDecision) -> dict:
         "rfq_id": decision.rfq_id,
         "quotation_id": decision.quotation_id,
         "supplier_id": decision.supplier_id,
+        "project_id": decision.project_id,
         "status": decision.status,
         "currency": decision.currency,
         "awarded_amount": str(decision.awarded_amount),
@@ -473,6 +475,7 @@ def create_award_decision(
 
     decision = ProcurementAwardDecision(
         company_id=company_id,
+        project_id=rfq.project_id,
         rfq_id=rfq_id,
         quotation_id=quotation.id,
         supplier_id=supplier.id,

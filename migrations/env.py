@@ -33,6 +33,7 @@ from app.procurement import materials as material_catalog_models  # noqa: F401
 from app import user_preferences as user_preference_models  # noqa: F401
 from app import enterprise_foundation as enterprise_foundation_models  # noqa: F401
 from app.procurement import project_models  # noqa: F401
+from app.procurement import project_material_models  # noqa: F401
 
 config = context.config
 

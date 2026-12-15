@@ -35,6 +35,7 @@ from app.procurement.schemas import (
     ProcurementRFQSupplierOut,
 )
 from app.security import get_current_user
+from app.procurement.project_models import Project, validate_project_id
 from app.procurement.quotations import READ_ROLES
 from app.config import settings
 from app.procurement.communications import DeliveryNotConfigured, DeliveryFailed, integration_readiness, send_whatsapp_rfq, start_agent_team
@@ -189,7 +190,13 @@ def build_rfq_response(
         ).all()
     )
 
+    project = db.scalar(select(Project).where(
+        Project.company_id == rfq.company_id,
+        Project.id == rfq.project_id)) if rfq.project_id else None
     return ProcurementRFQOut(
+        project_id=rfq.project_id,
+        project_phase_id=rfq.project_phase_id,
+        project_code=project.project_code if project else None,
         id=rfq.id,
         company_id=rfq.company_id,
         purchase_request_id=rfq.purchase_request_id,
@@ -304,6 +311,23 @@ def create_rfq(
 
     if purchase_request.status != "approved":
         raise HTTPException(status_code=409, detail="Purchase request must be approved before creating an RFQ")
+    if (purchase_request.source_type == "project_material"
+            and purchase_request.transferred_at is None):
+        raise HTTPException(status_code=409, detail="Project material request has not been transferred to Procurement")
+    # Project provenance: inherited from the source request; an
+    # explicit project may only confirm it, never reassign it.
+    if payload.project_id:
+        validate_project_id(db, company_id, payload.project_id)
+        if (purchase_request.project_id
+                and payload.project_id != purchase_request.project_id):
+            raise HTTPException(
+                status_code=422,
+                detail="RFQ project must match the purchase "
+                       "request project")
+    rfq_project_id = purchase_request.project_id or payload.project_id
+    rfq_project = db.scalar(select(Project).where(
+        Project.company_id == company_id,
+        Project.id == rfq_project_id)) if rfq_project_id else None
 
     request_items = list(
         db.scalars(
@@ -381,12 +405,16 @@ def create_rfq(
         ),
         title=payload.title,
         description=payload.description,
-        project_name=payload.project_name,
+        project_id=rfq_project_id,
+        project_phase_id=purchase_request.project_phase_id,
+        project_name=payload.project_name or (
+            rfq_project.name if rfq_project else None),
         cost_center=payload.cost_center,
         status="draft",
         workflow_mode=payload.workflow_mode,
         currency=payload.currency,
-        delivery_location=payload.delivery_location,
+        delivery_location=(payload.delivery_location
+                           or purchase_request.delivery_location),
         delivery_terms=payload.delivery_terms,
         payment_terms=payload.payment_terms,
         closing_at=payload.closing_at,
@@ -403,6 +431,7 @@ def create_rfq(
                 rfq_id=rfq.id,
                 source_purchase_request_item_id=item.id,
                 source_purchase_request_id=purchase_request.id,
+                project_phase_id=item.project_phase_id,
                 item_description=item.item_description,
                 specification=item.specification,
                 category=item.category,
@@ -466,6 +495,8 @@ def create_rfq(
 def list_rfqs(
     company_id: str,
     rfq_status: str | None = None,
+    project_id: str | None = None,
+    purchase_request_id: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -479,6 +510,12 @@ def list_rfqs(
         statement = statement.where(
             ProcurementRFQ.status == rfq_status
         )
+    if project_id:
+        statement = statement.where(
+            ProcurementRFQ.project_id == project_id)
+    if purchase_request_id:
+        statement = statement.where(
+            ProcurementRFQ.purchase_request_id == purchase_request_id)
 
     statement = statement.order_by(
         ProcurementRFQ.created_at.desc()

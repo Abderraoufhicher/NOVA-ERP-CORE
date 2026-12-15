@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Integer,
     Numeric,
     String,
     Text,
@@ -397,6 +398,38 @@ class PurchaseRequest(Base):
             name="fk_purchase_request_company_project",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_phase_id"],
+            ["project_phases.company_id", "project_phases.id"],
+            name="fk_purchase_request_company_phase",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "engineer_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_purchase_request_company_engineer",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "preferred_supplier_id"],
+            ["procurement_suppliers.company_id",
+             "procurement_suppliers.id"],
+            name="fk_purchase_request_company_preferred_supplier",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "source_type IN ('procurement','project_material',"
+            "'sales_replenishment','mrp','manual')",
+            name="ck_purchase_request_source_type"),
+        CheckConstraint(
+            "source_type <> 'project_material' OR project_id IS NOT NULL",
+            name="ck_purchase_request_project_material_project"),
+        CheckConstraint(
+            "estimated_total IS NULL OR estimated_total >= 0",
+            name="ck_purchase_request_estimated_total"),
+        CheckConstraint(
+            "approval_round >= 0 AND current_approval_level >= 0",
+            name="ck_purchase_request_approval_round"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -426,6 +459,43 @@ class PurchaseRequest(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rejection_reason: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # Project Management Batch 2. A project material request IS this
+    # purchase request (source_type='project_material'): one record,
+    # one id/number, from engineer draft through project approval to
+    # procurement. Final approval "transfers" it by stamping
+    # transferred_at and flipping status to approved; no parallel
+    # procurement copy is ever created.
+    source_type: Mapped[str] = mapped_column(
+        String(30), default="procurement", server_default="procurement",
+        nullable=False, index=True)
+    project_phase_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
+    engineer_membership_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
+    engineer_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), index=True)
+    justification: Mapped[str | None] = mapped_column(Text)
+    delivery_location: Mapped[str | None] = mapped_column(Text)
+    preferred_supplier_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    estimated_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    approval_policy_id: Mapped[str | None] = mapped_column(String(36))
+    approval_round: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False)
+    current_approval_level: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False)
+    submitted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    final_approved_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"))
+    final_approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    transferred_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
 
 class PurchaseRequestItem(Base):
@@ -433,6 +503,34 @@ class PurchaseRequestItem(Base):
 
     __table_args__ = (
         UniqueConstraint("id", "purchase_request_id", name="uq_purchase_request_item_id_request"),
+        UniqueConstraint("company_id", "id", name="uq_purchase_request_item_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_request_id"],
+            ["purchase_requests.company_id", "purchase_requests.id"],
+            name="fk_purchase_request_item_company_request",
+            ondelete="CASCADE"),
+        ForeignKeyConstraint(
+            ["company_id", "project_phase_id"],
+            ["project_phases.company_id", "project_phases.id"],
+            name="fk_purchase_request_item_company_phase",
+            ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "preferred_supplier_id"],
+            ["procurement_suppliers.company_id",
+             "procurement_suppliers.id"],
+            name="fk_purchase_request_item_company_preferred_supplier",
+            ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "catalog_item_id"],
+            ["material_catalog_items.company_id",
+             "material_catalog_items.id"],
+            name="fk_purchase_request_item_company_catalog",
+            ondelete="RESTRICT"),
+        CheckConstraint(
+            "quantity > 0 AND (estimated_unit_price IS NULL "
+            "OR estimated_unit_price >= 0) AND (estimated_total IS NULL "
+            "OR estimated_total >= 0)",
+            name="ck_purchase_request_item_amounts"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -441,6 +539,18 @@ class PurchaseRequestItem(Base):
     purchase_request_id: Mapped[str] = mapped_column(
         ForeignKey("purchase_requests.id"), nullable=False, index=True
     )
+    # Tenant column (Batch 2): backfilled from the parent request by
+    # pm20261215b; NOT NULL + fail-closed RLS from that migration.
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id"), nullable=False, index=True)
+    project_phase_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
+    catalog_item_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
+    item_code: Mapped[str | None] = mapped_column(String(80))
+    preferred_supplier_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
+    estimated_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     item_description: Mapped[str] = mapped_column(Text, nullable=False)
     specification: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(120))
@@ -474,6 +584,18 @@ class ProcurementRFQ(Base):
             name="fk_procurement_rfq_company_purchase_request",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_procurement_rfq_company_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "project_phase_id"],
+            ["project_phases.company_id", "project_phases.id"],
+            name="fk_procurement_rfq_company_phase",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -490,6 +612,13 @@ class ProcurementRFQ(Base):
     )
     title: Mapped[str] = mapped_column(String(250), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    # Batch 2: structured project provenance inherited from the
+    # source purchase request (project_name stays free-text history).
+    # project_phase_id is set only when every request line shares
+    # one phase; multi-phase requests trace phase per RFQ line.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    project_phase_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
     project_name: Mapped[str | None] = mapped_column(String(250))
     cost_center: Mapped[str | None] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(
@@ -556,6 +685,8 @@ class ProcurementRFQItem(Base):
         ForeignKey("purchase_request_items.id"), nullable=True
     )
     source_purchase_request_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    project_phase_id: Mapped[str | None] = mapped_column(
+        ForeignKey("project_phases.id"), nullable=True, index=True)
     item_description: Mapped[str] = mapped_column(Text, nullable=False)
     specification: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(120))

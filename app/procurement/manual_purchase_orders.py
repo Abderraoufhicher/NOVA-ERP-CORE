@@ -16,11 +16,13 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.db import Base, get_db
 from app.models import User
-from app.procurement.models import CompanyMembership, ProcurementSupplier
+from app.procurement.models import (
+    CompanyMembership, ProcurementSupplier, PurchaseRequest,
+)
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.quotations import READ_ROLES, require_company_access
 from app.procurement.po_numbering import generate_purchase_order_number
-from app.procurement.project_models import validate_project_id
+from app.procurement.project_models import Project, validate_project_id
 from app.security import get_current_user
 from app.procurement.inventory_models import ManualInventoryReceipt
 
@@ -65,6 +67,12 @@ class ManualPurchaseOrder(Base):
             name="fk_manual_po_company_project",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "source_purchase_request_id"],
+            ["purchase_requests.company_id", "purchase_requests.id"],
+            name="fk_manual_po_company_source_request",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -90,6 +98,11 @@ class ManualPurchaseOrder(Base):
     # Enterprise batch 4: structured project link (free-text
     # project_reference kept).
     project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    # Batch 2: optional originating (approved) purchase request; a
+    # manual PO raised from a project material request keeps its
+    # provenance and inherits the request's project.
+    source_purchase_request_id: Mapped[str | None] = mapped_column(
+        String(36), index=True)
     warehouse_id: Mapped[str | None] = mapped_column(String(36))
     notes: Mapped[str | None] = mapped_column(Text)
     stamp_ref: Mapped[str | None] = mapped_column(String(500))
@@ -281,6 +294,8 @@ class ManualPurchaseOrderCreate(BaseModel):
     )
     project_reference: str | None = Field(default=None, max_length=120)
     project_id: str | None = Field(default=None, max_length=36)
+    source_purchase_request_id: str | None = Field(
+        default=None, max_length=36)
     warehouse_id: str | None = Field(default=None, max_length=36)
     notes: str | None = Field(default=None, max_length=4000)
     stamp_ref: str | None = Field(default=None, max_length=500)
@@ -311,7 +326,7 @@ class ManualPurchaseOrderCreate(BaseModel):
     @field_validator(
         "project_name", "cost_center", "payment_terms",
         "delivery_terms", "delivery_location", "project_reference",
-        "project_id",
+        "project_id", "source_purchase_request_id",
         "warehouse_id", "notes", "stamp_ref", "signature_ref",
         "supplier_contact_name",
     )
@@ -398,6 +413,7 @@ def order_state(order: ManualPurchaseOrder) -> dict:
         "supplier_whatsapp_snapshot": order.supplier_whatsapp_snapshot,
         "project_reference": order.project_reference,
         "project_id": order.project_id,
+        "source_purchase_request_id": order.source_purchase_request_id,
         "warehouse_id": order.warehouse_id,
         "notes": order.notes,
         "stamp_ref": order.stamp_ref,
@@ -424,6 +440,13 @@ def order_response(db: Session, order: ManualPurchaseOrder) -> dict:
     items = get_items(db, order.id)
     quantities = line_quantities(db, order.company_id, order.id, "manual")
     enriched = enrich_lines(items, quantities)
+    project = db.scalar(select(Project).where(
+        Project.company_id == order.company_id,
+        Project.id == order.project_id)) if order.project_id else None
+    source_request = db.scalar(select(PurchaseRequest).where(
+        PurchaseRequest.company_id == order.company_id,
+        PurchaseRequest.id == order.source_purchase_request_id)) \
+        if order.source_purchase_request_id else None
     return {
         "id": order.id,
         "company_id": order.company_id,
@@ -452,6 +475,11 @@ def order_response(db: Session, order: ManualPurchaseOrder) -> dict:
         "supplier_whatsapp_snapshot": order.supplier_whatsapp_snapshot,
         "project_reference": order.project_reference,
         "project_id": order.project_id,
+        "project_code": project.project_code if project else None,
+        "source_purchase_request_id": order.source_purchase_request_id,
+        "purchase_request_id": order.source_purchase_request_id,
+        "purchase_request_number": (
+            source_request.request_number if source_request else None),
         "warehouse_id": order.warehouse_id,
         "notes": order.notes,
         "stamp_ref": order.stamp_ref,
@@ -547,7 +575,31 @@ def create_manual_purchase_order(
             detail="Active supplier not found in this company",
         )
 
-    validate_project_id(db, company_id, payload.project_id)
+    source_request = None
+    if payload.source_purchase_request_id:
+        source_request = db.scalar(select(PurchaseRequest).where(
+            PurchaseRequest.company_id == company_id,
+            PurchaseRequest.id == payload.source_purchase_request_id))
+        if source_request is None:
+            raise HTTPException(
+                422, "Source purchase request not found in this company")
+        if source_request.status != "approved":
+            raise HTTPException(
+                409, "A manual purchase order can only be raised "
+                     "from an approved purchase request")
+        if (source_request.source_type == "project_material"
+                and source_request.transferred_at is None):
+            raise HTTPException(
+                409, "Project material request has not been "
+                     "transferred to Procurement")
+        if (payload.project_id and source_request.project_id
+                and payload.project_id != source_request.project_id):
+            raise HTTPException(
+                422, "Purchase order project must match the source "
+                     "request project")
+    effective_project_id = payload.project_id or (
+        source_request.project_id if source_request else None)
+    project = validate_project_id(db, company_id, effective_project_id)
 
     if payload.warehouse_id:
         from app.procurement.inventory_models import InventoryWarehouse
@@ -644,7 +696,8 @@ def create_manual_purchase_order(
         po_number=po_number,
         status="draft",
         currency=payload.currency,
-        project_name=payload.project_name,
+        project_name=payload.project_name or (
+            project.name if project else None),
         cost_center=payload.cost_center,
         subtotal=subtotal,
         tax_amount=tax,
@@ -657,8 +710,10 @@ def create_manual_purchase_order(
             payload.supplier_contact_name or supplier.contact_person
         ),
         supplier_whatsapp_snapshot=supplier.whatsapp,
-        project_reference=payload.project_reference,
-        project_id=payload.project_id,
+        project_reference=payload.project_reference or (
+            project.project_code if project else None),
+        project_id=effective_project_id,
+        source_purchase_request_id=payload.source_purchase_request_id,
         warehouse_id=payload.warehouse_id,
         notes=payload.notes,
         stamp_ref=payload.stamp_ref,
@@ -668,7 +723,9 @@ def create_manual_purchase_order(
         payment_terms_snapshot=payload.payment_terms,
         delivery_terms_snapshot=payload.delivery_terms,
         delivery_days_snapshot=payload.delivery_days,
-        delivery_location_snapshot=payload.delivery_location,
+        delivery_location_snapshot=payload.delivery_location or (
+            source_request.delivery_location if source_request
+            else None),
         created_by=user.id,
     )
 
@@ -753,16 +810,41 @@ def create_manual_purchase_order(
 @router.get("/companies/{company_id}/manual-purchase-orders")
 def list_manual_purchase_orders(
     company_id: str,
+    status: str | None = None,
+    project_id: str | None = None,
+    source_purchase_request_id: str | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     require_company_access(db, company_id, user, write=False, allowed_roles=READ_ROLES)
+    stmt = select(ManualPurchaseOrder).where(
+        ManualPurchaseOrder.company_id == company_id)
+    if status:
+        stmt = stmt.where(ManualPurchaseOrder.status == status)
+    if project_id:
+        stmt = stmt.where(ManualPurchaseOrder.project_id == project_id)
+    if source_purchase_request_id:
+        stmt = stmt.where(
+            ManualPurchaseOrder.source_purchase_request_id
+            == source_purchase_request_id)
     orders = db.scalars(
-        select(ManualPurchaseOrder)
-        .where(ManualPurchaseOrder.company_id == company_id)
-        .order_by(ManualPurchaseOrder.created_at.desc())
+        stmt.order_by(ManualPurchaseOrder.created_at.desc())
     ).all()
     return [order_response(db, order) for order in orders]
+
+
+@router.get(
+    "/companies/{company_id}/manual-purchase-orders/{order_id}")
+def get_manual_purchase_order(
+    company_id: str,
+    order_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_access(
+        db, company_id, user, write=False, allowed_roles=READ_ROLES)
+    return order_response(
+        db, get_order_or_404(db, company_id, order_id))
 
 
 @router.post(

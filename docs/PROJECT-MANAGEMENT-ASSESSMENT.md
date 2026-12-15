@@ -244,3 +244,56 @@ budget revisions/forecast, inventory project issue/return + site stock,
 project expenses and labour allocation, portfolio dashboard/reports/exports,
 and the frontend for lifecycle/team/phases/milestones/documents/notes.
 Production gates from `MEMORY.md` are unchanged and remain the owner's.
+
+## 6. Batch 2 (implemented): material requests, approval, transfer, traceability
+
+Design decision — **one record, no parallel copy**: a project material
+request *is* the existing `PurchaseRequest` row with
+`source_type='project_material'`. Final approval transfers that same
+row to Procurement (status `approved` + `transferred_at`), so id,
+number, lines/specs/qty/UoM, dates, attachments, requester and
+history are preserved by construction and duplicate transfer is
+impossible (the transfer/approve endpoints are idempotent retries
+returning the same row). New tenant tables hold only what the PR
+cannot: `project_material_approval_policies`,
+`project_material_approval_steps`,
+`project_material_request_history`,
+`project_material_request_attachments`; `purchase_request_items`
+gains `company_id` (backfilled, NOT NULL) and joins RLS.
+Migration `pm20261215b` on `pm20261215a`; diagnostics 185 → 190.
+
+- Request: project/phase (header + per line), requester, engineer
+  (must be actively team-assigned or the project manager; project
+  must be approved/active to submit), department, priority,
+  required date, delivery location, justification, preferred
+  supplier (header + per line), multi-line item/spec/catalog/qty/
+  UoM/estimated price/line+header totals, single currency,
+  attachments (DB blob + SHA-256, frozen after submit).
+- Approval: level 1 is always the project manager (general manager
+  substitutes when the manager is the requester — self-approval is
+  impossible), then the matched company policy's additional levels
+  (matched by value band/project/department/currency, most specific
+  wins, snapshotted per round). Over-approved-budget requests add a
+  GM level unless the policy allows over-budget. Approve/reject/
+  request-revision with reasons, edit + resubmit as a new round,
+  append-only history + project event + generic audit, notifications
+  to next approvers/requester/procurement, pending-approvals inbox.
+  Generic procurement submit/approve/reject refuse project-material
+  rows, generic PR creation against a project is procurement/admin
+  only, and RFQs require the transferred (approved) row.
+- Traceability: structured `project_id` added/backfilled on RFQ
+  (+phase, per-line phase), award, both receipt tables and AP
+  invoice lines (single-project allocation enforced by composite
+  FK); award PO gains `purchase_request_id`, manual PO gains
+  `source_purchase_request_id` (approved source only, project
+  inherited). Project cannot be reassigned at RFQ/PO/invoice/
+  advance/asset creation or PO amendment when provenance exists.
+  PO list/detail/filter expose project fields; AP invoice and
+  payment journal lines are now project-tagged. A per-request
+  traceability endpoint returns request → RFQs → quotations →
+  awards → POs (award + manual) → receipts → supplier invoices →
+  payments → journal entries, with amounts redacted for assigned
+  engineers/employees.
+- Remaining for later batches: inventory project issue/return +
+  site stock, project expenses/labour, budget revisions/forecast,
+  portfolio reports/exports, and all frontend screens.

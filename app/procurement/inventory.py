@@ -1065,6 +1065,7 @@ def receive_purchase_order(
         company_id=company_id,
         warehouse_id=warehouse.id,
         purchase_order_id=order.id,
+        project_id=order.project_id,
         receipt_number=data.receipt_number.strip(),
         supplier_delivery_note=data.supplier_delivery_note,
         notes=data.notes,
@@ -1413,6 +1414,7 @@ def receive_purchase_order(
         "purchase_order_id": order.id,
         "purchase_order_number": order.po_number,
         "purchase_order_type": data.purchase_order_type,
+        "project_id": order.project_id,
         "warehouse_id": warehouse.id,
         "warehouse_name": warehouse.name,
         "received_by": user.id,
@@ -1429,6 +1431,7 @@ from app.procurement import inventory_adjustments
 @router.get("/companies/{company_id}/inventory/receipts")
 def list_inventory_receipts(
     company_id: str,
+    project_id: str | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1454,7 +1457,9 @@ def list_inventory_receipts(
                     InventoryWarehouse.company_id == company_id,
                 ),
             )
-            .where(receipt_model.company_id == company_id)
+            .where(receipt_model.company_id == company_id,
+                   *([receipt_model.project_id == project_id]
+                     if project_id else []))
             .order_by(receipt_model.received_at.desc())
         ).all()
         receipt_ids = [receipt.id for receipt, _order, _warehouse in receipt_rows]
@@ -1483,6 +1488,7 @@ def list_inventory_receipts(
                 "id": receipt.id,
                 "receipt_number": receipt.receipt_number,
                 "purchase_order_id": receipt.purchase_order_id,
+                "project_id": receipt.project_id or order.project_id,
                 "purchase_order_number": order.po_number,
                 "purchase_order_type": order_type,
                 "supplier_name": getattr(order, "supplier_name_snapshot", None) or "—",

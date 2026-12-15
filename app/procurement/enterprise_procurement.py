@@ -56,7 +56,9 @@ from app.procurement.manual_purchase_orders import (
     order_response as manual_order_response,
 )
 from app.procurement.materials import MaterialCatalogItem
-from app.procurement.models import Company, ProcurementSupplier
+from app.procurement.models import (
+    Company, ProcurementRFQ, ProcurementSupplier, PurchaseRequest,
+)
 from app.procurement.po_lifecycle import (
     computed_status,
     enrich_lines,
@@ -1087,6 +1089,9 @@ def _po_state(order):
         "project_name": order.project_name,
         "project_reference": order.project_reference,
         "project_id": order.project_id,
+        "purchase_request_id": getattr(
+            order, "purchase_request_id", None) or getattr(
+            order, "source_purchase_request_id", None),
         "cost_center": order.cost_center,
         "warehouse_id": order.warehouse_id,
         "requires_reapproval": order.requires_reapproval,
@@ -1202,9 +1207,40 @@ def _amend_po(db, company_id, order_id, kind, payload, user):
     if payload.clear_project and payload.project_id:
         raise HTTPException(
             422, "Use either project_id or clear_project, not both")
+    # Batch 2 provenance: a PO originating from a project request
+    # (award chain or manual source request) keeps that project;
+    # amendment may not reassign or clear it. Legacy POs without
+    # provenance may still be linked/corrected as before.
+    provenance_project_id = None
+    source_request_id = getattr(order, "purchase_request_id", None) \
+        or getattr(order, "source_purchase_request_id", None)
+    if source_request_id:
+        source_request = db.scalar(select(PurchaseRequest).where(
+            PurchaseRequest.company_id == company_id,
+            PurchaseRequest.id == source_request_id))
+        provenance_project_id = (
+            source_request.project_id if source_request else None)
+    if not provenance_project_id and kind == "rfq":
+        rfq = db.scalar(select(ProcurementRFQ).where(
+            ProcurementRFQ.company_id == company_id,
+            ProcurementRFQ.id == order.rfq_id))
+        provenance_project_id = rfq.project_id if rfq else None
+    if provenance_project_id and (
+            payload.clear_project
+            or (payload.project_id
+                and payload.project_id.strip()
+                != provenance_project_id)):
+        raise HTTPException(
+            409, "This purchase order originates from a project "
+                 "request; its project allocation cannot be "
+                 "changed or cleared")
     if payload.project_id:
-        validate_project_id(db, company_id, payload.project_id.strip())
+        project = validate_project_id(
+            db, company_id, payload.project_id.strip())
         order.project_id = payload.project_id.strip()
+        if project is not None:
+            order.project_name = project.name
+            order.project_reference = project.project_code
     elif payload.clear_project:
         order.project_id = None
     if payload.warehouse_id:

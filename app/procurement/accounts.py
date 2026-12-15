@@ -1093,6 +1093,7 @@ def _invoice_line_out(row: AccountsInvoiceLine):
     return {
         "id": row.id,
         "invoice_id": row.invoice_id,
+        "project_id": row.project_id,
         "purchase_order_item_id": row.purchase_order_item_id,
         "manual_purchase_order_item_id": row.manual_purchase_order_item_id,
         "description": row.description,
@@ -1196,8 +1197,16 @@ async def upload_invoice(
     if supplier is None:
         raise HTTPException(404, "Supplier not found in this company")
     po = _po(db, company_id, purchase_order_id, purchase_order_type)
-    # Project link: explicit value wins, otherwise inherit the PO's.
-    invoice_project_id = (project_id or "").strip() or po.project_id
+    # Project link: inherit the PO's. An explicit value may only
+    # confirm it -- single-project allocation, provenance cannot be
+    # reassigned to another project at invoicing.
+    explicit_project_id = (project_id or "").strip() or None
+    if (explicit_project_id and po.project_id
+            and explicit_project_id != po.project_id):
+        raise HTTPException(
+            422, "Invoice project must match the purchase order "
+                 "project")
+    invoice_project_id = explicit_project_id or po.project_id
     validate_project_id(db, company_id, invoice_project_id)
     if po.supplier_id != supplier_id:
         raise HTTPException(422, "Invoice supplier does not match the purchase order supplier")
@@ -1413,6 +1422,7 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         total_sum += line_total
         prepared.append(AccountsInvoiceLine(
             company_id=company_id, invoice_id=invoice.id,
+            project_id=invoice.project_id,
             purchase_order_id=invoice.purchase_order_id,
             manual_purchase_order_id=invoice.manual_purchase_order_id,
             purchase_order_item_id=line.purchase_order_item_id,
@@ -2811,13 +2821,13 @@ def prepare_installment_ledger_payment(
     fx_delta = (base_amount - payable_base).quantize(Decimal("0.0001"))
     db.add_all([
         JournalLine(
-            company_id=company_id, entry_id=entry_id, account_id=payload.payable_account_id,
+            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.payable_account_id,
             description=f"Settle supplier payable {invoice.invoice_number}",
             debit=amount, credit=Decimal("0"),
             base_debit=payable_base, base_credit=Decimal("0"),
         ),
         JournalLine(
-            company_id=company_id, entry_id=entry_id, account_id=payload.cash_account_id,
+            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.cash_account_id,
             description=f"Payment reference {installment.external_payment_reference or ''}".strip(),
             debit=Decimal("0"), credit=amount,
             base_debit=Decimal("0"), base_credit=base_amount,
@@ -2831,7 +2841,7 @@ def prepare_installment_ledger_payment(
         ))
         if fx_loss is None:
             raise HTTPException(409, "Configure an active FX loss expense account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_loss.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_loss.id,
             description=f"Realized FX loss on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=fx_delta, base_credit=0,
             is_base_only_valuation=True))
@@ -2843,7 +2853,7 @@ def prepare_installment_ledger_payment(
         ))
         if fx_gain is None:
             raise HTTPException(409, "Configure an active FX gain revenue account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_gain.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_gain.id,
             description=f"Realized FX gain on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=0, base_credit=abs(fx_delta),
             is_base_only_valuation=True))
@@ -3106,12 +3116,12 @@ def prepare_partial_supplier_payment_ledger(
     fx_delta = (base_amount - payable_base).quantize(Decimal("0.0001"))
     db.add_all([
         JournalLine(
-            company_id=company_id, entry_id=entry_id, account_id=payload.payable_account_id,
+            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.payable_account_id,
             description=f"Settle supplier payable {invoice.invoice_number}",
             debit=amount, credit=Decimal("0"), base_debit=payable_base, base_credit=Decimal("0"),
         ),
         JournalLine(
-            company_id=company_id, entry_id=entry_id, account_id=payload.cash_account_id,
+            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.cash_account_id,
             description=f"Payment reference {payment.external_payment_reference}",
             debit=Decimal("0"), credit=amount, base_debit=Decimal("0"), base_credit=base_amount,
         ),
@@ -3124,7 +3134,7 @@ def prepare_partial_supplier_payment_ledger(
         ))
         if fx_account is None:
             raise HTTPException(409, "Configure an active FX loss expense account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_account.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_account.id,
             description=f"Realized FX loss on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=fx_delta, base_credit=0, is_base_only_valuation=True))
     elif fx_delta < 0:
@@ -3135,7 +3145,7 @@ def prepare_partial_supplier_payment_ledger(
         ))
         if fx_account is None:
             raise HTTPException(409, "Configure an active FX gain revenue account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_account.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_account.id,
             description=f"Realized FX gain on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=0, base_credit=abs(fx_delta), is_base_only_valuation=True))
 
@@ -3809,7 +3819,7 @@ def prepare_invoice_ledger_posting(
     payable_base_credit = _balance_ap_invoice_base_totals(debit_lines, net_payable, rate)
     for line in debit_lines:
         db.add(JournalLine(
-            company_id=company_id, entry_id=entry_id, account_id=line["account_id"],
+            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=line["account_id"],
             description=line["description"],
             debit=line["debit"], credit=line.get("credit", Decimal("0")),
             base_debit=line["base_debit"], base_credit=line.get("base_credit", Decimal("0")),

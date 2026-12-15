@@ -217,6 +217,12 @@ class InventoryReceipt(Base):
             name="fk_inventory_receipt_company_warehouse",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_inventory_receipt_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -227,6 +233,8 @@ class InventoryReceipt(Base):
     )
     warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # Batch 2: project allocation inherited from the PO at receipt.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     receipt_number: Mapped[str] = mapped_column(
         String(80), nullable=False
     )
@@ -384,6 +392,12 @@ class ManualInventoryReceipt(Base):
             name="fk_manual_inventory_receipt_company_warehouse",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_manual_inventory_receipt_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -394,6 +408,7 @@ class ManualInventoryReceipt(Base):
     )
     warehouse_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     receipt_number: Mapped[str] = mapped_column(String(80), nullable=False)
     supplier_delivery_note: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(Text)

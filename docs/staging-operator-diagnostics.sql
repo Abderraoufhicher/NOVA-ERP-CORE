@@ -2,7 +2,7 @@
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
 -- Branch enterprise-expansion (record `git rev-parse --short HEAD`
 -- of the checkout you run this from and include it with the output;
--- no commit hash is hardcoded here). Target head: pm20261215a
+-- no commit hash is hardcoded here). Target head: pm20261215b
 --
 -- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
 --   set -o pipefail
@@ -19,10 +19,12 @@
 -- ent20261213a-ent20261213h plus the 25 manufacturing tables from
 -- mfg20261213a/mfg20261213b/mfg20261213c plus the 12 customer
 -- service tables from cs20261213a plus the 8 project-management
--- tables from pm20261215a (all company_id, fail-closed RLS; global
--- tables such as password_history are excluded) = 185
--- (184 company_id tables + companies). Valid membership roles =
--- ck_company_membership_role at pm20261215a (KNOWN_ROLES incl.
+-- tables from pm20261215a plus the 4 project-material tables and
+-- purchase_request_items from pm20261215b (all company_id,
+-- fail-closed RLS; global
+-- tables such as password_history are excluded) = 190
+-- (189 company_id tables + companies). Valid membership roles =
+-- ck_company_membership_role at pm20261215b (KNOWN_ROLES incl.
 -- enterprise + production + customer service + project engineer
 -- roles, plus 4 legacy).
 -- =====================================================================
@@ -30,7 +32,7 @@
 \else
 \set app_role ''
 \endif
-\echo === 0. Alembic version (target head pm20261215a) ===
+\echo === 0. Alembic version (target head pm20261215b) ===
 BEGIN TRANSACTION READ ONLY;
 DO $diag$
 DECLARE v text;
@@ -62,7 +64,7 @@ LEFT JOIN pg_database d ON d.oid = s.setdatabase
 CROSS JOIN LATERAL unnest(s.setconfig) AS cfg
 WHERE split_part(cfg, '=', 1) IN ('app.company_id', 'app.platform_access');
 
-\echo === 2. RLS inventory summary (expect 185 ENABLED_FORCED) ===
+\echo === 2. RLS inventory summary (expect 190 ENABLED_FORCED) ===
 WITH expected(table_name) AS (VALUES
     ('accounting_ai_audit_agent_reports'),
     ('accounting_ai_audit_findings'),
@@ -213,6 +215,10 @@ WITH expected(table_name) AS (VALUES
     ('project_cost_centers'),
     ('project_documents'),
     ('project_events'),
+    ('project_material_approval_policies'),
+    ('project_material_approval_steps'),
+    ('project_material_request_attachments'),
+    ('project_material_request_history'),
     ('project_milestone_assignees'),
     ('project_milestones'),
     ('project_notes'),
@@ -220,6 +226,7 @@ WITH expected(table_name) AS (VALUES
     ('project_phases'),
     ('project_team_assignments'),
     ('projects'),
+    ('purchase_request_items'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -414,6 +421,10 @@ WITH expected(table_name) AS (VALUES
     ('project_cost_centers'),
     ('project_documents'),
     ('project_events'),
+    ('project_material_approval_policies'),
+    ('project_material_approval_steps'),
+    ('project_material_request_attachments'),
+    ('project_material_request_history'),
     ('project_milestone_assignees'),
     ('project_milestones'),
     ('project_notes'),
@@ -421,6 +432,7 @@ WITH expected(table_name) AS (VALUES
     ('project_phases'),
     ('project_team_assignments'),
     ('projects'),
+    ('purchase_request_items'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -620,6 +632,10 @@ WITH expected(table_name) AS (VALUES
     ('project_cost_centers'),
     ('project_documents'),
     ('project_events'),
+    ('project_material_approval_policies'),
+    ('project_material_approval_steps'),
+    ('project_material_request_attachments'),
+    ('project_material_request_history'),
     ('project_milestone_assignees'),
     ('project_milestones'),
     ('project_notes'),
@@ -627,6 +643,7 @@ WITH expected(table_name) AS (VALUES
     ('project_phases'),
     ('project_team_assignments'),
     ('projects'),
+    ('purchase_request_items'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -889,6 +906,10 @@ WITH expected(table_name) AS (VALUES
     ('project_cost_centers'),
     ('project_documents'),
     ('project_events'),
+    ('project_material_approval_policies'),
+    ('project_material_approval_steps'),
+    ('project_material_request_attachments'),
+    ('project_material_request_history'),
     ('project_milestone_assignees'),
     ('project_milestones'),
     ('project_notes'),
@@ -896,6 +917,7 @@ WITH expected(table_name) AS (VALUES
     ('project_phases'),
     ('project_team_assignments'),
     ('projects'),
+    ('purchase_request_items'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -1218,6 +1240,10 @@ WITH expected(table_name) AS (VALUES
     ('project_cost_centers'),
     ('project_documents'),
     ('project_events'),
+    ('project_material_approval_policies'),
+    ('project_material_approval_steps'),
+    ('project_material_request_attachments'),
+    ('project_material_request_history'),
     ('project_milestone_assignees'),
     ('project_milestones'),
     ('project_notes'),
@@ -1225,6 +1251,7 @@ WITH expected(table_name) AS (VALUES
     ('project_phases'),
     ('project_team_assignments'),
     ('projects'),
+    ('purchase_request_items'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -1303,7 +1330,7 @@ SELECT 'table_privileges' AS check_name,
                  || 'gaps counted over present tables only'
             WHEN missing_select + missing_insert + missing_update
                  + missing_delete > 0 THEN 'DML privilege gaps present'
-            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 185 tenant tables'
+            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 190 tenant tables'
        END AS detail,
        tables_present, tables_missing,
        CASE WHEN (SELECT ok FROM role_ok) THEN missing_select END

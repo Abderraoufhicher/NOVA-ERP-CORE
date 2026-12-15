@@ -19,6 +19,7 @@ class AccountsInvoice(Base):
         UniqueConstraint("company_id", "id", name="uq_accounts_invoice_company_id"),
         UniqueConstraint("company_id", "id", "purchase_order_id", name="uq_accounts_invoice_company_po_source"),
         UniqueConstraint("company_id", "id", "manual_purchase_order_id", name="uq_accounts_invoice_company_manual_po_source"),
+        UniqueConstraint("company_id", "id", "project_id", name="uq_accounts_invoice_company_project_source"),
         ForeignKeyConstraint(
             ["company_id", "supplier_id"],
             ["procurement_suppliers.company_id", "procurement_suppliers.id"],
@@ -98,6 +99,17 @@ class AccountsInvoiceLine(Base):
             name="fk_accounts_invoice_line_company_invoice",
             ondelete="CASCADE",
         ),
+        # Batch 2: single-project allocation. The line project must
+        # equal the invoice header project (composite FK; skipped
+        # only when the header has no project). Multi-project
+        # invoices are not supported and cannot be represented.
+        ForeignKeyConstraint(
+            ["company_id", "invoice_id", "project_id"],
+            ["accounts_invoices.company_id", "accounts_invoices.id",
+             "accounts_invoices.project_id"],
+            name="fk_accounts_invoice_line_company_invoice_project",
+            ondelete="RESTRICT",
+        ),
         ForeignKeyConstraint(["company_id", "tax_code_id"], ["company_tax_codes.company_id", "company_tax_codes.id"], name="fk_ap_line_company_tax_code", ondelete="RESTRICT"),
         ForeignKeyConstraint(["company_id", "tax_rule_version_id"], ["company_tax_rule_versions.company_id", "company_tax_rule_versions.id"], name="fk_ap_line_company_tax_rule", ondelete="RESTRICT"),
         ForeignKeyConstraint(["company_id", "tax_account_id_snapshot"], ["ledger_accounts.company_id", "ledger_accounts.id"], name="fk_ap_line_company_tax_account", ondelete="RESTRICT"),
@@ -152,6 +164,7 @@ class AccountsInvoiceLine(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     invoice_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     manual_purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     purchase_order_item_id: Mapped[str | None] = mapped_column(

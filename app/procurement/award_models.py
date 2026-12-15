@@ -52,6 +52,12 @@ class ProcurementAwardDecision(Base):
             name="fk_award_decision_company_supplier",
         ),
         ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_award_decision_company_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["rfq_id", "quotation_id"],
             ["procurement_quotations.rfq_id", "procurement_quotations.id"],
             name="fk_award_decision_rfq_quotation",
@@ -74,6 +80,8 @@ class ProcurementAwardDecision(Base):
     supplier_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_suppliers.id"), nullable=False, index=True
     )
+    # Batch 2: project provenance snapshot from RFQ/source request.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     status: Mapped[str] = mapped_column(
         String(30), default="pending_approval", nullable=False, index=True
     )

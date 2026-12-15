@@ -22,6 +22,7 @@ import {
   submitAgentTask,
   getQuotationScoringProfiles,
   createQuotationScoringProfile,
+  updateQuotationScoringProfile,
   setDefaultQuotationScoringProfile,
   deleteQuotationScoringProfile,
 } from "./services/api";
@@ -67,7 +68,7 @@ const translations = {
     submitted: "مستلم",
     noCompare: "لا توجد عروض مسجلة قابلة للمقارنة.",
     comparisonNote: "يمكنك ضبط أوزان التقييم لكل طلب عروض. يجب أن يكون مجموع الأوزان 100%.",
-    weightsTitle: "أوزان التقييم (%)", weightPrice: "السعر", weightDelivery: "مدة التوريد", weightPayment: "شروط الدفع", weightDeliveryTerms: "شروط التسليم", weightValidity: "صلاحية العرض", weightCompleteness: "اكتمال العرض", weightTotal: "المجموع", profileName: "اسم ملف التقييم", saveProfile: "حفظ الأوزان كملف", savedProfiles: "ملفات التقييم المحفوظة", chooseProfile: "اختر ملف تقييم", setDefaultProfile: "جعله الافتراضي", deleteProfile: "حذف الملف", profileSaved: "تم حفظ ملف التقييم.", profileDefaulted: "تم تعيين ملف التقييم الافتراضي.", profileDeleted: "تم حذف ملف التقييم.",
+    weightsTitle: "أوزان التقييم (%)", weightPrice: "السعر", weightDelivery: "مدة التوريد", weightPayment: "شروط الدفع", weightDeliveryTerms: "شروط التسليم", weightValidity: "صلاحية العرض", weightCompleteness: "اكتمال العرض", weightTotal: "المجموع", profileName: "اسم ملف التقييم", saveProfile: "حفظ الأوزان كملف", savedProfiles: "ملفات التقييم المحفوظة", chooseProfile: "اختر ملف تقييم", setDefaultProfile: "جعله الافتراضي", deleteProfile: "حذف الملف", updateProfile: "تحديث الملف المحدد", profileUpdated: "تم تحديث ملف التقييم.", profileSaved: "تم حفظ ملف التقييم.", profileDefaulted: "تم تعيين ملف التقييم الافتراضي.", profileDeleted: "تم حذف ملف التقييم.",
     currency: "العملة",
     received: "تاريخ الاستلام",
     preview: "معاينة",
@@ -122,7 +123,7 @@ const translations = {
     submitted: "Reçue",
     noCompare: "Aucune offre à comparer.",
     comparisonNote: "Définissez la pondération pour cette demande. Le total doit être égal à 100 %.",
-    weightsTitle: "Pondération (%)", weightPrice: "Prix", weightDelivery: "Délai", weightPayment: "Conditions de paiement", weightDeliveryTerms: "Conditions de livraison", weightValidity: "Validité", weightCompleteness: "Complétude", weightTotal: "Total", profileName: "Nom du profil", saveProfile: "Enregistrer le profil", savedProfiles: "Profils enregistrés", chooseProfile: "Choisir un profil", setDefaultProfile: "Définir par défaut", deleteProfile: "Supprimer le profil", profileSaved: "Profil enregistré.", profileDefaulted: "Profil par défaut défini.", profileDeleted: "Profil supprimé.",
+    weightsTitle: "Pondération (%)", weightPrice: "Prix", weightDelivery: "Délai", weightPayment: "Conditions de paiement", weightDeliveryTerms: "Conditions de livraison", weightValidity: "Validité", weightCompleteness: "Complétude", weightTotal: "Total", profileName: "Nom du profil", saveProfile: "Enregistrer le profil", savedProfiles: "Profils enregistrés", chooseProfile: "Choisir un profil", setDefaultProfile: "Définir par défaut", deleteProfile: "Supprimer le profil", updateProfile: "Mettre à jour le profil", profileUpdated: "Profil mis à jour.", profileSaved: "Profil enregistré.", profileDefaulted: "Profil par défaut défini.", profileDeleted: "Profil supprimé.",
     currency: "Devise",
     received: "Date de réception",
     preview: "Aperçu",
@@ -177,7 +178,7 @@ const translations = {
     submitted: "Received",
     noCompare: "No quotations are available for comparison.",
     comparisonNote: "Set the scoring weights for this RFQ. The total must equal 100%.",
-    weightsTitle: "Scoring weights (%)", weightPrice: "Price", weightDelivery: "Delivery time", weightPayment: "Payment terms", weightDeliveryTerms: "Delivery terms", weightValidity: "Validity", weightCompleteness: "Completeness", weightTotal: "Total", profileName: "Profile name", saveProfile: "Save as profile", savedProfiles: "Saved scoring profiles", chooseProfile: "Select a scoring profile", setDefaultProfile: "Set as default", deleteProfile: "Delete profile", profileSaved: "Scoring profile saved.", profileDefaulted: "Default scoring profile updated.", profileDeleted: "Scoring profile deleted.",
+    weightsTitle: "Scoring weights (%)", weightPrice: "Price", weightDelivery: "Delivery time", weightPayment: "Payment terms", weightDeliveryTerms: "Delivery terms", weightValidity: "Validity", weightCompleteness: "Completeness", weightTotal: "Total", profileName: "Profile name", saveProfile: "Save as profile", savedProfiles: "Saved scoring profiles", chooseProfile: "Select a scoring profile", setDefaultProfile: "Set as default", deleteProfile: "Delete profile", updateProfile: "Update selected profile", profileUpdated: "Scoring profile updated.", profileSaved: "Scoring profile saved.", profileDefaulted: "Default scoring profile updated.", profileDeleted: "Scoring profile deleted.",
     currency: "Currency",
     received: "Received",
     preview: "Preview",
@@ -445,12 +446,26 @@ export default function QuotationsWorkspace({
   function applyScoringProfile(profileId) {
     setSelectedScoringProfileId(profileId);
     const profile = scoringProfiles.find((item) => item.id === profileId);
+    setScoringProfileName(profile?.name || "");
     if (profile?.weights) {
       setComparisonWeights((current) => ({
         ...current,
         ...Object.fromEntries(Object.entries(profile.weights).map(([key, value]) => [key, Number(value)])),
       }));
     }
+  }
+
+  async function handleUpdateScoringProfile() {
+    if (!selectedScoringProfileId) return;
+    const current = scoringProfiles.find((item) => item.id === selectedScoringProfileId);
+    const name = scoringProfileName.trim() || current?.name;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await updateQuotationScoringProfile(company.id, selectedScoringProfileId, { name, weights: comparisonWeights });
+      await loadScoringProfiles();
+      setNotice(t.profileUpdated);
+    } catch (err) { setError(err.message || t.error); }
+    finally { setSaving(false); }
   }
 
   async function handleSaveScoringProfile() {
@@ -954,6 +969,7 @@ export default function QuotationsWorkspace({
               </div>
               <div className="nova-quotes-actions">
                 <button type="button" className="nova-quotes-btn" disabled={saving || !scoringProfileName.trim()} onClick={handleSaveScoringProfile}>{t.saveProfile}</button>
+                <button type="button" className="nova-quotes-btn" disabled={saving || !selectedScoringProfileId} onClick={handleUpdateScoringProfile}>{t.updateProfile}</button>
                 <button type="button" className="nova-quotes-btn" disabled={saving || !selectedScoringProfileId} onClick={handleSetDefaultScoringProfile}>{t.setDefaultProfile}</button>
                 <button type="button" className="nova-quotes-btn" disabled={saving || !selectedScoringProfileId} onClick={handleDeleteScoringProfile}>{t.deleteProfile}</button>
               </div>

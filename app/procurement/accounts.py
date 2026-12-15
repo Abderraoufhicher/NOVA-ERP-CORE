@@ -3524,8 +3524,10 @@ def prepare_invoice_ledger_posting(
     reverse_charge_total = sum(
         (Decimal(str(line.tax_amount or 0)) for line in invoice_lines if line.tax_treatment == "reverse_charge"), Decimal("0")
     ).quantize(Decimal("0.0001"))
-    if invoice_subtotal + invoice_tax - withholding_total - reverse_charge_total != invoice_total:
-        raise HTTPException(422, "Invoice total must exclude withholding and self-assessed reverse-charge tax from supplier payable")
+    # Withholding reduces cash payable; reverse-charge VAT is self-assessed
+    # and does not change what the supplier is owed.
+    if invoice_subtotal + invoice_tax - withholding_total != invoice_total:
+        raise HTTPException(422, "Invoice total must exclude withholding from supplier payable while retaining reverse-charge tax outside the supplier payable")
 
     coded_tax_lines = [line for line in invoice_lines if line.tax_code_id]
     if coded_tax_lines and len(coded_tax_lines) != len(invoice_lines):
@@ -3537,8 +3539,8 @@ def prepare_invoice_ledger_posting(
     snapshot_withholding_total = sum(
         (Decimal(str(line.withholding_amount or 0)) for line in coded_tax_lines), Decimal("0")
     )
-    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total + snapshot_withholding_total != invoice_tax:
-        raise HTTPException(409, "Invoice tax snapshots do not reconcile to recoverable, nonrecoverable, and withholding tax")
+    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total != invoice_tax:
+        raise HTTPException(409, "Invoice tax snapshots do not reconcile to the supplier invoice tax header")
     if not coded_tax_lines and invoice_tax > 0 and not payload.tax_account_id:
         raise HTTPException(422, "Select the input-tax recoverable account")
     if not coded_tax_lines and invoice_tax == 0 and payload.tax_account_id:

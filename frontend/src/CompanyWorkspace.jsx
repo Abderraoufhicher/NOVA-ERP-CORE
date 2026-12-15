@@ -729,7 +729,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "platformAdministration": return user?.is_platform_owner ? <PlatformAdministration language={language} /> : null;
       case "agentReports": return <AgentReportsWorkspace company={selectedCompany} language={language} />;
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
-      case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} currentUserRole={currentMembershipRole} />;
+      case "projects": return <ProjectsWorkspace company={selectedCompany} language={language} currentUserRole={currentMembershipRole} currentUserId={user?.id} />;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
 
       case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} currentUserRole={currentMembershipRole} />;

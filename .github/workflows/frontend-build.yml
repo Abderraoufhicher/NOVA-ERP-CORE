@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - preview/NOVA-NEW-UI
       - nova-repair
       - feat/bank-fx-revaluation-implementation
       - fix/central-platform-hardening-20261211

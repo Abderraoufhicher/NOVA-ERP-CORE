@@ -476,6 +476,7 @@ class ProcurementRFQCreate(BaseModel):
     title: str = Field(min_length=2, max_length=250)
     description: str | None = None
     project_name: str | None = Field(default=None, max_length=250)
+    project_id: str | None = Field(default=None, min_length=36, max_length=36)
     cost_center: str | None = Field(default=None, max_length=120)
     currency: str = Field(default="AED", min_length=3, max_length=3)
     delivery_location: str | None = None
@@ -582,6 +583,7 @@ class ProcurementRFQOut(BaseModel):
     title: str
     description: str | None
     project_name: str | None = None
+    project_id: str | None = None
     cost_center: str | None = None
     status: str
     workflow_mode: str = "manual"

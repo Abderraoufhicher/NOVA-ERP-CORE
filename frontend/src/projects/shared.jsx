@@ -233,12 +233,14 @@ export function SelectField({
   );
 }
 
+// Rows come from the project member-picker endpoint:
+// {membership_id, user_id, name, company_role, department}.
 export const memberOptions = (members) => (members || [])
-  .filter((member) => member.is_active !== false)
   .map((member) => ({
-    value: member.id,
-    label: `${member.full_name || member.email || shortId(member.id)}`
-      + ` (${member.role})`,
+    value: member.membership_id,
+    label: `${member.name || shortId(member.membership_id)}`
+      + ` (${member.company_role})`
+      + (member.department ? ` — ${member.department}` : ""),
   }));
 
 export const namedOptions = (rows, render) => (rows || []).map((row) => ({

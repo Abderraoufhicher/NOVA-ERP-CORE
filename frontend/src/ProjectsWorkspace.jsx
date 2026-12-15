@@ -3,11 +3,9 @@ import {
   listProjects, getProjectsDashboard, getPortfolio, getProject,
   createProject, updateProject, transitionProject, deleteProject,
   listCostCenters, createCostCenter, updateCostCenter,
-  getMyAssignments,
+  getMyAssignments, getProjectMemberPicker,
 } from "./services/projects";
-import {
-  getCompanyMembers, getSuppliers, getARCustomers,
-} from "./services/api";
+import { getSuppliers, getARCustomers } from "./services/api";
 import {
   PROJECT_STATUSES, PROJECT_CREATE_ROLES, PROJECT_MANAGE_ROLES,
   PROJECT_DELETE_ROLES, COST_CENTER_WRITE_ROLES, POLICY_READ_ROLES,
@@ -77,7 +75,7 @@ export default function ProjectsWorkspace({
         : Promise.resolve({ rows: null }),
       listProjects(company.id, params),
       optional(() => listCostCenters(company.id)),
-      optional(() => getCompanyMembers(company.id)),
+      optional(() => getProjectMemberPicker(company.id)),
       optional(() => getSuppliers(company.id)),
       optional(() => getARCustomers(company.id)),
       isScopedRole(userRole)
@@ -424,10 +422,11 @@ export default function ProjectsWorkspace({
             {state.data?.membersAvailable ? (
               <SelectField label={t.manager}
                 value={members.find((member) => String(member.user_id)
-                  === String(projectForm.manager_user_id))?.id || ""}
+                  === String(projectForm.manager_user_id))
+                  ?.membership_id || ""}
                 onChange={(membershipId) => {
                   const member = members.find(
-                    (row) => row.id === membershipId);
+                    (row) => row.membership_id === membershipId);
                   setProjectForm({
                     ...projectForm,
                     manager_user_id: member ? member.user_id : "",

@@ -425,6 +425,65 @@ def _note_out(row):
     }
 
 
+# ---------------------------------------------------------- member picker
+#: Roles that may enumerate active company members for project pickers
+#: (manager, team, phase/milestone assignees, material-request
+#: engineer, approval-policy approver, expense payee, labour entry).
+#: This is deliberately narrower than "projects read": scoped
+#: engineers/employees, warehouse, board and auditor roles keep the
+#: manual-ID fallback in the UI and cannot enumerate the directory.
+MEMBER_PICKER_ROLES = PROJECT_MANAGE_ROLES + (
+    "finance_manager", "accounts_manager", "procurement_manager",
+)
+
+
+@router.get("/member-picker")
+def member_picker(company_id: str,
+                  q: str | None = Query(default=None, max_length=120),
+                  limit: int = Query(default=200, ge=1, le=500),
+                  user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """Purpose-limited member picker for project screens.
+
+    Tenant-scoped to ``company_id`` and gated by the central
+    ``projects`` read matrix plus MEMBER_PICKER_ROLES. Returns only
+    the minimal fields a picker needs (membership/user id, display
+    name, company role, department) for *active* members — never
+    email, invite, salary or any HR/finance data. The general member
+    directory endpoint keeps its stricter admin/HR gating.
+    """
+    membership = _access(db, company_id, user, "read")
+    if membership.role not in MEMBER_PICKER_ROLES:
+        raise HTTPException(
+            403, "Member picker is restricted to project management, "
+                 "finance, accounts and procurement manager roles")
+    stmt = (
+        select(CompanyMembership, User)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(CompanyMembership.company_id == company_id,
+               CompanyMembership.is_active.is_(True))
+    )
+    if q and q.strip():
+        stmt = stmt.where(User.full_name.ilike(f"%{q.strip()}%"))
+    rows = db.execute(
+        stmt.order_by(User.full_name, CompanyMembership.id)
+        .limit(limit)).all()
+    departments = {
+        p.membership_id: p.department
+        for p in db.scalars(select(EmployeeProfile).where(
+            EmployeeProfile.company_id == company_id,
+            EmployeeProfile.membership_id.in_(
+                [m.id for m, _ in rows] or ["__none__"]))).all()
+    }
+    return [{
+        "membership_id": member.id,
+        "user_id": member.user_id,
+        "name": person.full_name,
+        "company_role": member.role,
+        "department": departments.get(member.id),
+    } for member, person in rows]
+
+
 # ------------------------------------------------------- employee -> projects
 @router.get("/my-assignments")
 def my_assignments(company_id: str,

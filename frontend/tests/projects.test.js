@@ -190,7 +190,8 @@ test("API client covers every project endpoint family", () => {
   const client = read("services/projects.js");
   const fragments = [
     "/dashboard", "/portfolio", "/transition", "/profitability",
-    "/my-assignments", "/employees/", "/cost-centers", "/team",
+    "/my-assignments", "/member-picker", "/employees/",
+    "/cost-centers", "/team",
     "/phases", "/milestones", "/plan", "/documents", "/download",
     "/notes", "/history", "/timeline", "/material-requests",
     "/attachments", "/traceability",
@@ -228,4 +229,19 @@ test("workspace wires all screens and permission-aware tabs", () => {
   assert.ok(workspace.includes("financial ? ["));
   assert.ok(workspace.includes("ConfirmDialog"));
   assert.ok(workspace.includes("allowed_transitions"));
+});
+
+test("member picker + policy cap clearing are wired (Batch 5)", () => {
+  const workspace = read("ProjectsWorkspace.jsx");
+  assert.ok(workspace.includes("getProjectMemberPicker"));
+  assert.ok(!workspace.includes("getCompanyMembers"),
+    "workspace must not use the admin/HR member directory");
+  const shared = read("projects/shared.jsx");
+  assert.ok(shared.includes("member.membership_id"));
+  assert.ok(shared.includes("member.company_role"));
+  const requests = read("projects/ProjectMaterialRequests.jsx");
+  // Clearing max_amount sends explicit null, not an omitted field.
+  assert.ok(requests.includes("max_amount: form.max_amount"));
+  assert.ok(requests.includes("? null : Number(form.max_amount)"));
+  assert.ok(!requests.includes("delete payload.max_amount"));
 });

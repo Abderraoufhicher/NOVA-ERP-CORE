@@ -109,6 +109,10 @@ export const getProjectProfitability = (companyId, projectId) =>
   request(projectPath(companyId, projectId, "/profitability"));
 export const getMyAssignments = (companyId) =>
   request(projectsPath(companyId, "/my-assignments"));
+// Purpose-limited picker (manage/finance/accounts/procurement
+// manager roles); 403 for other roles -> manual-ID fallback in UI.
+export const getProjectMemberPicker = (companyId, params = {}) =>
+  request(projectsPath(companyId, `/member-picker${buildQuery(params)}`));
 export const getEmployeeProjects = (companyId, membershipId) =>
   request(projectsPath(
     companyId, `/employees/${enc(membershipId)}/projects`));

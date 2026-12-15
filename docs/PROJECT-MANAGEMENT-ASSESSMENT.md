@@ -442,3 +442,27 @@ Honest gaps / partial pickers:
 - No Gantt chart; plan is tabular with progress bars and weighted
   progress. No document preview/versioning UI beyond upload,
   download, delete and version label.
+
+## 9. Batch 5 (implemented): gap closure, acceptance, verification
+
+- **Member picker closed:** `GET /projects/member-picker` —
+  tenant-scoped, gated by the central `projects` read matrix plus
+  project-manage/finance/accounts/procurement-manager roles,
+  active members only, minimal fields
+  (membership_id/user_id/name/company_role/department, no email),
+  `q` search + capped `limit`. The frontend workspace now uses it
+  instead of the admin/HR member directory; scoped
+  engineer/employee/warehouse/board/auditor roles get 403 and keep
+  the labelled manual-ID fallback. The general member directory
+  keeps its stricter gating.
+- **Policy cap clearing closed:** the frontend policy form sends
+  explicit `null` for cleared max_amount/project/department/
+  currency (previously `cleanPayload` stripped them, so the old
+  server value survived); the backend already honoured explicit
+  null via `exclude_unset` and now has a permanent test for
+  omit-keeps / null-clears / reset / invalid-cap.
+- **Acceptance E2E:** `tests/test_project_acceptance_e2e.py`
+  (spec 25, 20 steps, real APIs, dummy data) plus
+  `tests/test_project_batch5_gaps.py`. See
+  `docs/PROJECT-MANAGEMENT-REPORT.md` for exact verification
+  results and the honest remaining-gap list.

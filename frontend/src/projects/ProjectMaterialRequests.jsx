@@ -641,20 +641,23 @@ export function ApprovalPolicies({ company, t, userRole, members,
     if (errors.length) {
       action.setError(errors.map((key) => t[key]).join(" | ")); return;
     }
+    // Nullable fields are sent as explicit null when cleared so an
+    // edit can remove a previously set cap/project/department/
+    // currency (cleanPayload would strip them and keep the old
+    // server value). Omitted fields keep their value server-side.
     const payload = {
-      ...cleanPayload({
-        name: form.name, project_id: form.project_id,
-        department: form.department, currency: form.currency,
-        max_amount: form.max_amount === "" ? null
-          : Number(form.max_amount),
-      }),
+      name: form.name.trim(),
+      project_id: form.project_id || null,
+      department: form.department.trim() || null,
+      currency: form.currency.trim() || null,
+      max_amount: form.max_amount === "" || form.max_amount === null
+        ? null : Number(form.max_amount),
       min_amount: Number(form.min_amount || 0),
       allow_over_budget: form.allow_over_budget,
       priority: Number(form.priority || 0),
       is_active: form.is_active,
       levels: form.levels.map((level) => cleanPayload(level)),
     };
-    if (payload.max_amount === undefined) delete payload.max_amount;
     const result = await action.run(() => (editing
       ? updateApprovalPolicy(company.id, editing.id, payload)
       : createApprovalPolicy(company.id, payload)));

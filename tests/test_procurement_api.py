@@ -1876,3 +1876,78 @@ def test_supplier_swift_bic_is_normalized_and_validated(procurement_client):
         json={"name": "Invalid BIC Supplier", "bank_swift_bic": "NOT-A-BIC"},
     )
     assert rejected.status_code == 422
+
+def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    weights = {
+        "price": 40,
+        "delivery": 20,
+        "payment_terms": 10,
+        "delivery_terms": 10,
+        "validity": 10,
+        "completeness": 10,
+    }
+    created = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={"name": "Construction Standard", "weights": weights, "is_default": True},
+    )
+    assert created.status_code == 201, created.text
+    profile = created.json()
+    assert profile["is_default"] is True
+    assert profile["weights"]["price"] == "40"
+
+    listed = client.get(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles"
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["id"] == profile["id"]
+
+    duplicate = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={"name": "Construction Standard", "weights": weights},
+    )
+    assert duplicate.status_code == 409
+
+    second = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={
+            "name": "Fast Delivery",
+            "weights": {**weights, "price": 30, "delivery": 30},
+        },
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    selected = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{second_id}/set-default",
+        json={},
+    )
+    assert selected.status_code == 200
+    rows = client.get(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles"
+    ).json()
+    assert sum(1 for row in rows if row["is_default"]) == 1
+    assert next(row for row in rows if row["is_default"])["id"] == second_id
+
+    updated = client.put(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{second_id}",
+        json={"name": "Fast Delivery Revised"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Fast Delivery Revised"
+
+    other_company = create_company(client)
+    other_rows = client.get(
+        f"/procurement/companies/{other_company['id']}/quotation-scoring-profiles"
+    )
+    assert other_rows.status_code == 200
+    assert other_rows.json() == []
+
+    deleted = client.delete(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{profile['id']}"
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+

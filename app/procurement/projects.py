@@ -371,11 +371,18 @@ def project_cost_summary(
     _project_or_404(db, company_id, project_id)
     if actor.role not in PROJECT_ADMIN_ROLES:
         access = db.scalar(
-            select(ProjectMembership.id).where(
+            select(ProjectMembership.id)
+            .join(
+                CompanyMembership,
+                (CompanyMembership.company_id == ProjectMembership.company_id)
+                & (CompanyMembership.id == ProjectMembership.membership_id),
+            )
+            .where(
                 ProjectMembership.company_id == company_id,
                 ProjectMembership.project_id == project_id,
                 ProjectMembership.membership_id == actor.id,
                 ProjectMembership.is_active.is_(True),
+                CompanyMembership.is_active.is_(True),
             )
         )
         if access is None:

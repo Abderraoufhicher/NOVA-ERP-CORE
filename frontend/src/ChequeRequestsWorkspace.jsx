@@ -256,7 +256,7 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
     event.preventDefault();
     setError("");
     setNotice("");
-    if (!selectedInvoice || !selectedInstallment || !Number(amount) || Number(amount) !== Number(selectedInstallment.amount) || reason.trim().length < 5) {
+    if (!selectedInvoice || !selectedInstallment || !amount || amount !== String(selectedInstallment.amount) || reason.trim().length < 5) {
       setError(t.required);
       return;
     }

@@ -820,6 +820,8 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   const [balances, setBalances] = useState([]);
   const [movements, setMovements] = useState([]);
   const [receipts, setReceipts] = useState([]);
+  const [supplierReturns, setSupplierReturns] = useState([]);
+  const [returnSavingId, setReturnSavingId] = useState("");
   const [valuationBalances, setValuationBalances] = useState([]);
   const [valuationLoading, setValuationLoading] = useState(false);
   const [inventoryReconciliation, setInventoryReconciliation] = useState(null);
@@ -990,6 +992,8 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         purchase_order_item_id: line.id,
         item_id: match?.id || "",
         quantity: "",
+        accepted_quantity: "",
+        rejection_reason: "",
         bin_id: "",
         notes: "",
       };

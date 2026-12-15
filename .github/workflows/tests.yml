@@ -1,0 +1,96 @@
+name: NOVA Automated Tests
+
+on:
+  push:
+    branches:
+      - main
+      - nova-repair
+      - feat/bank-fx-revaluation-implementation
+      - ci/validate-postgres-migrations
+      - fix/central-platform-hardening-20261211
+      - 'integration/**'
+      - integration/alembic-startup-20261213
+      - fix/tenant-context-reconciliation-20261214
+  pull_request:
+    branches:
+      - main
+      - nova-repair
+      - feat/bank-fx-revaluation-implementation
+      - 'integration/**'
+      - fix/complete-schema-metadata-registration-20261214
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run Python Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nova_test
+          POSTGRES_USER: nova_test_user
+          POSTGRES_PASSWORD: nova_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nova_test_user -d nova_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
+      - name: Record tested revision
+        run: git rev-parse HEAD
+
+      - name: Validate PostgreSQL migration chain
+        env:
+          SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
+          DATABASE_URL: "postgresql+psycopg://nova_test_user:nova_test_password@localhost:5432/nova_test"
+        run: |
+          echo "Alembic graph heads before upgrade:"
+          alembic heads
+          echo "Alembic branch points before upgrade:"
+          alembic branches
+          alembic upgrade head
+          alembic current
+          alembic heads
+
+      - name: Run test suite
+        env:
+          SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
+          DATABASE_URL: "sqlite:///./nova-ci.db"
+          PYTHONPATH: ${{ github.workspace }}
+          NOVA_ENABLE_POSTGRES_TESTS: "1"
+          TEST_POSTGRES_URL: "postgresql+psycopg://nova_test_user:nova_test_password@localhost:5432/nova_test"
+          NOVA_TEST_POSTGRES_HOST: "localhost"
+          NOVA_TEST_POSTGRES_DB: "nova_test"
+          NOVA_TEST_POSTGRES_USER: "nova_test_user"
+        run: |
+          python -m pytest -q -rs
+
+      - name: Run privileged isolation tests
+        run: |
+          sudo "$(python -c 'import sys; print(sys.executable)')" -m pytest -q -rs tests/test_developer_runner_worker.py

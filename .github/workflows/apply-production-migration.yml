@@ -1,0 +1,180 @@
+
+name: NOVA Production Database Migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type APPLY to authorize the production database migration"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-production-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Apply email authentication migration
+    if: ${{ inputs.confirmation == 'APPLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repair branch
+        uses: actions/checkout@v5
+        with:
+          ref: nova-repair
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Prepare secure database connection
+        env:
+          NOVA_DATABASE_URL: ${{ secrets.NOVA_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+
+          url = os.environ.get("NOVA_DATABASE_URL", "").strip()
+
+          if not url:
+              raise SystemExit("ERROR: NOVA_DATABASE_URL secret is missing.")
+
+          if url.startswith("postgres://"):
+              url = "postgresql+psycopg://" + url[len("postgres://"):]
+          elif url.startswith("postgresql://"):
+              url = "postgresql+psycopg://" + url[len("postgresql://"):]
+
+          if "sslmode=" not in url:
+              url += ("&" if "?" in url else "?") + "sslmode=require"
+
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("DATABASE_URL=" + url + "\n")
+          PY
+
+      - name: Preflight production schema
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect, text
+
+          engine = create_engine(
+              os.environ["DATABASE_URL"],
+              hide_parameters=True
+          )
+
+          try:
+              with engine.connect() as connection:
+                  inspector = inspect(connection)
+                  tables = set(inspector.get_table_names())
+
+                  if "users" not in tables:
+                      raise SystemExit("Preflight stopped: users table is missing.")
+
+                  if "alembic_version" not in tables:
+                      raise SystemExit("Preflight stopped: alembic_version table is missing.")
+
+                  version = connection.execute(
+                      text("SELECT version_num FROM alembic_version")
+                  ).scalar_one_or_none()
+
+                  if version != "1a345cce3354":
+                      raise SystemExit(
+                          "Preflight stopped: unexpected Alembic revision: "
+                          + str(version)
+                      )
+
+                  user_columns = {
+                      column["name"]
+                      for column in inspector.get_columns("users")
+                  }
+
+                  if "email" in user_columns or "email_verified" in user_columns:
+                      raise SystemExit(
+                          "Preflight stopped: email columns already exist. "
+                          "Manual review required."
+                      )
+
+                  if "auth_action_tokens" in tables:
+                      raise SystemExit(
+                          "Preflight stopped: auth_action_tokens already exists. "
+                          "Manual review required."
+                      )
+
+                  print("PREFLIGHT PASSED")
+                  print("Users table verified.")
+                  print("Current Alembic revision:", version)
+                  print("Email authentication migration is pending.")
+
+          finally:
+              engine.dispose()
+          PY
+
+      - name: Apply email authentication migration
+        run: alembic upgrade head
+
+      - name: Verify production migration
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect, text
+
+          engine = create_engine(
+              os.environ["DATABASE_URL"],
+              hide_parameters=True
+          )
+
+          try:
+              with engine.connect() as connection:
+                  inspector = inspect(connection)
+                  tables = set(inspector.get_table_names())
+
+                  columns = {
+                      column["name"]
+                      for column in inspector.get_columns("users")
+                  }
+
+                  required_columns = {"email", "email_verified"}
+                  missing_columns = required_columns - columns
+
+                  if missing_columns:
+                      raise SystemExit(
+                          "Verification failed. Missing users columns: "
+                          + ", ".join(sorted(missing_columns))
+                      )
+
+                  if "auth_action_tokens" not in tables:
+                      raise SystemExit(
+                          "Verification failed: auth_action_tokens is missing."
+                      )
+
+                  version = connection.execute(
+                      text("SELECT version_num FROM alembic_version")
+                  ).scalar_one()
+
+                  if version != "b7c2e91d4a60":
+                      raise SystemExit(
+                          "Verification failed. Unexpected revision: "
+                          + str(version)
+                      )
+
+                  print("PRODUCTION MIGRATION VERIFIED")
+                  print("users.email: OK")
+                  print("users.email_verified: OK")
+                  print("auth_action_tokens: OK")
+                  print("Alembic revision:", version)
+
+          finally:
+              engine.dispose()
+          PY

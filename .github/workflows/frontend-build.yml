@@ -1,0 +1,59 @@
+
+name: NOVA Frontend Build
+
+on:
+  push:
+    branches:
+      - main
+      - nova-repair
+      - feat/bank-fx-revaluation-implementation
+      - fix/central-platform-hardening-20261211
+      - "fix/**"
+      - "integration/**"
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-build.yml"
+
+  pull_request:
+    branches:
+      - main
+      - nova-repair
+      - feat/bank-fx-revaluation-implementation
+      - fix/central-platform-hardening-20261211
+      - "fix/**"
+      - "integration/**"
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-build.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build React Frontend
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Test frontend API routing
+        run: npm test
+
+      - name: Build frontend
+        run: npm run build

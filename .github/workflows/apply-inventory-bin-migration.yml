@@ -1,0 +1,157 @@
+name: NOVA Inventory Bin Database Migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type APPLY to authorize the production inventory-bin migration"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-production-inventory-bin-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Preflight and apply inventory-bin migration
+    if: ${{ inputs.confirmation == 'APPLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repair branch
+        uses: actions/checkout@v5
+        with:
+          ref: nova-repair
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Prepare secure database connection
+        env:
+          NOVA_DATABASE_URL: ${{ secrets.NOVA_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+
+          url = os.environ.get("NOVA_DATABASE_URL", "").strip()
+          if not url:
+              raise SystemExit("Preflight stopped: NOVA_DATABASE_URL secret is missing.")
+
+          if url.startswith("postgres://"):
+              url = "postgresql+psycopg://" + url[len("postgres://"):]
+          elif url.startswith("postgresql://"):
+              url = "postgresql+psycopg://" + url[len("postgresql://"):]
+
+          if "sslmode=" not in url:
+              url += ("&" if "?" in url else "?") + "sslmode=require"
+
+          with open(os.environ["GITHUB_ENV"], "a") as env_file:
+              env_file.write("DATABASE_URL=" + url + "\n")
+          PY
+
+      - name: Preflight migration graph and production schema
+        run: |
+          python - <<'PY'
+          import os
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+          from alembic.runtime.migration import MigrationContext
+          from sqlalchemy import create_engine, inspect
+
+          target = "ib20261206b"
+          config = Config("alembic.ini")
+          script = ScriptDirectory.from_config(config)
+          heads = script.get_heads()
+          if heads != [target]:
+              raise SystemExit(
+                  "Preflight stopped: expected one Alembic head "
+                  + target + ", found: " + ", ".join(heads)
+              )
+
+          engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
+          try:
+              with engine.connect() as connection:
+                  inspector = inspect(connection)
+                  tables = set(inspector.get_table_names())
+                  required = {"alembic_version", "inventory_warehouses", "inventory_balances", "inventory_movements"}
+                  missing = required - tables
+                  if missing:
+                      raise SystemExit("Preflight stopped; missing tables: " + ", ".join(sorted(missing)))
+
+                  current_heads = MigrationContext.configure(connection).get_current_heads()
+                  if len(current_heads) != 1:
+                      raise SystemExit(
+                          "Preflight stopped: production has multiple/no Alembic heads: "
+                          + ", ".join(current_heads)
+                      )
+
+                  current = current_heads[0]
+                  if current != target:
+                      try:
+                          list(script.iterate_revisions(target, current))
+                      except Exception as exc:
+                          raise SystemExit(
+                              "Preflight stopped: production revision "
+                              + current + " is not an ancestor of " + target + ": " + str(exc)
+                          )
+
+                  print("PREFLIGHT PASSED")
+                  print("Production Alembic revision:", current)
+                  print("Target revision:", target)
+                  print("Required inventory tables exist.")
+          finally:
+              engine.dispose()
+          PY
+
+      - name: Apply inventory-bin migration
+        run: alembic upgrade ib20261206b
+
+      - name: Verify inventory-bin schema
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect, text
+
+          engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
+          try:
+              with engine.connect() as connection:
+                  inspector = inspect(connection)
+                  version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+                  if version != "ib20261206b":
+                      raise SystemExit("Verification failed; Alembic revision is " + str(version))
+
+                  tables = set(inspector.get_table_names())
+                  if "inventory_bins" not in tables:
+                      raise SystemExit("Verification failed; inventory_bins table is missing.")
+
+                  for table in ("inventory_balances", "inventory_movements"):
+                      columns = {c["name"]: c for c in inspector.get_columns(table)}
+                      if "bin_id" not in columns or columns["bin_id"]["nullable"]:
+                          raise SystemExit("Verification failed; " + table + ".bin_id must be NOT NULL.")
+
+                  unique_constraints = inspector.get_unique_constraints("inventory_balances")
+                  unique_columns = {tuple(c.get("column_names") or ()) for c in unique_constraints}
+                  if ("warehouse_id", "item_id", "bin_id") not in unique_columns:
+                      raise SystemExit("Verification failed; bin-level balance unique constraint is missing.")
+
+                  print("INVENTORY BIN MIGRATION VERIFIED")
+                  print("Alembic revision:", version)
+                  print("inventory_bins: OK")
+                  print("inventory_balances.bin_id NOT NULL: OK")
+                  print("inventory_movements.bin_id NOT NULL: OK")
+                  print("warehouse/item/bin unique constraint: OK")
+          finally:
+              engine.dispose()
+          PY

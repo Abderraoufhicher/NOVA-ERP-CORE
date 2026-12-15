@@ -1,0 +1,47 @@
+name: NOVA Migration Graph Validation
+
+on:
+  push:
+    branches:
+      - main
+      - feat/bank-fx-revaluation-implementation
+  pull_request:
+    branches:
+      - main
+      - feat/bank-fx-revaluation-implementation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Alembic revision graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Show migration heads
+        env:
+          SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
+          DATABASE_URL: "sqlite:///./nova-migration-ci.db"
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python -m alembic heads --verbose
+          python -m alembic history --verbose
+      - name: Exercise full migration chain on an isolated SQLite database
+        env:
+          SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
+          DATABASE_URL: "sqlite:///./nova-migration-ci.db"
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python -m alembic upgrade head

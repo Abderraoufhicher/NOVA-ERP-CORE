@@ -1347,6 +1347,19 @@ def upgrade():
     if bind.dialect.name != "postgresql":
         return
     existing = _existing_tables(bind)
+    # The repair DDL below can create manual receipt tables with a composite
+    # FK to inventory_warehouses. Install the referenced key before table DDL.
+    if "inventory_warehouses" in existing:
+        unique_sets = {
+            tuple(item.get("column_names") or ())
+            for item in sa.inspect(bind).get_unique_constraints("inventory_warehouses")
+        }
+        if ("company_id", "id") not in unique_sets:
+            op.create_unique_constraint(
+                "uq_inventory_warehouse_company_id",
+                "inventory_warehouses",
+                ["company_id", "id"],
+            )
     # 1+2: tables and columns.
     for table, spec in _TABLES.items():
         if table not in existing:

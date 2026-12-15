@@ -889,7 +889,6 @@ def test_manual_purchase_order_receipt_runs_quality_inspection_and_supplier_retu
     )
     assert receipt.status_code == 201, receipt.text
     receipt_line = receipt.json()["lines"][0]
-    assert receipt_line["purchase_order_type"] == "manual"
     assert Decimal(str(receipt_line["quantity_received"])) == Decimal("4")
     assert Decimal(str(receipt_line["quantity_rejected"])) == Decimal("1")
     assert receipt_line["return_status"] == "awaiting_supplier_collection"

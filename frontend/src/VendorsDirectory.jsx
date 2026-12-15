@@ -490,6 +490,38 @@ export default function VendorsDirectory({ company, language = "en", currentUser
         <button type="button" disabled={savingOrg || Boolean(supplierEdit) || (detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId))} onClick={async()=>{const reason=window.prompt(t.bankReviewReason);if(!reason?.trim())return;setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"rejected",note:reason.trim()});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.rejectBank}</button>
       </div>}
       {detail.id && <>
+
+        <section className="nv-command" style={{marginTop:12,display:"block"}}>
+          <strong>{t.documents}</strong>
+          <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
+            <select aria-label={t.documentType} value={documentDraft.document_type} onChange={e=>setDocumentDraft(v=>({...v,document_type:e.target.value}))}>
+              <option value="bank_evidence">{t.bankEvidence}</option>
+              <option value="certificate">{t.certificate}</option>
+              <option value="tax_document">{t.taxDocument}</option>
+              <option value="trade_license">{t.tradeLicense}</option>
+              <option value="quality_certificate">{t.qualityCertificate}</option>
+              <option value="other">{t.otherDocument}</option>
+            </select>
+            <input type="date" aria-label={t.expiresOn} value={documentDraft.expires_on} onChange={e=>setDocumentDraft(v=>({...v,expires_on:e.target.value}))}/>
+            <input type="text" maxLength={1000} aria-label={t.documentNotes} placeholder={t.documentNotes} value={documentDraft.notes} onChange={e=>setDocumentDraft(v=>({...v,notes:e.target.value}))}/>
+            <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-label={t.chooseFile} onChange={e=>setDocumentDraft(v=>({...v,file:e.target.files?.[0]||null}))} required/>
+            <button type="submit" disabled={documentSaving || !documentDraft.file}>{documentSaving ? "…" : t.uploadDocument}</button>
+          </form>
+          {documentsLoading ? <p>{t.documentsLoading}</p> : supplierDocuments.length === 0 ? <p>{t.documentEmpty}</p> : supplierDocuments.map(doc => (
+            <div key={doc.id} className="nv-command" style={{justifyContent:"space-between",marginTop:6}}>
+              <span>
+                {t[doc.document_type === "bank_evidence" ? "bankEvidence" : doc.document_type === "certificate" ? "certificate" : doc.document_type === "tax_document" ? "taxDocument" : doc.document_type === "trade_license" ? "tradeLicense" : doc.document_type === "quality_certificate" ? "qualityCertificate" : "otherDocument"]}
+                {" · "}{doc.original_filename}{" · "}{(doc.file_size / 1024).toFixed(1)} KB
+                {doc.expires_on && <span>{" · "}{t.expiresOn}: {doc.expires_on}</span>}
+                {doc.notes && <span>{" · "}{doc.notes}</span>}
+              </span>
+              <div>
+                <button type="button" disabled={documentSaving} onClick={()=>downloadDocument(doc)}>{t.downloadDocument}</button>
+                <button type="button" disabled={documentSaving} onClick={()=>archiveDocument(doc)}>{t.deactivateDocument}</button>
+              </div>
+            </div>
+          ))}
+        </section>
         <div className="nv-command">
           <strong>{t.contacts}</strong>
           <button type="button" onClick={() => openContacts(detail)} disabled={contactsLoading}>{rtl ? "تحديث" : language === "fr" ? "Actualiser" : "Refresh"}</button>

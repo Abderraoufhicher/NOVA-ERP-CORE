@@ -1,7 +1,18 @@
 // Project Management API client (Batch 4). Every method maps to a real
 // backend endpoint in enterprise_projects / project_management /
 // project_material_requests / project_finance. No mock data anywhere.
-import { API_BASE_URL, getToken, fetchWithTimeout } from "./api";
+import { API_BASE_URL, getToken } from "./api";
+
+const API_TIMEOUT_MS = 30000;
+async function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 import { apiErrorMessage } from "./apiErrors.js";
 import { buildQuery } from "./operationsPaths.js";
 

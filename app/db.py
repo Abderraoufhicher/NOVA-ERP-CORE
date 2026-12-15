@@ -19,6 +19,12 @@ def normalize_database_url(url: str) -> str:
     return url
 
 
+def resolve_migration_database_url(runtime_url: str, migration_url: str | None = None) -> str:
+    """Prefer the dedicated migration credential without changing API credentials."""
+    dedicated_url = (migration_url or "").strip()
+    return normalize_database_url(dedicated_url or runtime_url)
+
+
 database_url = normalize_database_url(settings.database_url)
 
 engine = create_engine(

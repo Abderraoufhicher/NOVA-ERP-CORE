@@ -9,6 +9,7 @@ on:
       - feat/bank-fx-revaluation-implementation
       - fix/complete-schema-metadata-registration-20261214
       - integration/nova-complete-unified-20261214
+      - 'fix/**'
     paths:
       - ".github/workflows/test-migrations.yml"
       - "migrations/**"
@@ -19,6 +20,7 @@ on:
       - feat/bank-fx-revaluation-implementation
       - fix/selfhosted-db-role-separation-20261213
       - integration/nova-complete-unified-20261214
+      - 'fix/**'
     paths:
       - ".github/workflows/test-migrations.yml"
       - "migrations/**"
@@ -51,6 +53,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg://nova:nova_ci_password@localhost:5432/nova_migration_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://nova:nova_ci_password@localhost:5432/nova_migration_test
       SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
       PYTHONPATH: ${{ github.workspace }}
 

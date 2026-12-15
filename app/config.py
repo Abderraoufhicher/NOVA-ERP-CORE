@@ -50,9 +50,6 @@ class Settings(BaseSettings):
     # Platform owner receives company registration approval requests.
     nova_platform_owner_email: str | None = None
 
-    # API documentation is disabled by default; enable only in trusted environments.
-    api_docs_enabled: bool = False
-
     # Brevo
     brevo_api_key: str | None = None
 
@@ -134,6 +131,7 @@ class Settings(BaseSettings):
             "https://nova-platform-9imo.onrender.com",
             "https://nova-platform-github-v2.onrender.com",
             "https://nova-erp-core.pages.dev",
+            "https://app.nova-erp.io",
             "https://nova-platform-gitlab-preview.onrender.com",
             "https://nova-design-review-7cg9.onrender.com",
         ]

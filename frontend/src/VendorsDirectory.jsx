@@ -275,7 +275,8 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
       <strong>{rtl ? "إضافة مورد جديد" : language === "fr" ? "Ajouter un fournisseur" : "New vendor"}</strong>
       <div className="nv-command" style={{marginTop:8}}>
         <input placeholder={t.name} value={newDraft.name} onChange={e=>setNewDraft(v=>({...v,name:e.target.value}))}/>
-        <input placeholder={t.account} value={newDraft.supplier_code} onChange={e=>setNewDraft(v=>({...v,supplier_code:e.target.value}))}/>\n        <input placeholder={t.org} value={newDraft.organization_number} onChange={e=>setNewDraft(v=>({...v,organization_number:e.target.value}))}/>
+        <input placeholder={t.account} value={newDraft.supplier_code} onChange={e=>setNewDraft(v=>({...v,supplier_code:e.target.value}))}/>
+        <input placeholder={t.org} value={newDraft.organization_number} onChange={e=>setNewDraft(v=>({...v,organization_number:e.target.value}))}/>
         <input placeholder={t.phone} value={newDraft.phone} onChange={e=>setNewDraft(v=>({...v,phone:e.target.value}))}/>
         <input placeholder={t.email} value={newDraft.email} onChange={e=>setNewDraft(v=>({...v,email:e.target.value}))}/>
         <input placeholder="WhatsApp (+971...)" value={newDraft.whatsapp || ""} onChange={e=>setNewDraft(v=>({...v,whatsapp:e.target.value}))}/>

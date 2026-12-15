@@ -44,3 +44,16 @@ Outlook/Microsoft Graph and WhatsApp Business Cloud API readiness variables
 are already defined in settings and the procurement integration-readiness
 endpoint. This change keeps those integrations unconfigured until credentials
 and provider setup are supplied.
+
+
+## PostgreSQL deployment credentials and migrations
+
+The API and schema migration process must use separate PostgreSQL credentials:
+
+- Set `DATABASE_URL` on the API service to a dedicated runtime login. It must not be a superuser, have `BYPASSRLS`, or inherit either privilege. The API checks this at startup and refuses unsafe credentials.
+- Set `MIGRATION_DATABASE_URL` on the one-shot migration job to the dedicated schema-owner/migration login. The Alembic environment now prefers this variable and falls back to `DATABASE_URL` for existing deployments.
+- The migration job must also provide `DATABASE_URL` and `SECRET_KEY` because application settings and model metadata are loaded while Alembic initializes. In that one-shot job, `DATABASE_URL` may be set to the same migration connection string; it is never copied into the API service.
+- Run `alembic upgrade head` as a one-shot step before promoting/restarting the API. Do not run migrations from every API worker at startup.
+- The API startup check verifies the Alembic heads and registered tables. A mismatch is a deployment/configuration failure, not a reason to disable the check or grant the API role migration privileges.
+
+For Render or another host, configure the migration command as a separate one-shot job using the same API image/build, with `MIGRATION_DATABASE_URL`, `DATABASE_URL`, and `SECRET_KEY` supplied as protected environment variables. Keep the migration job separate from the long-running API service.

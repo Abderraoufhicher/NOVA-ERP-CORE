@@ -322,7 +322,16 @@ def list_project_members(
 ):
     actor = require_membership(company_id, db, user)
     _project_or_404(db, company_id, project_id)
-    _require_project_manager(db, company_id, project_id, actor)
+    membership_access = db.scalar(
+        select(ProjectMembership.id).where(
+            ProjectMembership.company_id == company_id,
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.membership_id == actor.id,
+            ProjectMembership.is_active.is_(True),
+        )
+    )
+    if actor.role not in PROJECT_ADMIN_ROLES and membership_access is None:
+        raise HTTPException(status_code=403, detail="Project membership is required")
     return list(db.scalars(
         select(ProjectMembership).where(
             ProjectMembership.company_id == company_id,

@@ -8,6 +8,7 @@ import {
   getChequeEligibleInvoices,
   getChequeRequests,
   reviewChequeRequest,
+  uploadChequeRequestAttachment,
 } from "./services/api";
 
 const words = {
@@ -25,7 +26,7 @@ const words = {
     noInstallment: "بدون ربط بدفعة محددة",
     reason: "سبب طلب الشيك",
     reasonHint: "اكتب سبب إصدار الشيك أو مرجع الاستحقاق",
-    attachment: "إرفاق PDF أو صورة (اختياري)", attachmentHint: "PDF أو JPG أو PNG أو WEBP — حتى 10 MB", attachmentFailed: "تم إنشاء الطلب، لكن تعذر رفع المرفق.", openAttachment: "تحميل المرفق",
+    attachment: "إرفاق PDF أو صورة (اختياري)", attachmentHint: "PDF أو JPG أو PNG أو WEBP — حتى 10 MB", attachmentFailed: "تم إنشاء الطلب، لكن تعذر رفع المرفق.", attachmentUploaded: "تم رفع المرفق بنجاح.", attachAgain: "إضافة مرفق", openAttachment: "تحميل المرفق",
     submit: "إرسال لمدير المشتريات",
     refresh: "تحديث",
     loading: "جارٍ تحميل الطلبات...",
@@ -78,7 +79,7 @@ const words = {
     noInstallment: "Sans échéance spécifique",
     reason: "Motif",
     reasonHint: "Motif du chèque ou référence d'échéance",
-    attachment: "Joindre un PDF ou une image (facultatif)", attachmentHint: "PDF, JPG, PNG ou WEBP — 10 Mo maximum", attachmentFailed: "La demande a été créée, mais le fichier n'a pas pu être téléversé.", openAttachment: "Télécharger la pièce jointe",
+    attachment: "Joindre un PDF ou une image (facultatif)", attachmentHint: "PDF, JPG, PNG ou WEBP — 10 Mo maximum", attachmentFailed: "La demande a été créée, mais le fichier n'a pas pu être téléversé.", attachmentUploaded: "Pièce jointe téléversée.", attachAgain: "Ajouter une pièce jointe", openAttachment: "Télécharger la pièce jointe",
     submit: "Soumettre au responsable des achats",
     refresh: "Actualiser",
     loading: "Chargement...",
@@ -131,7 +132,7 @@ const words = {
     noInstallment: "No specific installment",
     reason: "Request reason",
     reasonHint: "Explain the cheque request or payment due",
-    attachment: "Attach PDF or image (optional)", attachmentHint: "PDF, JPG, PNG or WEBP — up to 10 MB", attachmentFailed: "The request was created, but its attachment could not be uploaded.", openAttachment: "Download attachment",
+    attachment: "Attach PDF or image (optional)", attachmentHint: "PDF, JPG, PNG or WEBP — up to 10 MB", attachmentFailed: "The request was created, but its attachment could not be uploaded.", attachmentUploaded: "Attachment uploaded.", attachAgain: "Add attachment", openAttachment: "Download attachment",
     submit: "Submit to procurement manager",
     refresh: "Refresh",
     loading: "Loading requests...",
@@ -186,7 +187,7 @@ const statusText = (status, t) => ({
   executed: t.executed,
 }[status] || status || "—");
 
-export default function ChequeRequestsWorkspace({ company, language = "ar", userRole = "viewer" }) {
+export default function ChequeRequestsWorkspace({ company, language = "ar", userRole = "viewer", currentUserId }) {
   const canCreate = ["company_admin", "procurement_manager", "procurement_user"].includes(userRole);
   const canApprove = ["company_admin", "procurement_manager"].includes(userRole);
   const canExecute = ["company_admin", "accounts_manager", "accounts_clerk"].includes(userRole);
@@ -293,6 +294,22 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
       } else {
         setError(err.message || t.error);
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadAttachment(request, file) {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await uploadChequeRequestAttachment(company.id, request.id, file);
+      setNotice(t.attachmentUploaded);
+      await load();
+    } catch (err) {
+      setError(err.message || t.error);
     } finally {
       setBusy(false);
     }
@@ -447,6 +464,7 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
                   <button type="button" className="primary" disabled={busy} onClick={() => execute(item)}><Check size={13}/>{t.execute}</button>
                 </div>}
                 {item.attachment && <button type="button" onClick={() => downloadAttachment(item)}><Download size={13}/>{t.openAttachment}</button>}
+                {currentUserId && item.created_by === currentUserId && item.status === "pending_procurement_approval" && !item.attachment && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: busy ? "wait" : "pointer" }}><Paperclip size={13}/>{t.attachAgain}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" disabled={busy} style={{ display: "none" }} onChange={(event) => uploadAttachment(item, event.target.files?.[0])}/></label>}
                 {item.status === "rejected" && <span>{item.review_note || "—"}</span>}
                 {item.status === "executed" && <span>{item.execution_note || "—"}</span>}
               </td>

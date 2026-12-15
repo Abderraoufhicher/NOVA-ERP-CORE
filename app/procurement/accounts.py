@@ -1142,7 +1142,10 @@ async def upload_invoice(
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
                 raise HTTPException(422, "Invoice line details are not valid JSON") from exc
             _persist_invoice_lines(db, company_id, row, parsed_lines)
-            _refresh_match(db, row)
+        # Always refresh cumulative PO matching, including invoices uploaded
+        # without line details. This applies the PO lock and prevents a newly
+        # uploaded invoice from being shown as fully matched on header totals alone.
+        _refresh_match(db, row)
         db.commit()
     except IntegrityError as exc:
         db.rollback()

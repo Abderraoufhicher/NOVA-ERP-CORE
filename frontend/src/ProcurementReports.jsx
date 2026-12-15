@@ -18,7 +18,7 @@ const copy = {
     barTitle: "حجم المشتريات حسب الصنف (بالكمية)", pieTitle: "توزيع الكميات حسب الصنف",
     export: "تصدير CSV", print: "طباعة التقرير", currencyNote: "تُعرض القيم منفصلة حسب العملة ولا يتم جمع عملات مختلفة.",
     uncategorized: "غير مصنف",
-    apOutstanding: "الرصيد المستحق للموردين", apPendingLedger: "دفعات بانتظار الترحيل", apAging: "أعمار الذمم الدائنة", apAsOf: "كما في تاريخ", apCurrency: "العملة", apBucket: "فترة الاستحقاق", apCount: "عدد الاستحقاقات", bucketCurrent: "غير مستحق", bucket1_30: "1–30 يوماً", bucket31_60: "31–60 يوماً", bucket61_90: "61–90 يوماً", bucketOver90: "أكثر من 90 يوماً", bucketUnscheduled: "دون جدول سداد",
+    apOutstanding: "الرصيد المستحق للموردين", apPendingLedger: "دفعات بانتظار الترحيل", apAging: "أعمار الذمم الدائنة", apAsOf: "كما في تاريخ", apCurrency: "العملة", apBucket: "فترة الاستحقاق", apCount: "عدد الاستحقاقات", bucketCurrent: "غير مستحق", bucket1_30: "1–30 يوماً", bucket31_60: "31–60 يوماً", bucket61_90: "61–90 يوماً", bucketOver90: "أكثر من 90 يوماً", bucketUnscheduled: "دون جدول سداد", supplierPerformance: "مؤشرات أداء الموردين", deliveryRate: "نسبة التسليم في الموعد", evaluatedOrders: "أوامر قابلة للتقييم", lateDeliveries: "تسليمات متأخرة", reviewedInvoices: "فواتير احتاجت مراجعة إدارية", supplierName: "المورد", noDeliveryData: "لا توجد بيانات موعد تسليم كافية للتقييم.",
     receipts: "استلامات البضائع المرحلة", receivedQuantity: "الكمية المستلمة", approvedInvoices: "فواتير الموردين المعتمدة", invoiceValue: "قيمة الفواتير المعتمدة", reconciliationNote: "تُعرض التزامات أوامر الشراء واستلامات البضائع وفواتير الموردين المعتمدة كلٌ على حدة، ولا تُجمع معاً.",
   },
   en: {
@@ -31,7 +31,7 @@ const copy = {
     barTitle: "Purchase volume by category (quantity)", pieTitle: "Quantity distribution by category",
     export: "Export CSV", print: "Print report", currencyNote: "Values remain separated by currency; different currencies are never added together.",
     uncategorized: "Uncategorized",
-    apOutstanding: "Supplier AP outstanding", apPendingLedger: "Payments awaiting ledger posting", apAging: "Accounts payable aging", apAsOf: "As of", apCurrency: "Currency", apBucket: "Aging bucket", apCount: "Due items", bucketCurrent: "Current", bucket1_30: "1–30 days", bucket31_60: "31–60 days", bucket61_90: "61–90 days", bucketOver90: "Over 90 days", bucketUnscheduled: "Unscheduled",
+    apOutstanding: "Supplier AP outstanding", apPendingLedger: "Payments awaiting ledger posting", apAging: "Accounts payable aging", apAsOf: "As of", apCurrency: "Currency", apBucket: "Aging bucket", apCount: "Due items", bucketCurrent: "Current", bucket1_30: "1–30 days", bucket31_60: "31–60 days", bucket61_90: "61–90 days", bucketOver90: "Over 90 days", bucketUnscheduled: "Unscheduled", supplierPerformance: "Supplier performance indicators", deliveryRate: "On-time delivery rate", evaluatedOrders: "Evaluable orders", lateDeliveries: "Late deliveries", reviewedInvoices: "Invoices requiring manager review", supplierName: "Supplier", noDeliveryData: "No sufficient promised-delivery data is available for evaluation.",
     receipts: "Posted goods receipts", receivedQuantity: "Received quantity", approvedInvoices: "Approved supplier invoices", invoiceValue: "Approved invoice value", reconciliationNote: "Purchase order values, posted goods receipts, and approved supplier invoices are shown separately and are never added together.",
   },
   fr: {
@@ -42,7 +42,7 @@ const copy = {
     empty: "Aucun bon émis ne correspond aux filtres.", noData: "Données insuffisantes pour ce graphique.",
     error: "Impossible de charger le rapport.", barTitle: "Volume par catégorie (quantité)",
     pieTitle: "Répartition des quantités", export: "Exporter CSV", print: "Imprimer",
-    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé", apOutstanding: "Dettes fournisseurs restantes", apPendingLedger: "Paiements en attente de comptabilisation", apAging: "Ancienneté des dettes fournisseurs", apAsOf: "Au", apCurrency: "Devise", apBucket: "Échéance", apCount: "Échéances", bucketCurrent: "Non échue", bucket1_30: "1–30 jours", bucket31_60: "31–60 jours", bucket61_90: "61–90 jours", bucketOver90: "Plus de 90 jours", bucketUnscheduled: "Non planifiée", receipts: "Réceptions de marchandises validées", receivedQuantity: "Quantité reçue", approvedInvoices: "Factures fournisseurs approuvées", invoiceValue: "Valeur des factures approuvées", reconciliationNote: "Les commandes, les réceptions validées et les factures approuvées sont présentées séparément et ne sont jamais additionnées.",
+    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé", apOutstanding: "Dettes fournisseurs restantes", apPendingLedger: "Paiements en attente de comptabilisation", apAging: "Ancienneté des dettes fournisseurs", apAsOf: "Au", apCurrency: "Devise", apBucket: "Échéance", apCount: "Échéances", bucketCurrent: "Non échue", bucket1_30: "1–30 jours", bucket31_60: "31–60 jours", bucket61_90: "61–90 jours", bucketOver90: "Plus de 90 jours", bucketUnscheduled: "Non planifiée", supplierPerformance: "Indicateurs de performance fournisseur", deliveryRate: "Taux de livraison à temps", evaluatedOrders: "Commandes évaluables", lateDeliveries: "Livraisons en retard", reviewedInvoices: "Factures ayant nécessité une revue", supplierName: "Fournisseur", noDeliveryData: "Données de délai promises insuffisantes pour evaluer.", receipts: "Réceptions de marchandises validées", receivedQuantity: "Quantité reçue", approvedInvoices: "Factures fournisseurs approuvées", invoiceValue: "Valeur des factures approuvées", reconciliationNote: "Les commandes, les réceptions validées et les factures approuvées sont présentées séparément et ne sont jamais additionnées.",
   },
 };
 
@@ -182,6 +182,59 @@ export default function ProcurementReports({ company, language = "ar" }) {
     });
     return { outstanding, pendingLedger, buckets: Object.values(buckets).sort((a,b) => a.currency.localeCompare(b.currency) || a.bucket.localeCompare(b.bucket)) };
   }, [payableAging, supplierId, company?.currency]);
+
+  const supplierPerformance = useMemo(() => {
+    const receiptGroups = new Map();
+    filteredReceipts.filter(row => String(row.status || "").toLowerCase() === "posted").forEach(row => {
+      const key = String(row.purchase_order_type || "rfq") + ":" + String(row.purchase_order_id);
+      if (!receiptGroups.has(key)) receiptGroups.set(key, []);
+      receiptGroups.get(key).push(row);
+    });
+    const metrics = new Map();
+    const ensure = (supplierId, name) => {
+      const key = String(supplierId || "unknown");
+      if (!metrics.has(key)) metrics.set(key, {
+        supplierId: key, name: name || suppliers.find(s => String(s.id) === key)?.name || key,
+        issued: 0, received: 0, evaluated: 0, onTime: 0, late: 0, lateDays: 0, reviewedInvoices: 0,
+      });
+      return metrics.get(key);
+    };
+    filteredOrders.forEach(order => {
+      const status = getStatus(order);
+      if (!["issued", "received"].includes(status)) return;
+      const row = ensure(order.supplier_id || order.vendor_id, order.supplier_name_snapshot || order.supplier_name);
+      row.issued += 1;
+      if (status !== "received") return;
+      row.received += 1;
+      const leadDays = Number(order.delivery_days_snapshot);
+      const issuedAt = order.issued_at || order.created_at;
+      if (!Number.isFinite(leadDays) || leadDays < 0 || !issuedAt) return;
+      const receiptKey = String(order.report_source || "rfq") + ":" + String(order.id);
+      const receiptRows = receiptGroups.get(receiptKey) || [];
+      if (!receiptRows.length) return;
+      const finalReceiptDate = receiptRows.reduce((latest, receipt) => {
+        const value = String(receipt.received_at || "").slice(0,10);
+        return value && value > latest ? value : latest;
+      }, "");
+      const issuedDate = new Date(issuedAt);
+      if (Number.isNaN(issuedDate.getTime())) return;
+      issuedDate.setUTCDate(issuedDate.getUTCDate() + leadDays);
+      const dueDate = issuedDate.toISOString().slice(0,10);
+      if (!finalReceiptDate) return;
+      row.evaluated += 1;
+      if (finalReceiptDate <= dueDate) row.onTime += 1;
+      else {
+        row.late += 1;
+        row.lateDays += Math.max(0, Math.round((Date.parse(finalReceiptDate + "T00:00:00Z") - Date.parse(dueDate + "T00:00:00Z")) / 86400000));
+      }
+    });
+    filteredApprovedInvoices.forEach(invoice => {
+      if (!["po_only", "price_variance"].includes(String(invoice.match_status || ""))) return;
+      const row = ensure(invoice.supplier_id, invoice.supplier_name);
+      row.reviewedInvoices += 1;
+    });
+    return [...metrics.values()].sort((a,b) => b.evaluated - a.evaluated || b.issued - a.issued || a.name.localeCompare(b.name));
+  }, [filteredReceipts, filteredOrders, filteredApprovedInvoices, suppliers]);
 
   const catalogById = useMemo(() => new Map(catalogItems.map(item => [String(item.id), item])), [catalogItems]);
   const catalogByNo = useMemo(() => new Map(catalogItems.map(item => [String(item.item_no || "").toLowerCase(), item])), [catalogItems]);
@@ -348,6 +401,13 @@ export default function ProcurementReports({ company, language = "ar" }) {
               <tbody>{payableAgingSummary.buckets.length ? payableAgingSummary.buckets.map(row=><tr key={row.currency+":"+row.bucket}><td>{row.currency}</td><td>{t["bucket" + (row.bucket === "1_30" ? "1_30" : row.bucket === "31_60" ? "31_60" : row.bucket === "61_90" ? "61_90" : row.bucket === "over_90" ? "Over90" : row.bucket === "unscheduled" ? "Unscheduled" : "Current")] || row.bucket}</td><td>{row.amount.toLocaleString(undefined,{maximumFractionDigits:2})} {row.currency}</td><td>{row.count.toLocaleString()}</td></tr>) : <tr><td colSpan="4" className="nova-proc-report-empty">{t.empty}</td></tr>}</tbody>
             </table></div>
             <p className="nova-proc-report-note">{t.reconciliationNote}</p>
+          </section>
+          <section className="nova-proc-report-panel" aria-label={t.supplierPerformance}>
+            <h3>{t.supplierPerformance}</h3>
+            <div className="nova-proc-table-wrap"><table><thead><tr><th>{t.supplierName}</th><th>{t.orders}</th><th>{t.evaluatedOrders}</th><th>{t.deliveryRate}</th><th>{t.lateDeliveries}</th><th>{t.reviewedInvoices}</th></tr></thead>
+              <tbody>{supplierPerformance.length ? supplierPerformance.map(row=><tr key={row.supplierId}><td>{row.name}</td><td>{row.issued.toLocaleString()}</td><td>{row.evaluated.toLocaleString()}</td><td>{row.evaluated ? ((row.onTime / row.evaluated) * 100).toFixed(1) + "%" : "—"}</td><td>{row.late.toLocaleString()}{row.late ? " · " + (row.lateDays / row.late).toFixed(1) + " days avg" : ""}</td><td>{row.reviewedInvoices.toLocaleString()}</td></tr>) : <tr><td colSpan="6" className="nova-proc-report-empty">{t.noDeliveryData}</td></tr>}</tbody>
+            </table></div>
+            <p className="nova-proc-report-note">{t.noDeliveryData}</p>
           </section>
         </>}
       </section>

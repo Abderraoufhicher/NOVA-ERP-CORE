@@ -1,0 +1,259 @@
+/* NOVA design system — application shell.
+ *
+ * Imported last (see main.jsx) so it consolidates the eight legacy
+ * sheets instead of competing with them: it re-states the shell
+ * geometry those sheets converged on, in token terms and with logical
+ * properties, and fixes the defects listed inline. The
+ * `html body #root .app-shell` prefix matches the specificity of the
+ * final legacy overrides (nova-operations-ui.css); being later in the
+ * cascade, equal-specificity rules here win. !important is used only
+ * where the legacy rule it replaces also used it.
+ */
+
+/* --- Base ---------------------------------------------------------- */
+html body #root .app-shell {
+  font-family: var(--ds-font-sans);
+  color: var(--ds-color-text);
+}
+html body #root .app-shell[dir="rtl"],
+html body #root .app-shell:has([dir="rtl"]) {
+  font-family: var(--ds-font-sans-rtl);
+}
+html body #root .app-shell *,
+html body #root .app-shell *::before,
+html body #root .app-shell *::after {
+  box-sizing: border-box;
+}
+html body #root .app-shell :is(img, svg, video) {
+  max-width: 100%;
+}
+
+/* Visible keyboard focus everywhere in the shell. Legacy sheets set
+   outline:none on some controls; :focus-visible must always show. */
+html body #root .app-shell :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ds-color-focus) !important;
+  outline-offset: 2px;
+  box-shadow: var(--ds-focus-ring);
+}
+
+/* --- Topbar -------------------------------------------------------- */
+html body #root .app-shell .topbar {
+  min-height: var(--ds-topbar-height) !important;
+  gap: var(--ds-space-3);
+  padding-inline: var(--ds-space-5) !important;
+}
+/* Defect: legacy CSS injects a second "NOVA" wordmark via
+   .topbar::before while App.jsx already renders .brand, so the
+   topbar showed the name twice and squeezed the language/user
+   controls. Keep the real DOM brand (accessible name) only. */
+html body #root .app-shell .topbar:has(.brand)::before {
+  content: none !important;
+  display: none !important;
+}
+html body #root .app-shell:has(.nova-company-layout) .topbar .brand-name {
+  color: var(--ds-color-topbar-text);
+}
+/* Defect (local staging E2E): nova-operations-ui.css sets the user
+   trigger to near-white text (#f8fafc) on a dark chip, but later
+   legacy sheets override its background to white/var(--surface)
+   without the color, leaving the signed-in user's name white on
+   white. Pair the trigger with the surface/text tokens (which flip
+   together in dark mode). */
+html body #root .app-shell .nova-user-trigger {
+  color: var(--ds-color-text) !important;
+  background: var(--ds-color-surface) !important;
+}
+
+/* --- Company page header ------------------------------------------- */
+html body #root .app-shell .nova-company-header {
+  min-height: var(--ds-company-header-height) !important;
+  gap: var(--ds-space-3) !important;
+  padding-block: var(--ds-space-3) !important;
+  padding-inline: var(--ds-space-5) !important;
+}
+html body #root .app-shell .nova-company-heading {
+  min-width: 0;
+}
+html body #root .app-shell .nova-company-heading h2 {
+  overflow-wrap: anywhere;
+}
+html body #root .app-shell .nova-company-heading p {
+  color: var(--ds-color-text-muted) !important;
+}
+html body #root .app-shell .nova-company-header-actions {
+  margin-inline-start: auto;
+}
+
+/* --- Layout / sidebar ---------------------------------------------- */
+html body #root .app-shell .nova-company-layout {
+  /* Defect: nova-redesign.css forces direction:ltr on the layout and
+     sidebar, so in Arabic the sidebar stayed on the left and item
+     text aligned against the reading direction. Inherit direction;
+     the grid then mirrors with logical order. */
+  direction: inherit !important;
+  grid-template-columns: var(--ds-sidebar-width) minmax(0, 1fr) !important;
+}
+html body #root .app-shell .nova-company-sidebar {
+  direction: inherit !important;
+  border-inline-end: 1px solid var(--ds-color-border) !important;
+  background: var(--ds-color-surface-sidebar) !important;
+  color: var(--ds-color-text) !important;
+  scrollbar-gutter: stable;
+}
+html body #root .app-shell .nova-sidebar-caption {
+  color: var(--ds-color-text-muted) !important;
+}
+html body #root .app-shell .nova-sidebar-item {
+  min-height: var(--ds-touch-target) !important;
+  border-radius: var(--ds-radius-md) !important;
+  text-align: start !important;
+}
+html body #root .app-shell .nova-sidebar-item.active {
+  color: var(--ds-color-accent-strong) !important;
+  background: var(--ds-color-accent-soft) !important;
+  /* Active marker on the inline-start edge (mirrors in RTL); legacy
+     used border-left, which pointed the wrong way in Arabic. */
+  box-shadow: inset 3px 0 0 var(--ds-color-accent);
+}
+html body #root .app-shell[dir="rtl"] .nova-sidebar-item.active,
+html body #root .app-shell .nova-company[dir="rtl"] .nova-sidebar-item.active {
+  box-shadow: inset -3px 0 0 var(--ds-color-accent);
+}
+html body #root .app-shell .nova-sidebar-favorite {
+  flex: 0 0 auto;
+  min-width: 32px;
+  min-height: var(--ds-touch-target);
+  border-radius: var(--ds-radius-sm);
+}
+
+/* Defect: the desktop collapse toggle was display:none in the final
+   legacy layer and .sidebar-collapsed changed nothing, so the button
+   (and its state) was dead UI. Restore a working icon rail. */
+@media (min-width: 761px) {
+  html body #root .app-shell .nova-desktop-sidebar-toggle {
+    /* Defect: nova-operations-ui.css pins this button position:fixed
+       at left:8px/top:5px for an old dark topbar. The header's
+       backdrop-filter makes it the containing block, so the toggle
+       anchored to the header corner and overlapped the company icon
+       in LTR and the refresh button in RTL. Keep it in flow. */
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--ds-color-border);
+    border-radius: var(--ds-radius-md);
+    color: var(--ds-color-text-muted);
+    background: var(--ds-color-surface);
+    cursor: pointer;
+  }
+  html body #root .app-shell .nova-company-layout.sidebar-collapsed {
+    grid-template-columns: var(--ds-sidebar-width-collapsed) minmax(0, 1fr) !important;
+  }
+  html body #root .app-shell .sidebar-collapsed .nova-company-sidebar {
+    padding-inline: var(--ds-space-2) !important;
+  }
+  html body #root .app-shell .sidebar-collapsed .nova-sidebar-caption,
+  html body #root .app-shell .sidebar-collapsed .nova-sidebar-item > span,
+  html body #root .app-shell .sidebar-collapsed .nova-sidebar-favorite {
+    display: none !important;
+  }
+  html body #root .app-shell .sidebar-collapsed .nova-sidebar-item {
+    justify-content: center !important;
+    padding-inline: 0 !important;
+  }
+}
+
+/* --- Content / page header ------------------------------------------ */
+html body #root .app-shell .nova-company-content {
+  min-width: 0 !important;
+  padding-inline: var(--ds-content-padding-inline) !important;
+  color: var(--ds-color-text) !important;
+  overflow-wrap: anywhere;
+}
+html body #root .app-shell .nova-company-content :is(h1, .page-title, .section-title) {
+  color: var(--ds-color-text-strong) !important;
+  font-size: var(--ds-text-2xl) !important;
+  line-height: var(--ds-leading-tight) !important;
+}
+
+/* --- Mobile: drawer + bottom nav ------------------------------------ */
+@media (max-width: 1100px) and (min-width: 761px) {
+  html body #root .app-shell .nova-company-layout:not(.sidebar-collapsed) {
+    grid-template-columns: var(--ds-sidebar-width-compact) minmax(0, 1fr) !important;
+  }
+}
+@media (max-width: 760px) {
+  html body #root .app-shell .topbar {
+    padding-inline: var(--ds-space-3) !important;
+  }
+  html body #root .app-shell .nova-company-header {
+    padding-inline: var(--ds-space-3) !important;
+  }
+  /* Defect: the fixed drawer had top/bottom but no inline inset, so
+     its horizontal position fell back to the static position and
+     differed between RTL/LTR. Anchor it to the inline-start edge. */
+  html body #root .app-shell .nova-company-sidebar {
+    inset-inline-start: 0 !important;
+    inset-inline-end: auto !important;
+    z-index: var(--ds-z-drawer) !important;
+  }
+  html body #root .app-shell .nova-sidebar-backdrop {
+    z-index: var(--ds-z-drawer-backdrop) !important;
+  }
+  /* Five items (dashboard/copilot/orders/agents/more); the component
+     <style> block said repeat(4), wrapping "more" onto a second row. */
+  html body #root .app-shell .nova-mobile-nav {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    z-index: var(--ds-z-mobile-nav) !important;
+    background: var(--ds-color-surface) !important;
+    border-top: 1px solid var(--ds-color-border) !important;
+  }
+  html body #root .app-shell .nova-mobile-item {
+    min-height: 52px !important;
+    color: var(--ds-color-text-muted) !important;
+  }
+  html body #root .app-shell .nova-mobile-item.active {
+    color: var(--ds-color-accent-strong) !important;
+    background: var(--ds-color-accent-soft) !important;
+  }
+  html body #root .app-shell .nova-company-content {
+    /* Clear the fixed bottom nav. */
+    padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/* --- Dark shell surfaces ----------------------------------------------
+   Legacy final layers hard-code #fff workspace backgrounds, overriding
+   the index.css dark theme; re-apply token surfaces in dark mode. */
+html body #root .app-shell.dark .nova-company,
+html body #root .app-shell.dark .nova-company-layout,
+html body #root .app-shell.dark .nova-company-header,
+html body #root .app-shell.dark .nova-company-content {
+  background: var(--ds-color-bg) !important;
+  color: var(--ds-color-text) !important;
+}
+html body #root .app-shell.dark .nova-company-heading h2 {
+  color: var(--ds-color-text-strong) !important;
+}
+html body #root .app-shell.dark .nova-sidebar-item {
+  color: var(--ds-color-text) !important;
+}
+html body #root .app-shell.dark .nova-sidebar-item:hover {
+  background: var(--ds-color-surface-muted) !important;
+  color: var(--ds-color-accent-strong) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body #root .app-shell *,
+  html body #root .app-shell *::before,
+  html body #root .app-shell *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -52,7 +52,7 @@ def upgrade():
                 sa.Column(
                     name,
                     column_type,
-                    sa.ForeignKey("users.id"),
+                    sa.ForeignKey("users.id", ondelete="SET NULL"),
                     nullable=nullable,
                 ),
             )

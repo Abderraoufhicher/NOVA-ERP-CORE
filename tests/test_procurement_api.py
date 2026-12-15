@@ -1970,3 +1970,58 @@ def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procuremen
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
 
+
+
+def test_supplier_bank_verification_requires_authorized_review_and_resets_on_change(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    created = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={
+            "name": "Bank Review Supplier",
+            "bank_name": "Example Bank",
+            "bank_account_holder": "Bank Review Supplier LLC",
+            "bank_iban_last4": "4321",
+            "bank_swift_bic": "EXAMPLED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    supplier = created.json()
+    endpoint = (
+        f"/procurement/companies/{company['id']}/suppliers/"
+        f"{supplier['id']}/bank-verification"
+    )
+
+    missing_details = client.post(endpoint, json={"status": "verified"})
+    assert missing_details.status_code == 200
+
+    verified = missing_details.json()
+    assert verified["bank_verification_status"] == "verified"
+    assert verified["bank_reviewed_at"] is not None
+    assert verified["bank_reviewed_by"] == user_one.id
+
+    changed = client.patch(
+        supplier_url(company["id"], supplier["id"]),
+        json={"bank_iban_last4": "9876"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["bank_verification_status"] == "unverified"
+    assert changed.json()["bank_reviewed_at"] is None
+    assert changed.json()["bank_reviewed_by"] is None
+
+    missing_reason = client.post(endpoint, json={"status": "rejected"})
+    assert missing_reason.status_code == 422
+
+    rejected = client.post(
+        endpoint,
+        json={"status": "rejected", "note": "Bank letter does not match supplier legal name"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["bank_verification_status"] == "rejected"
+    assert rejected.json()["bank_verification_note"] == "Bank letter does not match supplier legal name"
+    assert rejected.json()["bank_reviewed_by"] == user_one.id
+
+    add_membership(active_user, company["id"], user_two.id, "procurement_user")
+    active_user["user"] = user_two
+    forbidden = client.post(endpoint, json={"status": "verified"})
+    assert forbidden.status_code == 403

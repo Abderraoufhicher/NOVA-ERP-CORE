@@ -1859,3 +1859,20 @@ def test_supplier_master_profile_rejects_invalid_masked_iban_suffix(procurement_
         json={"name": "Invalid Bank Supplier", "bank_iban_last4": "12AB"},
     )
     assert response.status_code == 422
+
+
+def test_supplier_swift_bic_is_normalized_and_validated(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    accepted = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Lowercase BIC Supplier", "bank_swift_bic": "exampLed"},
+    )
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["bank_swift_bic"] == "EXAMPLED"
+
+    rejected = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Invalid BIC Supplier", "bank_swift_bic": "NOT-A-BIC"},
+    )
+    assert rejected.status_code == 422

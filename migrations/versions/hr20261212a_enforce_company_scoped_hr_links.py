@@ -390,7 +390,9 @@ def downgrade():
             "procurement_suppliers",
             type_="unique",
         )
-    # Keep the invoice/installment and invoice-line composite keys: existing
+    # Keep company-scoped invoice and manual-PO parent keys: existing
+    # invoice-line/payment and manual-PO-item composite FKs depend on them.
+    # They are intentionally retained on downgrade rather than CASCADE-dropped.
     # accounts_invoice_lines and accounts_installment_payments FKs still
     # reference the company-scoped invoice key. These keys remain valid and
     # are intentionally retained on downgrade.
@@ -398,7 +400,6 @@ def downgrade():
     # Dropping this key would make the rollback fail and weaken the schema.
     for table, columns, name in (
         ("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id"),
-        ("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id"),
     ):
         if table in _tables(bind) and _has_unique(bind, table, columns):
             op.drop_constraint(name, table, type_="unique")

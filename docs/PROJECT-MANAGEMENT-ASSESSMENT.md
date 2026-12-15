@@ -1,0 +1,246 @@
+# Project Management — Assessment and Batch 1 Design
+
+Date: 2026-12-15 · Branch: `feat/project-management-enterprise-20261215`
+Baseline: `3a972e8` (migration head `cs20261213a`, 177 forced-RLS tenant tables)
+Status: Phase 1 audit + Batch 1 (backend core). No production, main-merge,
+production-migration, or production-data action is authorized or performed.
+
+## 1. What already exists (audited, to be reused — not duplicated)
+
+### Projects (enterprise batch 4)
+- `app/procurement/project_models.py`: `Project` (`projects`), `CostCenter`,
+  `ProjectCostCenter`. Project already has: unique `project_code` per company
+  (DB unique constraint), name/description, `manager_user_id` (validated as an
+  active company member in the API), optional AR `customer_id` (composite
+  tenant FK to `ar_customers`), status
+  `tender|planned|active|on_hold|completed|cancelled`, planned
+  `start_date`/`end_date`, `contract_value`, `approved_budget`, `currency`,
+  `completion_percent`, `tender_reference`, cost-center links, audit fields.
+- `app/procurement/enterprise_projects.py` (prefix
+  `/procurement/companies/{company_id}/projects`): cost-center CRUD, project
+  create/list/dashboard/detail/profitability/patch/delete, supplier purchase
+  history. Central permission matrix (`projects` module); `project_manager`
+  scoped to own (managed) projects with 404-not-403; profitability restricted
+  to admin/GM/finance/board/auditor; delete blocked when documents link.
+- Structured `project_id` (composite tenant FK, `validate_project_id`) already
+  exists on: purchase requests, both purchase-order tables (RFQ + manual),
+  AP invoices, sales orders, GL journal lines, fixed assets, supplier
+  advances. Free-text `project_name`/`project_reference`/`cost_center` on
+  RFQ/PO are history and are never backfilled from.
+- Cost stages already computed in `project_costs()` (see §4).
+- Frontend: `frontend/src/ProjectsWorkspace.jsx` (dashboard table, create
+  form posting `status:"active"`, detail/documents-from-costs view, ar/en/fr
+  labels). No team/phase/milestone/document/note UI.
+
+### Procurement chain (reuse for later batches)
+- PR: `PurchaseRequest`/`PurchaseRequestItem` (`project_id`, department,
+  priority, required date; item quantity/unit/estimated price/currency);
+  submit/approve/reject endpoints in `app/procurement/router.py`.
+- RFQ: `ProcurementRFQ`/items/suppliers, quotations + items
+  (`app/procurement/models.py`, `rfq_router.py`); RFQ items bind to source PR
+  items; RFQ header carries free-text project/cost-center only.
+- Award: `ProcurementAwardDecision` + audit (`award_models.py`, `awards.py`),
+  approval workflow, `can_approve_awards` membership flag.
+- PO: two tables — RFQ/award PO (`purchase_orders.py`) and manual PO
+  (`manual_purchase_orders.py`) — both with `project_id`, warehouse,
+  amendments/reapproval/cancel-remaining/close
+  (`enterprise_procurement.py`), per-PO audit, cancelled-remaining quantity.
+- Receipt: `InventoryReceipt`/`ManualInventoryReceipt` + lines bound to exact
+  PO items; posted receipts valued at PO line prices in project costs.
+
+### Inventory
+- Warehouses, bins, items, balances, movements (`InventoryMovement` with
+  reference type/id), lots/serials + tracking, valuation/WAC cost
+  transactions, GRNI/invoice cost settlement
+  (`inventory_models.py`, `inventory.py`, `inventory_operations.py`,
+  `inventory_costing.py`). Movements have **no `project_id`** yet; project
+  material consumption/returns therefore cannot be traced from movements
+  today (later batch).
+
+### Accounting / AP / GL
+- AP: `AccountsInvoice` (+lines, tax/withholding snapshots, `project_id`,
+  PO link, file blob), installments + installment payments (cheque
+  settlements are payment rows), cheque requests + attachments
+  (`accounts_models.py`, `accounts.py`, `enterprise_finance.py`).
+  Withholding semantics: net header/payable is after withholding; never
+  subtract twice.
+- GL: `LedgerAccount`, `FiscalPeriod`, `JournalEntry`/`JournalLine`
+  (line-level `project_id`, base-currency amounts, draft/posted).
+- AR: customers/invoices/credit notes; project revenue via sales orders.
+
+### HR / employees
+- Identity is `User` + `CompanyMembership` (role, active, invite state).
+  `EmployeeProfile` (`company_employee_profiles`, keyed by membership:
+  department, direct manager membership, leave balance), leave workflow,
+  payroll compensation/runs/lines, expense claims (no `project_id` yet).
+  There is no separate employee master to duplicate: team assignments bind
+  to **membership** (and denormalize `user_id` for scoping), which is also
+  how payroll/leave/profile join.
+
+### Permissions, notifications, audit
+- `app/permissions.py`: central role×module×action matrix, fail-closed on
+  unknown role/module/action, auditor/board/viewer read-only (matrix +
+  global write guard), platform owner gets nothing without membership.
+  Roles are allowlisted in three places that must move together:
+  `member_schemas.KNOWN_ROLES`, the `ck_company_membership_role` DB CHECK,
+  and the matrix.
+- `app/enterprise_foundation.py`: generic append-only `AuditEvent`
+  (`log_audit`, admin/auditor read) and `Notification` (`notify`,
+  `notify_roles`, dedupe keys, composite recipient FK). New project work
+  records into both; no parallel audit/notification system.
+- Tenant isolation: composite `(company_id, id)` unique + composite FKs on
+  tenant tables, fail-closed RLS (`ENABLE`+`FORCE`, `tenant_isolation`
+  policy: `company_id = nullif(current_setting('app.company_id',true),'')`
+  OR platform access) installed per migration; diagnostics pack
+  (`docs/staging-operator-diagnostics.sql`) inventories expected tables.
+
+## 2. Gaps vs the project-management specification
+
+| Area | Existing | Gap closed in Batch 1 | Later batch |
+|---|---|---|---|
+| Project core | code, manager, customer, budget, currency, progress, dates | type/category, client name (non-AR), location, estimated cost, actual dates, approval stamp, auto-numbering, lifecycle guards | — |
+| Lifecycle | free status patch among 6 values | `draft→pending→approved→active→on_hold→completed/cancelled→archived` transition map + guards + reason + history + notifications; legacy `tender`/`planned` retained | frontend status actions |
+| Team | manager only | assignments (role/responsibilities/dates/allocation/active), multi-project, employee→projects, engineer/employee scoped access | workload reports |
+| Phases/milestones | none | phases + milestones: budget, progress, weight, dependencies (finish-to-start + lag), assignees | Gantt/timeline UI |
+| Documents/notes/history | generic audit only (admin/auditor) | project documents (DB-blob upload like cheque attachments, SHA-256), notes, project event history readable by project readers | preview/versioning UI |
+| Material request → procurement | PR has `project_id`; RFQ/award/PO/receipt/AP chain complete | — | project material PR + approval + transfer into procurement, phase link on PR lines, traceability PR→RFQ→award→PO→receipt→invoice→payment |
+| Costs/budget | stage aggregation + dashboard + profitability | cost definitions documented (§4); estimated cost field; phase budgets | budget revisions, forecast/EAC, expense allocation |
+| Inventory | movements/valuation complete, no project link | — | project issue/return movements, site stock, consumption costing |
+| Expenses | expense claims + payroll, no project link | — | project expenses, labour allocation costing |
+| Dashboard/reports | project dashboard + profitability endpoints | — | portfolio reports, exports, alerts |
+| Frontend | list/create/detail | — (API only) | team/phases/documents/notes/lifecycle UI |
+
+## 3. Batch 1 design decisions
+
+1. **Extend, never parallel.** `Project` gains columns; team/phases/etc. are
+   new tenant tables with composite FKs. No second project, ledger, audit,
+   notification, or employee master.
+2. **Lifecycle.** New statuses `draft`, `pending`, `approved`, `archived`
+   join the legacy `tender`, `planned`, `active`, `on_hold`, `completed`,
+   `cancelled` (existing rows and the current frontend keep working).
+   Transitions are a server-side map enforced on both the dedicated
+   `POST /{id}/transition` endpoint and `PATCH` status changes:
+   - `draft → pending | cancelled | archived`
+   - `pending → approved | draft | cancelled`
+   - `approved → active | cancelled`
+   - `active → on_hold | completed | cancelled`
+   - `on_hold → active | completed | cancelled`
+   - `completed → archived`; `cancelled → archived`; `archived → ∅`
+   - legacy: `tender → planned | pending | cancelled`,
+     `planned → pending | draft | cancelled`
+   Guards: submit/approve/activate require a manager; approve requires the
+   matrix `approve` action and segregation of duties (approver ≠ creator,
+   except `company_admin`); complete requires `completion_percent = 100`;
+   cancel requires a reason; activation/completion stamp actual dates;
+   approval stamps approver/time; archive stamps `archived_at`.
+   Completed/cancelled/archived projects are read-only except archiving.
+   Creation defaults to `draft`; direct creation in `approved`/`active`
+   (the current frontend posts `active`) requires the `approve` action, and
+   direct creation in `completed`/`cancelled`/`archived` is rejected.
+3. **Numbering.** `project_code` stays unique per company and is normalized
+   to upper case. When omitted, the server generates `PRJ-0001`, `PRJ-0002`,
+   … per company (unique constraint is the arbiter; generation retries on
+   conflict).
+4. **Client.** `customer_id` (AR customer) remains the structured client;
+   `client_name` covers clients that are not AR customers. `project_type`,
+   `category`, `location` are free-but-bounded strings (companies classify
+   differently; no global enum is imposed), plus `estimated_cost`.
+5. **Team & allocation model.** `project_team_assignments` binds
+   `(company, project, membership)` with `role_on_project`
+   (project_manager, engineer, site_engineer, supervisor, accountant,
+   procurement_officer, quality_engineer, safety_officer, member, viewer),
+   responsibilities, start/end dates, `allocation_percent` (0–100) and
+   `is_active`. One person may hold several roles/projects. **Allocation
+   rule:** the sum of `allocation_percent` over a member's active
+   assignments whose date ranges overlap the new/updated assignment may not
+   exceed 100 — over-allocation is rejected (422), never silently accepted.
+   Ending an assignment sets `is_active=false` (+ end date); history rows
+   are kept. The project manager field remains the accountable manager;
+   a `project_manager` team role does not replace it.
+6. **Scoped access (server-side).** New role `project_engineer`
+   (matrix: projects read/create/update, inventory + procurement read;
+   project creation and lifecycle approval are still denied in the router).
+   `employee` gains projects read/create. For `project_manager`,
+   `project_engineer`, and `employee`, list/dashboard/detail and every
+   sub-resource are scoped to projects they manage or hold an **active**
+   team assignment on; anything else is 404 (existence not leaked). Assignment to a
+   phase/milestone also grants scoped visibility of that project.
+   Project exports apply the same scoping, and the new scoped roles
+   receive no company-wide Copilot project/procurement aggregates.
+   Engineers/employees may add notes/documents and update progress of
+   phases/milestones they are assigned to; team/phase structure, budgets,
+   and lifecycle stay with manager/admin/operations roles. All other
+   existing read roles keep company-wide project read; HR still has none;
+   profitability restrictions are unchanged.
+7. **Phases/milestones.** `project_phases` (code unique per project,
+   sequence, status, planned/actual dates, `budget_amount` in project
+   currency, `progress_percent`, `weight_percent`, lead membership,
+   `predecessor_phase_id` + lag days) and `project_milestones` (optional
+   phase, due date, status pending/achieved/missed/cancelled,
+   `budget_amount`, progress, predecessor milestone). Assignees are
+   explicit link tables (`project_phase_assignees`,
+   `project_milestone_assignees`) binding memberships. Guards: a phase may
+   not start/complete before its predecessor completes; completion requires
+   progress 100; phase budgets may not exceed the approved budget and
+   weights may not exceed 100 in total (when set); dependency cycles are
+   rejected. Weighted phase progress is reported alongside (never
+   overwriting) the manager-reported project `completion_percent`.
+8. **Documents/notes/history.** `project_documents` stores the file blob in
+   the DB (same pattern as cheque-request attachments; 10 MB cap, SHA-256
+   computed server-side, type/title/version metadata, scoped download).
+   `project_notes` (author, optional phase, pinned). `project_events` is
+   the append-only, project-reader-visible history (created, updated,
+   status transitions, team/phase/milestone/document/note events); every
+   event is also written to the generic audit trail. Notifications go to
+   the manager/team on assignment and status change, and to approver roles
+   on submit-for-approval, via the existing `notify`/`notify_roles`.
+9. **Migration/RLS.** One additive migration on `cs20261213a`
+   (`pm20261215a`): project columns + widened status CHECK, 8 new tenant
+   tables, membership role CHECK widened for `project_engineer`, fail-closed
+   RLS `ENABLE`+`FORCE` + `tenant_isolation` on every new table.
+   Diagnostics inventory grows 177 → 185 tenant tables. Downgrade drops the
+   new tables/columns and narrows CHECKs (fails if new-role memberships or
+   new-status projects exist, rather than rewriting them).
+
+## 4. Cost definitions (no double counting)
+
+Stages are snapshots of the same money at different points; **they are never
+added together**. All amounts are in the project currency; documents in
+other currencies are counted/listed, never silently converted.
+
+- **Estimated** — `estimated_cost` (pre-approval estimate) and, per request,
+  approved PR lines at estimated unit price (`requested` stage). Estimates
+  are not commitments.
+- **Budget** — `approved_budget`: the internal cost ceiling. Phase budgets
+  are allocations *of* it, not additions to it.
+- **Committed** — open POs (issued/received, not closed/cancelled) at net
+  total (header less cancelled-remaining line value), both PO tables.
+  `committed_remaining = max(committed − invoiced-on-those-POs, 0)` is the
+  still-uninvoiced commitment.
+- **Received** — posted goods receipts at PO line prices (physical stage;
+  not added to committed or invoiced).
+- **Invoiced** — approved AP invoices linked directly by `project_id`, or
+  (legacy, no direct link) through their PO; an invoice directly linked to
+  another project is never pulled in via its PO. AP totals are net of
+  withholding (payable basis) — withholding is never subtracted twice.
+- **Actual** — posted project-tagged GL expense lines when any exist
+  (`actual_source="gl_project_tagged"`), otherwise the invoiced stage
+  (`actual_source="ap_invoiced"`); the label always states the basis.
+  Inventory consumption and project expenses join actual cost only through
+  their GL postings in later batches — no parallel project ledger.
+- **Paid** — AP installment payments excluding reversed (cheque settlements
+  are payment rows, counted once). Paid ≤ invoiced is a cash stage, not an
+  additional cost.
+- **Remaining budget** = `approved_budget − actual − committed_remaining`
+  (an invoiced PO is therefore counted once, in actual, not again in
+  committed). **Revenue** = posted AR invoices via project sales orders
+  less posted credit notes; profit = revenue − actual (senior roles only).
+
+## 5. Remaining for later batches
+
+Material PR + project approval + transfer into procurement (phase-linked
+lines, budget check at request/commitment), end-to-end traceability view,
+budget revisions/forecast, inventory project issue/return + site stock,
+project expenses and labour allocation, portfolio dashboard/reports/exports,
+and the frontend for lifecycle/team/phases/milestones/documents/notes.
+Production gates from `MEMORY.md` are unchanged and remain the owner's.

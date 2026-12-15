@@ -257,7 +257,7 @@ def test_app_role_empty_and_nonexistent_blocked_not_zero(diag_db):
         seq = check_row(out, "sequence_privileges")
         assert seq[3] == "", seq
         # unrelated sections still complete
-        assert "ENABLED_FORCED|177" in out
+        assert "ENABLED_FORCED|185" in out
 
 
 def test_app_role_valid_missing_privileges_and_membership(diag_db):
@@ -378,11 +378,11 @@ def test_healthy_pack_and_read_only(diag_db):
     try:
         rc, out = run_pack(diag_db, app_role="diag_app")
         assert rc == 0, out
-        assert "ENABLED_FORCED|177" in out
+        assert "ENABLED_FORCED|185" in out
         ok_rows = [ln for ln in out.splitlines()
                    if ln.split("|")[1:2] == ["tenant_isolation"]
                    and ln.split("|")[5:6] == ["OK"]]
-        assert len(ok_rows) == 177, len(ok_rows)
+        assert len(ok_rows) == 185, len(ok_rows)
         assert check_row(out, "table_privileges")[1] == "OK"
         assert check_row(out, "sequence_privileges")[1] == "OK"
         assert check_row(out, "privileged_memberships")[1] == "OK"
@@ -404,7 +404,7 @@ def test_missing_alembic_and_table_blocked(diag_db, scratch):
     rc, out = run_pack(diag_db, scratch)
     assert rc == 0, out
     assert "BLOCKED: alembic_version missing" in out
-    assert "MISSING|177" in out
+    assert "MISSING|185" in out
 
 
 def test_pipefail_propagates_psql_failure(diag_db, tmp_path):

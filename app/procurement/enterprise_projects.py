@@ -50,7 +50,8 @@ company_admin / general_manager / finance_manager / accounts_manager
 / procurement_manager and never includes bank details.
 """
 
-from datetime import date
+import re
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -60,9 +61,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.enterprise_foundation import log_audit
+from app.enterprise_foundation import log_audit, notify, notify_roles
 from app.models import User
-from app.permissions import require_module_access
+from app.permissions import require_module_access, role_has_access
 from app.procurement.accounts_models import (
     AccountsInstallmentPayment, AccountsInvoice,
 )
@@ -83,7 +84,10 @@ from app.procurement.models import (
     PurchaseRequestItem,
 )
 from app.procurement.project_models import (
-    PROJECT_STATUSES, CostCenter, Project, ProjectCostCenter,
+    PROJECT_STATUSES, PROJECT_TRANSITIONS, CostCenter, Project,
+    ProjectCostCenter, ProjectEvent, ProjectMilestone,
+    ProjectMilestoneAssignee, ProjectPhase, ProjectPhaseAssignee,
+    ProjectTeamAssignment,
 )
 from app.procurement.purchase_orders import PurchaseOrder, PurchaseOrderItem
 from app.security import get_current_user
@@ -144,6 +148,98 @@ def _s(value) -> str:
 
 def _access(db, company_id, user, action):
     return require_module_access(db, company_id, user, "projects", action)
+
+
+#: Roles scoped to projects they manage or are actively assigned to.
+SCOPED_ROLES = ("project_manager", "project_engineer", "employee")
+#: Roles that may manage team/structure regardless of assignment.
+PROJECT_MANAGE_ROLES = (
+    "company_admin", "general_manager", "operations_manager",
+    "project_manager",
+)
+APPROVER_ROLES = (
+    "company_admin", "general_manager", "operations_manager",
+    "project_manager",
+)
+
+
+def _assigned_project_ids(db, company_id, user_id):
+    """Projects a scoped user may see: active team assignment, or
+    assignment to a phase/milestone of the project (so work
+    assignment never creates a dead, inaccessible assignment)."""
+    ids = set(db.scalars(select(ProjectTeamAssignment.project_id).where(
+        ProjectTeamAssignment.company_id == company_id,
+        ProjectTeamAssignment.user_id == user_id,
+        ProjectTeamAssignment.is_active.is_(True))).all())
+    membership_id = db.scalar(select(CompanyMembership.id).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id == user_id,
+        CompanyMembership.is_active.is_(True)))
+    if membership_id:
+        ids.update(db.scalars(select(ProjectPhase.project_id)
+            .join(ProjectPhaseAssignee,
+                  ProjectPhaseAssignee.phase_id == ProjectPhase.id)
+            .where(ProjectPhase.company_id == company_id,
+                   ProjectPhaseAssignee.company_id == company_id,
+                   ProjectPhaseAssignee.membership_id == membership_id)
+            ).all())
+        ids.update(db.scalars(select(ProjectMilestone.project_id)
+            .join(ProjectMilestoneAssignee,
+                  ProjectMilestoneAssignee.milestone_id
+                  == ProjectMilestone.id)
+            .where(ProjectMilestone.company_id == company_id,
+                   ProjectMilestoneAssignee.company_id == company_id,
+                   ProjectMilestoneAssignee.membership_id
+                   == membership_id)).all())
+    return ids
+
+
+def _is_assigned(db, company_id, project_id, user_id):
+    return project_id in _assigned_project_ids(db, company_id, user_id)
+
+
+def _scope_stmt(db, stmt, company_id, membership, user):
+    if membership.role in SCOPED_ROLES:
+        assigned = _assigned_project_ids(db, company_id, user.id)
+        stmt = stmt.where(or_(
+            Project.manager_user_id == user.id,
+            Project.id.in_(assigned or {"__none__"})))
+    return stmt
+
+
+def _event(db, company_id, project, membership, user, event_type,
+           summary, from_status=None, to_status=None, details=None):
+    """Project-facing history + generic audit, same transaction."""
+    event = ProjectEvent(
+        company_id=company_id, project_id=project.id,
+        event_type=event_type, summary=summary[:500],
+        from_status=from_status, to_status=to_status, details=details,
+        actor_user_id=user.id, actor_role=membership.role)
+    db.add(event)
+    db.flush()
+    _audit(db, company_id, membership, user, event_type, project.id,
+           before={"status": from_status} if from_status else None,
+           after={"status": to_status, "summary": summary[:500]}
+           if to_status else {"summary": summary[:500]})
+    return event
+
+
+def _notify_project(db, company_id, project, *, type, title, body,
+                    dedupe_suffix, exclude_user_id=None):
+    """Notify manager + active team (deduped per event)."""
+    recipients = set()
+    if project.manager_user_id:
+        recipients.add(project.manager_user_id)
+    recipients.update(db.scalars(select(ProjectTeamAssignment.user_id).where(
+        ProjectTeamAssignment.company_id == company_id,
+        ProjectTeamAssignment.project_id == project.id,
+        ProjectTeamAssignment.is_active.is_(True))).all())
+    recipients.discard(exclude_user_id)
+    for user_id in sorted(recipients):
+        notify(db, company_id=company_id, user_id=user_id, type=type,
+               title=title, body=body, entity_type="project",
+               entity_id=project.id,
+               dedupe_key=f"project:{project.id}:{dedupe_suffix}:{user_id}")
 
 
 def _audit(db, company_id, membership, user, action, record_id,
@@ -216,11 +312,13 @@ def _get_project(db, company_id, project_id, membership, user, lock=False):
     if lock:
         stmt = stmt.with_for_update()
     project = db.scalar(stmt)
-    # A project manager only ever sees own projects; another manager's
-    # project is a 404, not a 403, so existence is not leaked.
+    # Scoped roles only ever see projects they manage or are actively
+    # assigned to; anything else is a 404, not a 403, so existence is
+    # not leaked.
     if project is None or (
-        membership.role == "project_manager"
+        membership.role in SCOPED_ROLES
         and project.manager_user_id != user.id
+        and not _is_assigned(db, company_id, project.id, user.id)
     ):
         raise HTTPException(404, "Project not found")
     return project
@@ -252,6 +350,18 @@ def _project_out(db, project):
         "currency": project.currency,
         "completion_percent": _s(project.completion_percent),
         "tender_reference": project.tender_reference,
+        "project_type": project.project_type,
+        "category": project.category,
+        "client_name": project.client_name,
+        "location": project.location,
+        "estimated_cost": _s(project.estimated_cost),
+        "actual_start_date": project.actual_start_date,
+        "actual_end_date": project.actual_end_date,
+        "approved_by_user_id": project.approved_by_user_id,
+        "approved_at": project.approved_at,
+        "archived_at": project.archived_at,
+        "allowed_transitions": list(
+            PROJECT_TRANSITIONS.get(project.status, ())),
         "cost_centers": _cost_center_links(
             db, project.company_id, project.id),
         "created_by": project.created_by,
@@ -571,6 +681,11 @@ def _dashboard_row(db, project, membership):
     return {
         "id": project.id, "project_code": project.project_code,
         "name": project.name, "status": project.status,
+        "project_type": project.project_type,
+        "category": project.category,
+        "client_name": project.client_name,
+        "location": project.location,
+        "estimated_cost": _s(project.estimated_cost),
         "manager_user_id": project.manager_user_id,
         "customer_id": project.customer_id,
         "currency": project.currency,
@@ -603,17 +718,90 @@ def _dashboard_row(db, project, membership):
     }
 
 
+def _apply_transition(db, company_id, project, membership, user,
+                      to_status, reason=None):
+    """Guarded lifecycle transition; caller commits.
+
+    Raises 422 for an illegal/guarded transition and 403 when the
+    actor lacks approval authority. Stamps actual/approval/archive
+    fields, writes history + audit, and notifies manager/team (and
+    approver roles on submit). Returns the ProjectEvent.
+    """
+    from_status = project.status
+    if to_status == from_status:
+        return None
+    if to_status not in PROJECT_TRANSITIONS.get(from_status, ()):
+        raise HTTPException(
+            422, f"Project cannot move from '{from_status}' to "
+                 f"'{to_status}'; allowed: "
+                 f"{', '.join(PROJECT_TRANSITIONS.get(from_status, ())) or 'none'}")
+    if to_status == "approved":
+        if not role_has_access(membership.role, "projects", "approve"):
+            raise HTTPException(
+                403, "Approving a project requires the projects "
+                     "'approve' permission")
+        if (project.created_by == user.id
+                and membership.role != "company_admin"):
+            raise HTTPException(
+                403, "The project creator may not approve their own "
+                     "project; another approver is required")
+    if to_status in ("pending", "approved", "active") \
+            and project.manager_user_id is None:
+        raise HTTPException(
+            422, "A project manager is required before this transition")
+    if to_status == "completed" and _d(project.completion_percent) < 100:
+        raise HTTPException(
+            422, "Completion requires completion_percent = 100 "
+                 f"(currently {_s(project.completion_percent)})")
+    if to_status == "cancelled" and not (reason or "").strip():
+        raise HTTPException(422, "Cancelling a project requires a reason")
+    now = datetime.now(timezone.utc)
+    project.status = to_status
+    if to_status == "approved":
+        project.approved_by_user_id = user.id
+        project.approved_at = now
+    if to_status == "active" and project.actual_start_date is None:
+        project.actual_start_date = date.today()
+    if to_status == "completed" and project.actual_end_date is None:
+        project.actual_end_date = date.today()
+    if to_status == "archived":
+        project.archived_at = now
+    summary = (f"Status {from_status} -> {to_status}"
+               + (f": {reason.strip()}" if (reason or "").strip() else ""))
+    event = _event(db, company_id, project, membership, user,
+                   "project_status_changed", summary,
+                   from_status=from_status, to_status=to_status,
+                   details={"reason": (reason or "").strip() or None})
+    _notify_project(
+        db, company_id, project, type="project_status_changed",
+        title=f"Project {project.project_code}: {to_status}",
+        body=summary, dedupe_suffix=f"event:{event.id}",
+        exclude_user_id=user.id)
+    if to_status == "pending":
+        notify_roles(
+            db, company_id=company_id, roles=APPROVER_ROLES,
+            type="project_pending_approval",
+            title=f"Project {project.project_code} awaits approval",
+            body=f"{project.name} was submitted for approval.",
+            entity_type="project", entity_id=project.id,
+            dedupe_key=f"project:{project.id}:pending:{event.id}",
+            exclude_user_id=user.id)
+    return event
+
+
 # ------------------------------------------------------------------ schemas
 class ProjectCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
-    project_code: str = Field(min_length=1, max_length=60)
+    # Optional: omitted codes are auto-numbered PRJ-0001, PRJ-0002, ...
+    project_code: str | None = Field(default=None, min_length=1,
+                                     max_length=60)
     name: str = Field(min_length=2, max_length=250)
     description: str | None = Field(default=None, max_length=4000)
     manager_user_id: int | None = Field(default=None, gt=0)
     customer_id: str | None = Field(default=None, max_length=36)
     status: str = Field(
-        default="planned",
-        pattern="^(tender|planned|active|on_hold|completed|cancelled)$")
+        default="draft",
+        pattern="^(draft|pending|approved|active|on_hold|completed|cancelled|archived|tender|planned)$")
     start_date: date | None = None
     end_date: date | None = None
     contract_value: Decimal = Field(
@@ -624,9 +812,17 @@ class ProjectCreate(BaseModel):
     completion_percent: Decimal = Field(
         default=Decimal("0"), ge=0, le=100, max_digits=9, decimal_places=4)
     tender_reference: str | None = Field(default=None, max_length=120)
+    project_type: str | None = Field(default=None, max_length=60)
+    category: str | None = Field(default=None, max_length=60)
+    client_name: str | None = Field(default=None, max_length=250)
+    location: str | None = Field(default=None, max_length=250)
+    estimated_cost: Decimal = Field(
+        default=Decimal("0"), ge=0, max_digits=18, decimal_places=4)
+    actual_start_date: date | None = None
+    actual_end_date: date | None = None
     cost_center_ids: list[str] = Field(default_factory=list, max_length=50)
 
-    @field_validator("project_code", "name")
+    @field_validator("name")
     @classmethod
     def _required_text(cls, value):
         value = value.strip()
@@ -644,7 +840,7 @@ class ProjectUpdate(BaseModel):
     customer_id: str | None = Field(default=None, max_length=36)
     status: str | None = Field(
         default=None,
-        pattern="^(tender|planned|active|on_hold|completed|cancelled)$")
+        pattern="^(draft|pending|approved|active|on_hold|completed|cancelled|archived|tender|planned)$")
     start_date: date | None = None
     end_date: date | None = None
     contract_value: Decimal | None = Field(
@@ -655,6 +851,16 @@ class ProjectUpdate(BaseModel):
     completion_percent: Decimal | None = Field(
         default=None, ge=0, le=100, max_digits=9, decimal_places=4)
     tender_reference: str | None = Field(default=None, max_length=120)
+    project_type: str | None = Field(default=None, max_length=60)
+    category: str | None = Field(default=None, max_length=60)
+    client_name: str | None = Field(default=None, max_length=250)
+    location: str | None = Field(default=None, max_length=250)
+    estimated_cost: Decimal | None = Field(
+        default=None, ge=0, max_digits=18, decimal_places=4)
+    actual_start_date: date | None = None
+    actual_end_date: date | None = None
+    # Required when status moves to cancelled via PATCH.
+    status_reason: str | None = Field(default=None, max_length=1000)
     cost_center_ids: list[str] | None = Field(default=None, max_length=50)
 
 
@@ -671,6 +877,14 @@ class CostCenterUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
     is_active: bool | None = None
+
+
+class ProjectTransition(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    to_status: str = Field(pattern="^(draft|pending|approved|active|"
+                           "on_hold|completed|cancelled|archived|"
+                           "tender|planned)$")
+    reason: str | None = Field(default=None, max_length=1000)
 
 
 def _check_dates(start, end):
@@ -759,11 +973,36 @@ def update_cost_center(company_id: str, cost_center_id: str,
 
 
 # ------------------------------------------------------------------- CRUD
+def _next_project_code(db, company_id):
+    codes = db.scalars(select(Project.project_code).where(
+        Project.company_id == company_id)).all()
+    highest = 0
+    for code in codes:
+        match = re.fullmatch(r"PRJ-(\d+)", (code or "").strip().upper())
+        if match:
+            highest = max(highest, int(match.group(1)))
+    return f"PRJ-{highest + 1:04d}"
+
+
 @router.post("", status_code=201)
 def create_project(company_id: str, payload: ProjectCreate,
                    user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     membership = _access(db, company_id, user, "create")
+    if membership.role in ("project_engineer", "employee"):
+        raise HTTPException(
+            403, "Engineers/employees work on assigned projects and "
+                 "may not create projects")
+    if payload.status in ("completed", "cancelled", "archived"):
+        raise HTTPException(
+            422, "A project cannot be created directly in "
+                 f"'{payload.status}'")
+    if payload.status in ("approved", "active") and not role_has_access(
+            membership.role, "projects", "approve"):
+        raise HTTPException(
+            403, "Creating a project directly as approved/active "
+                 "requires the projects 'approve' permission; "
+                 "create it as draft and submit it instead")
     manager_user_id = payload.manager_user_id
     if membership.role == "project_manager":
         if manager_user_id is not None and manager_user_id != user.id:
@@ -774,27 +1013,55 @@ def create_project(company_id: str, payload: ProjectCreate,
     _validate_customer(db, company_id, payload.customer_id)
     centers = _validate_cost_centers(db, company_id, payload.cost_center_ids)
     _check_dates(payload.start_date, payload.end_date)
-    project = Project(
-        company_id=company_id, project_code=payload.project_code.strip(),
-        name=payload.name.strip(), description=payload.description,
-        manager_user_id=manager_user_id, customer_id=payload.customer_id,
-        status=payload.status, start_date=payload.start_date,
-        end_date=payload.end_date, contract_value=payload.contract_value,
-        approved_budget=payload.approved_budget,
-        currency=_currency(db, company_id, payload.currency),
-        completion_percent=payload.completion_percent,
-        tender_reference=payload.tender_reference, created_by=user.id)
-    db.add(project)
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
+    _check_dates(payload.actual_start_date, payload.actual_end_date)
+    explicit_code = (payload.project_code or "").strip().upper() or None
+    # Auto-numbering retries on the unique constraint (the arbiter
+    # under concurrency); an explicit duplicate code is a 409.
+    for _attempt in range(5):
+        project = Project(
+            company_id=company_id,
+            project_code=explicit_code or _next_project_code(db, company_id),
+            name=payload.name.strip(), description=payload.description,
+            manager_user_id=manager_user_id, customer_id=payload.customer_id,
+            status=payload.status, start_date=payload.start_date,
+            end_date=payload.end_date, contract_value=payload.contract_value,
+            approved_budget=payload.approved_budget,
+            currency=_currency(db, company_id, payload.currency),
+            completion_percent=payload.completion_percent,
+            tender_reference=payload.tender_reference,
+            project_type=payload.project_type, category=payload.category,
+            client_name=payload.client_name, location=payload.location,
+            estimated_cost=payload.estimated_cost,
+            actual_start_date=payload.actual_start_date,
+            actual_end_date=payload.actual_end_date, created_by=user.id)
+        if payload.status == "approved":
+            project.approved_by_user_id = user.id
+            project.approved_at = datetime.now(timezone.utc)
+        if payload.status == "active" and project.actual_start_date is None:
+            project.actual_start_date = date.today()
+        db.add(project)
+        try:
+            db.flush()
+            break
+        except IntegrityError:
+            db.rollback()
+            if explicit_code:
+                raise HTTPException(
+                    409, "Project code already exists in this company")
+    else:
         raise HTTPException(
             409, "Project code already exists in this company")
     _replace_cost_centers(db, company_id, project, centers)
-    _audit(db, company_id, membership, user, "project_created", project.id,
-           after={"project_code": project.project_code,
-                  "status": project.status})
+    _event(db, company_id, project, membership, user, "project_created",
+           f"Project {project.project_code} created ({project.status})",
+           to_status=project.status)
+    if manager_user_id and manager_user_id != user.id:
+        notify(db, company_id=company_id, user_id=manager_user_id,
+               type="project_assigned_manager",
+               title=f"You manage project {project.project_code}",
+               body=project.name, entity_type="project",
+               entity_id=project.id,
+               dedupe_key=f"project:{project.id}:manager:{manager_user_id}")
     _commit(db, "Project code already exists in this company")
     db.refresh(project)
     return _project_out(db, project)
@@ -804,19 +1071,24 @@ def create_project(company_id: str, payload: ProjectCreate,
 def list_projects(company_id: str, status: str | None = None,
                   manager_user_id: int | None = None,
                   customer_id: str | None = None,
+                  project_type: str | None = None,
+                  category: str | None = None,
                   q: str | None = Query(default=None, max_length=120),
                   user: User = Depends(get_current_user),
                   db: Session = Depends(get_db)):
     membership = _access(db, company_id, user, "read")
-    stmt = select(Project).where(Project.company_id == company_id)
-    if membership.role == "project_manager":
-        stmt = stmt.where(Project.manager_user_id == user.id)
+    stmt = _scope_stmt(db, select(Project).where(
+        Project.company_id == company_id), company_id, membership, user)
     if status in PROJECT_STATUSES:
         stmt = stmt.where(Project.status == status)
     if manager_user_id is not None:
         stmt = stmt.where(Project.manager_user_id == manager_user_id)
     if customer_id:
         stmt = stmt.where(Project.customer_id == customer_id)
+    if project_type:
+        stmt = stmt.where(Project.project_type == project_type)
+    if category:
+        stmt = stmt.where(Project.category == category)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Project.project_code.ilike(like),
@@ -830,9 +1102,8 @@ def projects_dashboard(company_id: str, status: str | None = None,
                        user: User = Depends(get_current_user),
                        db: Session = Depends(get_db)):
     membership = _access(db, company_id, user, "read")
-    stmt = select(Project).where(Project.company_id == company_id)
-    if membership.role == "project_manager":
-        stmt = stmt.where(Project.manager_user_id == user.id)
+    stmt = _scope_stmt(db, select(Project).where(
+        Project.company_id == company_id), company_id, membership, user)
     if status in PROJECT_STATUSES:
         stmt = stmt.where(Project.status == status)
     rows = db.scalars(stmt.order_by(Project.project_code).limit(500)).all()
@@ -901,13 +1172,31 @@ def update_project(company_id: str, project_id: str, payload: ProjectUpdate,
     membership = _access(db, company_id, user, "update")
     project = _get_project(
         db, company_id, project_id, membership, user, lock=True)
-    fields = payload.model_fields_set
+    fields = payload.model_fields_set - {"status_reason"}
+    if membership.role == "project_engineer":
+        # Assigned engineers report progress only; structure, budget
+        # and lifecycle stay with manager/admin/operations roles.
+        if not fields <= {"completion_percent"}:
+            raise HTTPException(
+                403, "Engineers may only update completion_percent "
+                     "on assigned projects")
+        if project.status not in ("active", "on_hold", "approved"):
+            raise HTTPException(
+                422, "Progress can only be reported on an approved, "
+                     "active or on-hold project")
     if membership.role == "project_manager" and (
         "manager_user_id" in fields
         and payload.manager_user_id != user.id
     ):
         raise HTTPException(
             403, "A project manager may not reassign own projects")
+    archiving_only = fields == {"status"} and payload.status == "archived"
+    if project.status in ("completed", "cancelled", "archived") \
+            and not archiving_only:
+        raise HTTPException(
+            422, f"A {project.status} project is read-only"
+                 + (" except archiving"
+                    if project.status != "archived" else ""))
     before = {"project_code": project.project_code,
               "status": project.status,
               "approved_budget": _s(project.approved_budget),
@@ -920,22 +1209,32 @@ def update_project(company_id: str, project_id: str, payload: ProjectUpdate,
     if "cost_center_ids" in fields:
         centers = _validate_cost_centers(
             db, company_id, payload.cost_center_ids or [])
+    to_status = payload.status if "status" in fields else None
     for field in (
         "project_code", "name", "description", "manager_user_id",
-        "customer_id", "status", "start_date", "end_date",
+        "customer_id", "start_date", "end_date",
         "contract_value", "approved_budget", "completion_percent",
-        "tender_reference",
+        "tender_reference", "project_type", "category", "client_name",
+        "location", "estimated_cost", "actual_start_date",
+        "actual_end_date",
     ):
         if field in fields:
             value = getattr(payload, field)
             if field in ("project_code", "name"):
                 value = (value or "").strip()
+                if field == "project_code":
+                    value = value.upper()
                 if not value:
                     raise HTTPException(422, f"{field} cannot be empty")
+            if field in ("contract_value", "approved_budget",
+                         "completion_percent", "estimated_cost") \
+                    and value is None:
+                raise HTTPException(422, f"{field} cannot be null")
             setattr(project, field, value)
     if "currency" in fields and payload.currency:
         project.currency = _currency(db, company_id, payload.currency)
     _check_dates(project.start_date, project.end_date)
+    _check_dates(project.actual_start_date, project.actual_end_date)
     if centers is not None:
         _replace_cost_centers(db, company_id, project, centers)
     try:
@@ -944,13 +1243,49 @@ def update_project(company_id: str, project_id: str, payload: ProjectUpdate,
         db.rollback()
         raise HTTPException(
             409, "Project code already exists in this company")
-    _audit(db, company_id, membership, user, "project_updated", project.id,
-           before=before,
-           after={"project_code": project.project_code,
-                  "status": project.status,
-                  "approved_budget": _s(project.approved_budget),
-                  "contract_value": _s(project.contract_value)})
+    if to_status is not None and to_status != before["status"]:
+        _apply_transition(db, company_id, project, membership, user,
+                          to_status, reason=payload.status_reason)
+    elif fields:
+        _event(db, company_id, project, membership, user,
+               "project_updated",
+               f"Project {project.project_code} updated "
+               f"({', '.join(sorted(fields))})",
+               details={"fields": sorted(fields),
+                        "before": before,
+                        "approved_budget": _s(project.approved_budget),
+                        "contract_value": _s(project.contract_value)})
     _commit(db, "Project code already exists in this company")
+    db.refresh(project)
+    return _project_out(db, project)
+
+
+@router.post("/{project_id}/transition")
+def transition_project(company_id: str, project_id: str,
+                       payload: ProjectTransition,
+                       user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    # Approvers such as the general manager hold projects
+    # read+approve without update; approval must still work, while
+    # every other transition requires update.
+    membership = _access(db, company_id, user, "read")
+    if payload.to_status == "approved":
+        if not role_has_access(membership.role, "projects", "approve"):
+            raise HTTPException(
+                403, "Approving a project requires the projects "
+                     "'approve' permission")
+    elif not role_has_access(membership.role, "projects", "update"):
+        raise HTTPException(
+            403, "Changing project lifecycle status requires the "
+                 "projects 'update' permission")
+    if membership.role == "project_engineer":
+        raise HTTPException(
+            403, "Engineers may not change project lifecycle status")
+    project = _get_project(
+        db, company_id, project_id, membership, user, lock=True)
+    _apply_transition(db, company_id, project, membership, user,
+                      payload.to_status, reason=payload.reason)
+    _commit(db, "Project transition conflict")
     db.refresh(project)
     return _project_out(db, project)
 

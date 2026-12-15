@@ -44,6 +44,8 @@ KNOWN_ROLES = (
     # Customer Service (batch M4).
     "customer_service_manager",
     "customer_service_agent",
+    # Project Management Batch 1 (pm20261215a).
+    "project_engineer",
 )
 
 MembershipRole = Literal[
@@ -71,6 +73,7 @@ MembershipRole = Literal[
     "production_operator",
     "customer_service_manager",
     "customer_service_agent",
+    "project_engineer",
 ]
 
 

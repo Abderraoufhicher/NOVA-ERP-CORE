@@ -43,7 +43,8 @@ def _roles_for(module):
     return {role for role in _MATRIX if _has(role, module, "read")}
 
 
-PROCUREMENT_ROLES = _roles_for("procurement") - {"viewer"}
+PROCUREMENT_ROLES = _roles_for("procurement") - {
+    "viewer", "project_engineer"}  # scoped role: no company aggregates
 FINANCE_ROLES = {
     "company_admin", "finance_manager", "general_manager",
     "board_member", "internal_auditor", "accounts_manager",
@@ -55,7 +56,8 @@ HR_ROLES = {
 }
 INVENTORY_ROLES = _roles_for("inventory") - {"viewer"}
 SALES_ROLES = _roles_for("sales")
-PROJECT_ROLES = _roles_for("projects")
+# Assignment-scoped roles get no company-wide project aggregates.
+PROJECT_ROLES = _roles_for("projects") - {"project_engineer", "employee"}
 QUALITY_ROLES = _roles_for("quality")
 CUSTOM_MODULE_ROLES = {"company_admin", "general_manager"}
 

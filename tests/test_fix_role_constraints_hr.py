@@ -138,7 +138,9 @@ def test_migration_role_list_covers_known_roles():
                         "production_supervisor", "production_operator"}
     # Customer Service M4 (cs20261213a) widened the CHECK again.
     cs_roles = {"customer_service_manager", "customer_service_agent"}
-    assert set(KNOWN_ROLES) - production_roles - cs_roles \
+    # Project Management Batch 1 (pm20261215a) widened it again.
+    pm_roles = {"project_engineer"}
+    assert set(KNOWN_ROLES) - production_roles - cs_roles - pm_roles \
         <= set(ent.ALLOWED_ROLES)
     mfg_path = (pathlib.Path(__file__).parents[1] / "migrations" / "versions"
                 / "mfg20261213a_manufacturing_core.py")
@@ -147,7 +149,7 @@ def test_migration_role_list_covers_known_roles():
     mfg_spec.loader.exec_module(mfg)
     assert mfg.down_revision == "ent20261213h"
     for role in KNOWN_ROLES:
-        if role in cs_roles:
+        if role in cs_roles or role in pm_roles:
             continue
         assert f"'{role}'" in mfg._NEW_ROLES
     cs_path = mfg_path.parent / "cs20261213a_customer_service.py"
@@ -156,6 +158,8 @@ def test_migration_role_list_covers_known_roles():
     cs_spec.loader.exec_module(cs)
     assert cs.down_revision == "mfg20261213c"
     for role in KNOWN_ROLES:
+        if role in pm_roles:
+            continue
         assert f"'{role}'" in cs._NEW_ROLES
     assert set(module.ALLOWED_ROLES) <= set(ent.ALLOWED_ROLES)
     # Model constraint carries the current (extended) allowlist.

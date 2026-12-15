@@ -1134,7 +1134,10 @@ def export_projects(
 
     membership = require_module_access(
         db, company_id, user, "projects", "read")
-    query = select(Project).where(Project.company_id == company_id)
+    # Assignment-scoped roles export only their own projects.
+    from app.procurement.enterprise_projects import _scope_stmt
+    query = _scope_stmt(db, select(Project).where(
+        Project.company_id == company_id), company_id, membership, user)
     if status_filter:
         query = query.where(Project.status == status_filter)
     # Contract value/budget are profit-adjacent: only roles with

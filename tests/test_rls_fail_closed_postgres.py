@@ -159,5 +159,6 @@ def test_app_role_has_no_bypass(rls_db):
     assert role == (False, False)
     # 98 pre-enterprise + 42 enterprise (ent20261213a-h) + 25
     # manufacturing (mfg20261213a/b/c) + 12 customer service
-    # (cs20261213a) tenant tables, all forced.
-    assert forced == 177
+    # (cs20261213a) + 8 project management (pm20261215a) tenant
+    # tables, all forced.
+    assert forced == 185

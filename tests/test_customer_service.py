@@ -662,6 +662,8 @@ def test_migration_shape():
     assert tuple(module.NEW_TABLES) == tuple(CS_TABLES)
     assert len(module.NEW_TABLES) == 12
     for role in KNOWN_ROLES:
+        if role == "project_engineer":
+            continue  # added later by pm20261215a
         assert f"'{role}'" in module._NEW_ROLES
     source = path.read_text()
     assert "ENABLE ROW LEVEL SECURITY" in source

@@ -247,6 +247,18 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "inventory": READ,
         "manufacturing": READ,
     },
+    # Project Management Batch 1. Engineers operate only on projects
+    # they are actively assigned to (router-enforced scoping, 404 for
+    # anything else); project creation and lifecycle approval are
+    # denied in the router despite the coarse create/update actions,
+    # which cover notes/documents/progress on assigned work. No
+    # finance access: project costs/profit stay with finance roles.
+    "project_engineer": {
+        "projects": OPERATE,
+        "procurement": READ,
+        "inventory": READ,
+        "quality": READ,
+    },
     "warehouse_manager": {
         "inventory": OPERATE_APPROVE,
         "procurement": READ,
@@ -263,6 +275,10 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     },
     "employee": {
         "hr": frozenset({"read", "create"}),
+        # Assigned-project visibility only: the projects router scopes
+        # employees to projects they manage or are actively assigned
+        # to (404 otherwise) and denies project creation.
+        "projects": frozenset({"read", "create"}),
     },
 }
 

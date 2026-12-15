@@ -1377,8 +1377,15 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
             except ValueError as exc:
                 raise HTTPException(422, str(exc))
             line_subtotal = Decimal(result["taxable_base"])
-            line_tax = Decimal(result["tax_amount"])
-            line_total = Decimal(result["gross_amount"])
+            # Withholding and reverse-charge tax are assessed separately from
+            # the supplier's invoice consideration. They must not be added to
+            # the invoice tax total; withholding reduces the payable amount,
+            # while reverse charge leaves the supplier payable unchanged.
+            if code.treatment in {"withholding", "reverse_charge"}:
+                line_tax = Decimal("0")
+            else:
+                line_tax = Decimal(result["tax_amount"])
+            line_total = Decimal(result["amount_due"])
             recoverable = Decimal(result["recoverable_tax_amount"])
             nonrecoverable = Decimal(result["nonrecoverable_tax_amount"])
             input_account_id = code.input_tax_account_id

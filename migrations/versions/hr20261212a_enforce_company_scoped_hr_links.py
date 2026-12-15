@@ -405,13 +405,6 @@ def downgrade():
             "procurement_suppliers",
             type_="unique",
         )
-    # Keep uq_accounts_installment_invoice_id: the pre-existing
-    # fk_ap_payment_invoice_installment constraint depends on this key.
-    # Removing it during downgrade would break the existing payment schema.
-    for table, columns, name in (
-        ("accounts_invoices", ("company_id", "id"), "uq_accounts_invoice_company_id"),
-        ("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id"),
-        ("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id"),
-    ):
-        if table in _tables(bind) and _has_unique(bind, table, columns):
-            _drop_constraint(bind, name, table, type_="unique")
+    # Keep these composite unique keys on downgrade. Existing invoice,
+    # installment-payment and purchase-order foreign keys depend on them;
+    # the keys are redundant with globally unique IDs and do not weaken data.

@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     database_url: str = Field(min_length=1)
     secret_key: str = Field(min_length=32)
 
+    # Disable direct company creation unless explicitly enabled by an operator.
+    allow_direct_company_creation: bool = False
+
     access_token_expire_minutes: int = Field(
         default=60,
         ge=1,

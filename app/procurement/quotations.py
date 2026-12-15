@@ -938,10 +938,10 @@ def update_quotation_scoring_profile(
         raise HTTPException(422, "No scoring profile changes were supplied")
     if "name" in changes:
         profile.name = changes["name"]
-    if "weights" in changes and changes["weights"] is not None:
+    if payload.weights is not None:
         profile.weights = {
             key: str(value)
-            for key, value in changes["weights"].model_dump().items()
+            for key, value in payload.weights.model_dump().items()
         }
     try:
         if changes.get("is_default") is True:

@@ -323,7 +323,7 @@ def create_rfq(
         ),
         title=payload.title,
         description=payload.description,
-        project_name=purchase_request.project_name,
+        project_name=purchase_request.project_name or payload.project_name,
         project_id=purchase_request.project_id,
         cost_center=payload.cost_center,
         status="draft",

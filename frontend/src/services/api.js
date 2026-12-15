@@ -520,6 +520,33 @@ export async function submitPurchaseRequest(companyId, requestId) { return postJ
 export async function approvePurchaseRequest(companyId, requestId) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/approve`, {}); }
 export async function rejectPurchaseRequest(companyId, requestId, reason) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/reject`, { reason }); }
 
+
+export async function getProjects(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/projects`);
+}
+
+export async function createProject(companyId, data) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/projects`, {
+    code: data.code?.trim() || null,
+    name: data.name.trim(),
+    description: data.description?.trim() || null,
+    status: data.status || "planned",
+  });
+}
+
+export async function assignProjectMember(companyId, projectId, data) {
+  return postJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/members`,
+    { membership_id: data.membership_id, project_role: data.project_role }
+  );
+}
+
+export async function getProjectMembers(companyId, projectId) {
+  return request(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/members`
+  );
+}
+
 // PURCHASE REQUESTS
 
 export async function getPurchaseRequests(
@@ -541,6 +568,7 @@ export async function createPurchaseRequest(companyId, data) {
     {
       department: data.department?.trim() || null,
       project_name: data.project_name?.trim() || null,
+      project_id: data.project_id || null,
       description: data.description?.trim() || null,
       priority: data.priority || "normal",
       required_date: data.required_date || null,

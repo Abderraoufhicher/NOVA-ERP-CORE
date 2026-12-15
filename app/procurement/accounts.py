@@ -585,14 +585,14 @@ def _refresh_invoice_line_match(
 def _refresh_match(db: Session, row: AccountsInvoice) -> None:
     """Reconcile supplier, PO, cumulative billing and (for award POs) posted GRNs."""
     if row.purchase_order_id:
-        # Serialize cumulative invoice matching across every invoice for this PO.
+        # Serialize cumulative invoice matching, including concurrent uploads, for this PO.
         po = db.scalar(select(PurchaseOrder).where(
             PurchaseOrder.id == row.purchase_order_id,
             PurchaseOrder.company_id == row.company_id,
         ).with_for_update())
     elif row.manual_purchase_order_id:
-        # Use the same PO-level lock for manual orders to prevent concurrent
-        # approvals from both passing the cumulative invoice ceiling.
+        # Use the same PO-level lock for manual orders so concurrent uploads and
+        # rematches cannot both pass against a stale cumulative invoice total.
         po = db.scalar(select(ManualPurchaseOrder).where(
             ManualPurchaseOrder.id == row.manual_purchase_order_id,
             ManualPurchaseOrder.company_id == row.company_id,

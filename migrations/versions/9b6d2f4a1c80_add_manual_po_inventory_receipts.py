@@ -21,11 +21,26 @@ TABLES = [
 
 def upgrade():
     bind = op.get_bind()
-    Base.metadata.create_all(
-        bind=bind,
-        tables=[Base.metadata.tables[name] for name in TABLES],
-        checkfirst=True,
+    receipt_table = Base.metadata.tables["manual_inventory_receipts"]
+    project_fk = next(
+        (
+            constraint
+            for constraint in receipt_table.foreign_key_constraints
+            if constraint.name == "fk_manual_inventory_receipt_company_project"
+        ),
+        None,
     )
+    if project_fk is not None:
+        receipt_table.constraints.remove(project_fk)
+    try:
+        Base.metadata.create_all(
+            bind=bind,
+            tables=[Base.metadata.tables[name] for name in TABLES],
+            checkfirst=True,
+        )
+    finally:
+        if project_fk is not None:
+            receipt_table.append_constraint(project_fk)
 
 
 def downgrade():

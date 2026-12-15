@@ -38,10 +38,5 @@ jobs:
         run: |
           python -m alembic heads --verbose
           python -m alembic history --verbose
-      - name: Exercise full migration chain on an isolated SQLite database
-        env:
-          SECRET_KEY: "ci-only-random-secret-0123456789-abcdef"
-          DATABASE_URL: "sqlite:///./nova-migration-ci.db"
-          PYTHONPATH: ${{ github.workspace }}
-        run: |
-          python -m alembic upgrade head
+      # Full upgrade/rollback execution is covered on PostgreSQL by
+      # test-migrations.yml and tests.yml; this workflow validates graph shape only.

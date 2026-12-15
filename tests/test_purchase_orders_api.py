@@ -798,7 +798,7 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
             json={"status": "collected"},
         )
         assert collected.status_code == 200, collected.text
-        resolved = client.post(
+        unresolved = client.post(
             f"{returns_url}/{inspection['id']}/status",
             json={
                 "status": "resolved",
@@ -806,8 +806,11 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
                 "resolution_note": "Supplier credit note settled the rejected quantities.",
             },
         )
-        assert resolved.status_code == 200, resolved.text
-        assert resolved.json()["return_status"] == "resolved"
+        assert unresolved.status_code == 409, unresolved.text
+        assert "linked, verified" in unresolved.json()["detail"]
+        still_collected = client.get(returns_url)
+        assert still_collected.status_code == 200
+        assert next(row for row in still_collected.json() if row["id"] == inspection["id"])["return_status"] == "collected"
 
 
 def test_manual_purchase_order_receipt_runs_quality_inspection_and_supplier_return(
@@ -912,7 +915,7 @@ def test_manual_purchase_order_receipt_runs_quality_inspection_and_supplier_retu
     )
     assert collected.status_code == 200, collected.text
 
-    resolved = client.post(
+    unresolved = client.post(
         f"{returns_url}/{inspection['id']}/status",
         json={
             "status": "resolved",
@@ -920,6 +923,6 @@ def test_manual_purchase_order_receipt_runs_quality_inspection_and_supplier_retu
             "resolution_note": "Supplier collected the rejected unit and confirmed replacement.",
         },
     )
-    assert resolved.status_code == 200, resolved.text
-    assert resolved.json()["return_status"] == "resolved"
+    assert unresolved.status_code == 409, unresolved.text
+    assert "linked, verified" in unresolved.json()["detail"]
 

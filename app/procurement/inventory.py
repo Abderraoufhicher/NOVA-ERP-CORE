@@ -1566,9 +1566,13 @@ def update_supplier_return_status(
     elif payload.status == "resolved":
         if inspection.return_status != "collected":
             raise HTTPException(409, "A supplier return must be collected before it can be resolved")
-        inspection.return_status = "resolved"
-        inspection.resolution_reference = payload.resolution_reference
-        inspection.resolution_note = payload.resolution_note
+        # A free-text reference is not evidence of an AP credit note, refund,
+        # or replacement receipt. Keep the return open until a typed,
+        # company-scoped settlement document can be linked and verified.
+        raise HTTPException(
+            409,
+            "Supplier return resolution requires a linked, verified credit note, refund, or replacement receipt; free-text references are not accepted",
+        )
     inspection.status_updated_by = user.id
     inspection.status_updated_at = datetime.now(UTC)
     db.commit()

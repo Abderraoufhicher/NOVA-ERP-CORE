@@ -634,7 +634,6 @@ async def upload_supplier_document(
     if not supplier.is_active:
         raise HTTPException(409, "Documents cannot be added to an inactive supplier")
     document_type = document_type.strip().lower()
-    document_type = document_type.strip().lower()
     if document_type not in SUPPLIER_DOCUMENT_TYPES:
         raise HTTPException(422, "Unsupported supplier document type")
     content_type = (file.content_type or "").lower().strip()
@@ -719,7 +718,7 @@ def deactivate_supplier_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
+    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
     document = db.scalar(select(ProcurementSupplierDocument).where(
         ProcurementSupplierDocument.id == document_id,
         ProcurementSupplierDocument.company_id == company_id,

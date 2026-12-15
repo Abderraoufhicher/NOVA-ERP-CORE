@@ -62,7 +62,8 @@ const translations = {
     recommendedNote: "هذه نتيجة مساعدة لاتخاذ القرار وليست اعتماداً نهائياً للمورد.",
     submitted: "مستلم",
     noCompare: "لا توجد عروض مسجلة قابلة للمقارنة.",
-    comparisonNote: "الأوزان الحالية: السعر 50%، التوريد 25%، صلاحية العرض 15%، اكتمال الأصناف 10%. لا تدخل شروط الدفع والتسليم في التقييم الآلي الحالي.",
+    comparisonNote: "يمكنك ضبط أوزان التقييم لكل طلب عروض. يجب أن يكون مجموع الأوزان 100%.",
+    weightsTitle: "أوزان التقييم (%)", weightPrice: "السعر", weightDelivery: "مدة التوريد", weightPayment: "شروط الدفع", weightDeliveryTerms: "شروط التسليم", weightValidity: "صلاحية العرض", weightCompleteness: "اكتمال العرض", weightTotal: "المجموع",
     currency: "العملة",
     received: "تاريخ الاستلام",
     preview: "معاينة",
@@ -116,7 +117,8 @@ const translations = {
     recommendedNote: "Cette recommandation aide à la décision et ne constitue pas une attribution finale.",
     submitted: "Reçue",
     noCompare: "Aucune offre à comparer.",
-    comparisonNote: "Pondération : prix 50 %, délai 25 %, validité 15 %, complétude 10 %. Les conditions commerciales ne sont pas incluses dans le score automatique actuel.",
+    comparisonNote: "Définissez la pondération pour cette demande. Le total doit être égal à 100 %.",
+    weightsTitle: "Pondération (%)", weightPrice: "Prix", weightDelivery: "Délai", weightPayment: "Conditions de paiement", weightDeliveryTerms: "Conditions de livraison", weightValidity: "Validité", weightCompleteness: "Complétude", weightTotal: "Total",
     currency: "Devise",
     received: "Date de réception",
     preview: "Aperçu",
@@ -170,7 +172,8 @@ const translations = {
     recommendedNote: "This is decision support, not a final supplier award.",
     submitted: "Received",
     noCompare: "No quotations are available for comparison.",
-    comparisonNote: "Current weights: price 50%, delivery 25%, validity 15%, completeness 10%. Payment and delivery terms are not included in the current automatic score.",
+    comparisonNote: "Set the scoring weights for this RFQ. The total must equal 100%.",
+    weightsTitle: "Scoring weights (%)", weightPrice: "Price", weightDelivery: "Delivery time", weightPayment: "Payment terms", weightDeliveryTerms: "Delivery terms", weightValidity: "Validity", weightCompleteness: "Completeness", weightTotal: "Total",
     currency: "Currency",
     received: "Received",
     preview: "Preview",
@@ -226,6 +229,7 @@ export default function QuotationsWorkspace({
   const [notice, setNotice] = useState("");
   const [previewQuotation, setPreviewQuotation] = useState(null);
   const [selectedQuotationId, setSelectedQuotationId] = useState("");
+  const [comparisonWeights, setComparisonWeights] = useState({ price: 50, delivery: 25, payment_terms: 0, delivery_terms: 0, validity: 15, completeness: 10 });
 
   const [form, setForm] = useState({
     quotation_number: "",
@@ -414,18 +418,16 @@ export default function QuotationsWorkspace({
   async function handleCompare() {
     setError("");
     setNotice("");
+    const weightTotal = Object.values(comparisonWeights).reduce((sum, value) => sum + Number(value || 0), 0);
+    if (Object.values(comparisonWeights).some((value) => !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100) || Math.abs(weightTotal - 100) > 0.0001) {
+      setError(language === "ar" ? "يجب أن تكون كل الأوزان بين 0 و100 وأن يساوي مجموعها 100%." : language === "fr" ? "Chaque poids doit être entre 0 et 100 et le total doit être égal à 100 %." : "Each weight must be between 0 and 100 and the total must equal 100%.");
+      return;
+    }
     setSaving(true);
 
     try {
       const result = await compareRFQQuotations(company.id, rfq.id, {
-        weights: {
-          price: 50,
-          delivery: 25,
-          payment_terms: 0,
-          delivery_terms: 0,
-          validity: 15,
-          completeness: 10,
-        },
+        weights: Object.fromEntries(Object.entries(comparisonWeights).map(([key, value]) => [key, Number(value)])),
       });
       setComparison(result);
       // Run the existing Quotation Analysis specialist once per RFQ line,
@@ -504,6 +506,7 @@ export default function QuotationsWorkspace({
     .nova-quotes-btn.primary{background:#6752d5;border-color:#6752d5;color:#fff}
     .nova-quotes-btn:disabled{opacity:.55;cursor:wait}
     .nova-quotes-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:13px}
+    .nova-quotes-weights{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:9px;margin-top:10px}
     .nova-quotes-field{display:flex;flex-direction:column;gap:5px;min-width:0}
     .nova-quotes-field.full{grid-column:1/-1}
     .nova-quotes-field label{font-size:11px;font-weight:650}
@@ -838,6 +841,25 @@ export default function QuotationsWorkspace({
         {quotations.length > 0 && (
           <>
             <p>{t.comparisonNote}</p>
+            <div className="nova-quotes-card">
+              <strong>{t.weightsTitle}</strong>
+              <div className="nova-quotes-weights">
+                {[
+                  ["price", t.weightPrice],
+                  ["delivery", t.weightDelivery],
+                  ["payment_terms", t.weightPayment],
+                  ["delivery_terms", t.weightDeliveryTerms],
+                  ["validity", t.weightValidity],
+                  ["completeness", t.weightCompleteness],
+                ].map(([key, label]) => (
+                  <label className="nova-quotes-field" key={key}>
+                    <span>{label}</span>
+                    <input type="number" min="0" max="100" step="1" value={comparisonWeights[key]} onChange={(event) => setComparisonWeights((current) => ({ ...current, [key]: event.target.value }))} />
+                  </label>
+                ))}
+              </div>
+              <p aria-live="polite">{t.weightTotal}: {Object.values(comparisonWeights).reduce((sum, value) => sum + (Number(value) || 0), 0)}% / 100%</p>
+            </div>
             <button
               type="button"
               className="nova-quotes-btn primary"

@@ -254,7 +254,7 @@ def prepare_bank_transfer(company_id: str, payload: BankTransferInput,
         ])
     key = sha256(f"bank-transfer:{company_id}:{source.id}:{destination.id}:{payload.reference.strip()}".encode()).hexdigest()
     from app.procurement import general_ledger
-    journal = general_ledger.create_entry(
+    journal = general_ledger._create_entry(
         company_id,
         general_ledger.JournalEntryCreate(
             period_id=period.id, entry_date=payload.transfer_date,
@@ -663,6 +663,7 @@ def prepare_statement_line_journal(
         ),
         user,
         db,
+        internal=True,
     )
     return {
         "journal_entry_id": journal["id"],

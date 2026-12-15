@@ -20,10 +20,13 @@ from app.procurement.award_models import (
 from app.procurement.models import (
     CompanyMembership,
     ProcurementQuotation,
+    ProcurementQuotationItem,
+    ProcurementRFQItem,
     ProcurementRFQSupplier,
     ProcurementSupplier,
 )
 from app.procurement.quotations import (
+    READ_ROLES,
     get_rfq_or_404,
     require_company_access,
 )
@@ -34,7 +37,7 @@ router = APIRouter(
     tags=["Procurement Award Decisions"],
 )
 
-DECISION_ROLES = ("company_admin", "procurement_manager")
+DECISION_ROLES = ("company_admin", "procurement_manager", "general_manager")
 WRITE_ROLES = (
     "company_admin",
     "procurement_manager",
@@ -106,6 +109,7 @@ class AwardDecisionOut(BaseModel):
     rfq_id: str
     quotation_id: str
     supplier_id: str
+    project_id: str | None = None
     status: str
     currency: str
     awarded_amount: Decimal
@@ -243,6 +247,7 @@ def decision_state(decision: ProcurementAwardDecision) -> dict:
         "rfq_id": decision.rfq_id,
         "quotation_id": decision.quotation_id,
         "supplier_id": decision.supplier_id,
+        "project_id": decision.project_id,
         "status": decision.status,
         "currency": decision.currency,
         "awarded_amount": str(decision.awarded_amount),
@@ -275,7 +280,9 @@ def get_quotation_context(
         )
         .where(
             ProcurementQuotation.id == quotation_id,
+            ProcurementQuotation.rfq_id == rfq_id,
             ProcurementRFQSupplier.rfq_id == rfq_id,
+            ProcurementRFQSupplier.company_id == company_id,
             ProcurementSupplier.company_id == company_id,
         )
     ).first()
@@ -327,6 +334,27 @@ def validate_award_quotation(
             detail="The selected quotation currency does not match the RFQ",
         )
 
+    # Legacy quotations entered before quantity enforcement must not be
+    # awarded at a misleading quantity/total (batch-6).
+    mismatched = db.scalar(
+        select(ProcurementQuotationItem.id)
+        .join(
+            ProcurementRFQItem,
+            ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id,
+        )
+        .where(
+            ProcurementQuotationItem.quotation_id == quotation.id,
+            ProcurementRFQItem.rfq_id == rfq_id,
+            (ProcurementQuotationItem.quantity != ProcurementRFQItem.quantity)
+            | (ProcurementQuotationItem.unit != ProcurementRFQItem.unit),
+        )
+    )
+    if mismatched is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="The selected quotation quantity/unit does not match the RFQ; request a revised quotation",
+        )
+
     validity_until = normalize_datetime(quotation.validity_until)
 
     if validity_until is not None and validity_until < utc_now():
@@ -368,11 +396,13 @@ def build_decision_snapshot(
 
 def latest_resubmission_actor(
     db: Session,
+    company_id: str,
     decision_id: str,
 ) -> int | None:
     event = db.scalar(
         select(ProcurementAwardAudit)
         .where(
+            ProcurementAwardAudit.company_id == company_id,
             ProcurementAwardAudit.decision_id == decision_id,
             ProcurementAwardAudit.action == "decision_resubmitted",
         )
@@ -416,7 +446,8 @@ def create_award_decision(
 
     existing = db.scalar(
         select(ProcurementAwardDecision).where(
-            ProcurementAwardDecision.rfq_id == rfq_id
+            ProcurementAwardDecision.company_id == company_id,
+            ProcurementAwardDecision.rfq_id == rfq_id,
         )
     )
 
@@ -444,6 +475,7 @@ def create_award_decision(
 
     decision = ProcurementAwardDecision(
         company_id=company_id,
+        project_id=rfq.project_id,
         rfq_id=rfq_id,
         quotation_id=quotation.id,
         supplier_id=supplier.id,
@@ -585,7 +617,7 @@ def list_award_decisions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     return list(
@@ -613,7 +645,7 @@ def get_award_decision(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     return get_decision_or_404(
@@ -659,6 +691,7 @@ def review_award_decision(
 
     resubmitter_id = latest_resubmission_actor(
         db,
+        company_id,
         decision.id,
     )
 
@@ -753,7 +786,7 @@ def list_award_audit(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_company_access(db, company_id, user)
+    require_company_access(db, company_id, user, allowed_roles=READ_ROLES)
     get_rfq_or_404(db, company_id, rfq_id)
 
     get_decision_or_404(

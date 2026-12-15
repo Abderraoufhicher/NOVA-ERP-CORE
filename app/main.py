@@ -12,11 +12,9 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 
-from sqlalchemy import select, inspect, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from alembic.config import Config as AlembicConfig
-from alembic.script import ScriptDirectory
 
 from app.auth_router import router as auth_router
 from app.auth_2fa import router as auth_2fa_router
@@ -63,17 +61,59 @@ from app.procurement import developer_models as developer_models  # noqa: F401
 from app.procurement import infrastructure as infrastructure_models  # noqa: F401
 from app.procurement.materials import router as material_catalog_router
 from app.user_preferences import router as user_preferences_router
+from app.enterprise_foundation import router as enterprise_foundation_router
+from app.enterprise_productivity import router as enterprise_productivity_router
+from app.enterprise_platform import (
+    company_router as enterprise_platform_company_router,
+    platform_router as enterprise_platform_router,
+)
+from app.permissions import read_only_role_write_guard
+from app.procurement.enterprise_procurement import router as enterprise_procurement_router
+from app.procurement.enterprise_sales import router as enterprise_sales_router
+from app.procurement.enterprise_quality import router as enterprise_quality_router
+from app.procurement.customer_service import router as customer_service_router
+from app.procurement.manufacturing import router as manufacturing_router
+from app.procurement.manufacturing_production import (
+    router as manufacturing_production_router,
+)
+from app.procurement.manufacturing_automation import (
+    router as manufacturing_automation_router,
+)
+from app.procurement.enterprise_projects import (
+    router as enterprise_projects_router,
+    supplier_router as enterprise_supplier_history_router,
+)
+from app.procurement.project_management import (
+    router as project_management_router,
+)
+from app.procurement.project_finance import (
+    reports_router as project_reports_router,
+    router as project_finance_router,
+)
+from app.procurement.project_material_requests import (
+    inbox_router as project_material_inbox_router,
+    policy_router as project_material_policy_router,
+    router as project_material_requests_router,
+)
+from app.procurement.enterprise_finance import (
+    assets_router as enterprise_fixed_assets_router,
+    finance_router as enterprise_finance_router,
+)
 from app.platform_admin import router as platform_admin_router
 from app.platform_admin_models import PlatformAdminGrant  # noqa: F401
 from app.procurement.accounts_models import AccountsInvoice, ChequeRequest, ChequeRequestAttachment  # noqa: F401
 
 from app.config import settings
-from app.db import Base, engine, get_db, SessionLocal, assert_runtime_role_is_not_privileged
+from app.db import Base, RLSCompanyContextMiddleware, company_context, engine, get_db, platform_access_context, set_company_context, SessionLocal
 from app.models import AgentEvent, Order, Product, Store, User
-from app.procurement.models import CompanyMembership
+from app.procurement.models import CompanyMembership, ProcurementRFQ
 from app.order_service import (
     OrderServiceError,
+    PublicStoreOut,
+    assert_legacy_store_admin,
     create_order_transaction,
+    is_legacy_store_admin,
+    require_legacy_store_enabled,
     update_order_status_transaction,
 )
 from app.schemas import (
@@ -82,6 +122,7 @@ from app.schemas import (
     OrderStatusUpdate,
     ProductCreate,
     ProductOut,
+    PublicProductOut,
     StoreCreate,
     StoreOut,
     AgentEventCreate,
@@ -92,49 +133,10 @@ from app.security import get_current_user, require_roles, _get_redis_client
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize resources without allowing unsafe PostgreSQL runtime credentials."""
-    # RLS never constrains superusers or roles with BYPASSRLS. Refuse to serve
-    # requests until the API uses a least-privilege PostgreSQL login.
-    assert_runtime_role_is_not_privileged(engine)
-    if engine.dialect.name == "postgresql":
-        # PostgreSQL schema changes are owned by Alembic, never create_all().
-        alembic_config = AlembicConfig("alembic.ini")
-        migration_script = ScriptDirectory.from_config(alembic_config)
-        expected_heads = set(migration_script.get_heads())
-        with engine.connect() as connection:
-            if not inspect(connection).has_table("alembic_version"):
-                raise RuntimeError(
-                    "NOVA PostgreSQL database has no Alembic version table; "
-                    "run 'alembic upgrade head' before starting the API."
-                )
-            applied_heads = set(
-                connection.execute(
-                    text("SELECT version_num FROM alembic_version")
-                ).scalars().all()
-            )
-            inspector = inspect(connection)
-            missing_tables = sorted(
-                table.fullname
-                for table in Base.metadata.sorted_tables
-                if not inspector.has_table(table.name, schema=table.schema)
-            )
-        if applied_heads != expected_heads:
-            raise RuntimeError(
-                "NOVA PostgreSQL migrations are not at the repository heads; "
-                f"applied={sorted(applied_heads)}, expected={sorted(expected_heads)}. "
-                "Run 'alembic upgrade head' before starting the API."
-            )
-        if missing_tables:
-            preview = ", ".join(missing_tables)
-            raise RuntimeError(
-                "NOVA PostgreSQL schema is missing "
-                f"{len(missing_tables)} application tables registered in SQLAlchemy "
-                f"metadata: {preview}. Adopt/create these tables through reviewed "
-                "Alembic migrations."
-            )
-    else:
-        # SQLite/local development keeps disposable ORM schema creation.
-        Base.metadata.create_all(bind=engine)
+    """Initialize shared platform resources during the FastAPI lifespan."""
+    from app.db import assert_runtime_role_is_not_privileged
+    assert_runtime_role_is_not_privileged()
+    Base.metadata.create_all(bind=engine)
     if os.getenv("AGENTS_SERVICE_AUTO_SEED", "").lower() == "true":
         from scripts.seed_agent_service import main as seed_agent_service
         seed_agent_service()
@@ -142,15 +144,22 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
+    # Batch 7: auditor/board/viewer write guard on every route.
+    dependencies=[Depends(read_only_role_write_guard)],
     title="Nova Platform API",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if True else None,
+    redoc_url="/redoc" if True else None,
+    openapi_url="/openapi.json" if True else None,
+    # Preserve the legacy API behavior for clients that send JSON without a Content-Type header.
+    strict_content_type=False,
 )
 
 
 def _audit_accounting_company_in_background(company_id: str) -> None:
     try:
-        with SessionLocal() as audit_db:
+        with SessionLocal() as audit_db, company_context(audit_db, company_id):
             result = run_accounting_ai_audit(audit_db, company_id, trigger="event")
             if result.get("findings_count"):
                 _request_agent_assessments(audit_db, company_id, language="ar", force=False)
@@ -217,7 +226,30 @@ app.include_router(infrastructure_execution_router)
 app.include_router(copilot_router)
 app.include_router(material_catalog_router)
 app.include_router(user_preferences_router)
+app.include_router(enterprise_foundation_router)
+app.include_router(enterprise_productivity_router)
+app.include_router(enterprise_procurement_router)
+app.include_router(enterprise_sales_router)
+app.include_router(enterprise_quality_router)
+app.include_router(customer_service_router)
+app.include_router(manufacturing_router)
+app.include_router(manufacturing_production_router)
+app.include_router(manufacturing_automation_router)
+# Project-management literal routes (/my-assignments,
+# /employees/...) must precede /{project_id}.
+app.include_router(project_reports_router)
+app.include_router(project_finance_router)
+app.include_router(project_management_router)
+app.include_router(project_material_requests_router)
+app.include_router(project_material_policy_router)
+app.include_router(project_material_inbox_router)
+app.include_router(enterprise_projects_router)
+app.include_router(enterprise_supplier_history_router)
+app.include_router(enterprise_finance_router)
+app.include_router(enterprise_fixed_assets_router)
 app.include_router(platform_admin_router)
+app.include_router(enterprise_platform_company_router)
+app.include_router(enterprise_platform_router)
 
 # Supplier award decisions and approval workflow
 app.include_router(awards_router, prefix="/procurement")
@@ -232,9 +264,28 @@ app.include_router(manual_purchase_orders_router)
 app.include_router(purchase_order_audit_router)
 
 
+# Fail-closed RLS tenant context: always bind path company / reset platform access.
+app.add_middleware(RLSCompanyContextMiddleware)
+
+def _cors_allowed_origins() -> list[str]:
+    """CORS origins: CORS_ALLOWED_ORIGINS env (comma-separated) wins outright
+    when set, so a deployment can drop the built-in preview origins; when
+    unset/empty the previous defaults (settings.allowed_origins, which
+    merges CORS_ORIGINS with the required preview origins) are preserved.
+    """
+    configured = [
+        origin.strip().rstrip("/")
+        for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    return list(dict.fromkeys(configured)) if configured else settings.allowed_origins
+
+
+_CORS_ORIGINS = _cors_allowed_origins()
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.allowed_origins,
+    allow_origins=_CORS_ORIGINS,
     allow_methods=[
         "GET",
         "POST",
@@ -250,7 +301,14 @@ app.add_middleware(
         "X-API-Key",
         "X-Requested-With",
     ],
-    allow_credentials="*" not in settings.allowed_origins,
+    allow_credentials="*" not in _CORS_ORIGINS,
+    # Static-hosting previews: exact project subdomains only, never a
+    # wildcard origin. Override/disable via CORS_ALLOWED_ORIGIN_REGEX.
+    allow_origin_regex=os.getenv(
+        "CORS_ALLOWED_ORIGIN_REGEX",
+        r"https://([a-z0-9-]+\.)?nova-erp-core\.pages\.dev",
+    )
+    or None,
 )
 
 
@@ -413,18 +471,18 @@ def health():
 # STORES
 # =========================================================
 
-@app.post("/stores", response_model=StoreOut)
+@app.post("/stores", response_model=StoreOut, dependencies=[Depends(require_legacy_store_enabled)])
 def create_store(
     data: StoreCreate,
-    user: User = Depends(
-        require_roles("store_owner", "admin")
-    ),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if user.role != "store_owner" and not is_legacy_store_admin(user):
+        raise HTTPException(status_code=403, detail="Store owner access required")
     store = Store(
         **data.model_dump(),
         owner_id=user.id,
-        is_approved=user.role == "admin",
+        is_approved=is_legacy_store_admin(user),
     )
 
     db.add(store)
@@ -434,7 +492,7 @@ def create_store(
     return store
 
 
-@app.get("/stores", response_model=list[StoreOut])
+@app.get("/stores", response_model=list[PublicStoreOut], dependencies=[Depends(require_legacy_store_enabled)])
 def list_stores(
     city: str | None = None,
     db: Session = Depends(get_db),
@@ -449,7 +507,7 @@ def list_stores(
     return list(db.scalars(query))
 
 
-@app.get("/stores/{store_id}", response_model=StoreOut)
+@app.get("/stores/{store_id}", response_model=PublicStoreOut, dependencies=[Depends(require_legacy_store_enabled)])
 def get_store(
     store_id: int,
     db: Session = Depends(get_db),
@@ -472,15 +530,16 @@ def get_store(
 @app.post(
     "/stores/{store_id}/products",
     response_model=ProductOut,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def create_product(
     store_id: int,
     data: ProductCreate,
-    user: User = Depends(
-        require_roles("store_owner", "admin")
-    ),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if user.role != "store_owner" and not is_legacy_store_admin(user):
+        raise HTTPException(status_code=403, detail="Store owner access required")
     store = db.get(Store, store_id)
 
     if not store:
@@ -489,7 +548,7 @@ def create_product(
             detail="Store not found",
         )
 
-    if store.owner_id != user.id and user.role != "admin":
+    if store.owner_id != user.id and not is_legacy_store_admin(user):
         raise HTTPException(
             status_code=403,
             detail="Not your store",
@@ -509,7 +568,8 @@ def create_product(
 
 @app.get(
     "/stores/{store_id}/products",
-    response_model=list[ProductOut],
+    response_model=list[PublicProductOut],
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def list_products(
     store_id: int,
@@ -532,7 +592,7 @@ def list_products(
     )
 
 
-@app.get("/products", response_model=list[ProductOut])
+@app.get("/products", response_model=list[PublicProductOut], dependencies=[Depends(require_legacy_store_enabled)])
 def search_products(
     q: str | None = None,
     category: str | None = None,
@@ -565,6 +625,7 @@ def search_products(
     "/orders",
     response_model=OrderOut,
     status_code=201,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def create_order(
     data: OrderCreate,
@@ -598,7 +659,7 @@ def create_order(
         raise
 
 
-@app.get("/orders", response_model=list[OrderOut])
+@app.get("/orders", response_model=list[OrderOut], dependencies=[Depends(require_legacy_store_enabled)])
 def list_my_orders(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -614,7 +675,7 @@ def list_my_orders(
             )
         )
 
-    elif user.role != "admin":
+    elif not is_legacy_store_admin(user):
         query = query.where(
             Order.client_id == user.id
         )
@@ -632,6 +693,7 @@ def list_my_orders(
 @app.patch(
     "/orders/{order_id}/status",
     response_model=OrderOut,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def update_status(
     order_id: int,
@@ -672,11 +734,13 @@ def update_status(
 @app.get(
     "/admin/stores",
     response_model=list[StoreOut],
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def admin_pending(
-    user: User = Depends(require_roles("admin")),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_legacy_store_admin(user)
     return list(
         db.scalars(
             select(Store).where(
@@ -689,12 +753,14 @@ def admin_pending(
 @app.patch(
     "/admin/stores/{store_id}/approve",
     response_model=StoreOut,
+    dependencies=[Depends(require_legacy_store_enabled)],
 )
 def admin_approve_store(
     store_id: int,
-    user: User = Depends(require_roles("admin")),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_legacy_store_admin(user)
     store = db.get(Store, store_id)
 
     if not store:
@@ -740,7 +806,12 @@ def list_agent_events(
         memberships_query = memberships_query.where(
             CompanyMembership.company_id == company_id
         )
-    company_ids = list(db.scalars(memberships_query).all())
+    # Authenticated caller; both queries are explicitly scoped to the
+    # caller's own active memberships, which span companies by design.
+    with platform_access_context(
+        db, justification="agents/events: caller's own memberships across companies"
+    ):
+        company_ids = list(db.scalars(memberships_query).all())
     if company_id and not company_ids:
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
     if not company_ids:
@@ -753,11 +824,14 @@ def list_agent_events(
         query = query.where(AgentEvent.event_type == event_type)
     if status:
         query = query.where(AgentEvent.payload["status"].as_string() == status)
-    return list(
-        db.scalars(
-            query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
-        ).all()
-    )
+    with platform_access_context(
+        db, justification="agents/events: events for caller's member companies only"
+    ):
+        return list(
+            db.scalars(
+                query.order_by(AgentEvent.created_at.desc(), AgentEvent.id.desc())
+            ).all()
+        )
 
 
 @app.post(
@@ -772,6 +846,8 @@ def ingest_agent_event(
     db: Session = Depends(get_db),
 ):
     """Persist an idempotent agent event, scoped to a company the JWT user belongs to."""
+    # Tenant context from payload company; membership check below is authz.
+    set_company_context(db, payload.company_id)
     membership = db.scalar(
         select(CompanyMembership).where(
             CompanyMembership.company_id == payload.company_id,
@@ -783,6 +859,16 @@ def ingest_agent_event(
         "company_admin", "procurement_manager", "procurement_user"
     ):
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
+
+    if payload.rfq_id is not None:
+        rfq_exists = db.scalar(
+            select(ProcurementRFQ.id).where(
+                ProcurementRFQ.id == payload.rfq_id,
+                ProcurementRFQ.company_id == payload.company_id,
+            )
+        )
+        if rfq_exists is None:
+            raise HTTPException(status_code=404, detail="RFQ not found in the event company")
 
     existing = db.scalar(
         select(AgentEvent).where(

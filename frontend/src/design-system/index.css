@@ -1,0 +1,6 @@
+/* NOVA design system entry point.
+   Imported last in main.jsx, after the eight legacy sheets, so these
+   rules consolidate them (see tokens.css for the rationale). */
+@import "./tokens.css";
+@import "./shell.css";
+@import "./components.css";

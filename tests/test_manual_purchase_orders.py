@@ -1455,3 +1455,29 @@ def test_manual_purchase_order_currency_requires_three_ascii_letters():
                     "unit_price": Decimal("10"),
                 }],
             )
+
+def test_manual_purchase_order_issue_rejects_supplier_deactivated_after_creation(
+    procurement_db,
+):
+    context = procurement_db
+    created = create_order(context)
+
+    context["supplier"].is_active = False
+    context["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        issue_manual_purchase_order(
+            company_id=context["company"].id,
+            order_id=created["id"],
+            payload=IssueManualPurchaseOrderRequest(
+                comment="Attempt to issue to a deactivated supplier"
+            ),
+            user=context["manager"],
+            db=context["db"],
+        )
+
+    assert error.value.status_code == 409
+    assert "supplier" in str(error.value.detail).lower()
+    assert "inactive" in str(error.value.detail).lower()
+    assert context["db"].get(ManualPurchaseOrder, created["id"]).status == "draft"
+

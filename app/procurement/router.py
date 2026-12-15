@@ -989,7 +989,7 @@ def create_purchase_request(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(
+    actor_membership = require_membership(
         company_id,
         db,
         user,
@@ -1001,6 +1001,29 @@ def create_purchase_request(
         ),
     )
 
+    project = None
+    if payload.project_id:
+        # Resolve the project and require an active project-team assignment.
+        from app.procurement.projects import Project, ProjectMembership
+        project = db.scalar(select(Project).where(
+            Project.id == payload.project_id,
+            Project.company_id == company_id,
+        ))
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        assignment = db.scalar(select(ProjectMembership).where(
+            ProjectMembership.company_id == company_id,
+            ProjectMembership.project_id == project.id,
+            ProjectMembership.membership_id == actor_membership.id,
+            ProjectMembership.is_active.is_(True),
+        ))
+        if assignment is None:
+            raise HTTPException(status_code=403, detail="You must be assigned to this project to request its materials")
+        if assignment.project_role not in ("project_manager", "project_engineer", "site_supervisor"):
+            raise HTTPException(status_code=403, detail="Your project role cannot submit material requests")
+        if project.status in ("completed", "cancelled"):
+            raise HTTPException(status_code=409, detail="Materials cannot be requested for a completed or cancelled project")
+
     request = PurchaseRequest(
         company_id=company_id,
         request_number=(
@@ -1009,7 +1032,8 @@ def create_purchase_request(
         ),
         requested_by=user.id,
         department=payload.department,
-        project_name=payload.project_name,
+        project_name=project.name if project else payload.project_name,
+        project_id=project.id if project else None,
         description=payload.description,
         priority=payload.priority,
         status="submitted",

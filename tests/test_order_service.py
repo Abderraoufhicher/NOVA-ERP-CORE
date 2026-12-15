@@ -376,7 +376,7 @@ def test_other_store_owner_cannot_update_order(db):
     assert error.value.status_code == 403
 
 
-def test_admin_can_update_order(db):
+def test_global_admin_cannot_update_store_order_without_platform_owner_scope(db):
     session, client, owner, other, other_owner, admin, store, product = db
 
     order = create_order(
@@ -386,14 +386,10 @@ def test_admin_can_update_order(db):
         [OrderItemIn(product_id=product.id, qty=1)],
     )
 
-    updated = update_status(
-        session,
-        order.id,
-        admin,
-        "confirmed",
-    )
+    with pytest.raises(OrderServiceError) as error:
+        update_status(session, order.id, admin, "confirmed")
 
-    assert updated.status == "confirmed"
+    assert error.value.status_code == 403
 
 
 def test_invalid_status_transition_is_rejected(db):
@@ -410,7 +406,7 @@ def test_invalid_status_transition_is_rejected(db):
         update_status(
             session,
             order.id,
-            admin,
+            owner,
             "shipped",
         )
 

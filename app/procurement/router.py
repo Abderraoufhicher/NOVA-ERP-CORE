@@ -631,6 +631,7 @@ async def upload_supplier_document(
 ):
     require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
     get_supplier_or_404(db, company_id, supplier_id, for_update=True)
+    document_type = document_type.strip().lower()
     if document_type not in SUPPLIER_DOCUMENT_TYPES:
         raise HTTPException(422, "Unsupported supplier document type")
     content_type = (file.content_type or "").lower().strip()
@@ -691,10 +692,16 @@ def download_supplier_document(
     ))
     if document is None:
         raise HTTPException(404, "Supplier document not found")
+    if sha256(document.file_data).hexdigest() != document.sha256 or len(document.file_data) != document.file_size:
+        raise HTTPException(409, "Supplier document integrity verification failed")
     return StreamingResponse(
         BytesIO(document.file_data),
         media_type=document.content_type,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(document.original_filename, safe='')}"},
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(document.original_filename, safe='')}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

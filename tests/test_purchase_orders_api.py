@@ -702,6 +702,26 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
     warehouse_id = warehouse.json()["id"]
     po_line = order["items"][0]
 
+    rejected_only = client.post(
+        f"/procurement/companies/{data['company_id']}/inventory/receipts",
+        json={
+            "warehouse_id": warehouse_id,
+            "purchase_order_id": order["id"],
+            "purchase_order_type": "rfq",
+            "receipt_number": "GRN-RFQ-STAGED-REJECTED-ONLY",
+            "lines": [{
+                "purchase_order_item_id": po_line["id"],
+                "quantity": "0.25",
+                "accepted_quantity": "0",
+                "rejection_reason": "Damaged packaging",
+            }],
+        },
+    )
+    assert rejected_only.status_code == 201, rejected_only.text
+    assert Decimal(str(rejected_only.json()["lines"][0]["quantity_received"])) == Decimal("0")
+    assert Decimal(str(rejected_only.json()["lines"][0]["quantity_rejected"])) == Decimal("0.25")
+    assert rejected_only.json()["lines"][0]["return_status"] == "awaiting_supplier_collection"
+
     first = client.post(
         f"/procurement/companies/{data['company_id']}/inventory/receipts",
         json={
@@ -711,11 +731,15 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
             "receipt_number": "GRN-RFQ-STAGED-001",
             "lines": [{
                 "purchase_order_item_id": po_line["id"],
-                "quantity": "9.75",
+                "quantity": "10.00",
+                "accepted_quantity": "9.75",
+                "rejection_reason": "Quality inspection failed on damaged units",
             }],
         },
     )
-    assert first.status_code == 201
+    assert first.status_code == 201, first.text
+    assert Decimal(str(first.json()["lines"][0]["quantity_received"])) == Decimal("9.75")
+    assert Decimal(str(first.json()["lines"][0]["quantity_rejected"])) == Decimal("0.25")
 
     over_receipt = client.post(
         f"/procurement/companies/{data['company_id']}/inventory/receipts",
@@ -751,3 +775,36 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
     detail = client.get(f"{purchase_orders_list_url(data)}/{order['id']}")
     assert detail.status_code == 200
     assert detail.json()["status"] == "received"
+
+    returns_url = f"/procurement/companies/{data['company_id']}/inventory/supplier-returns"
+    returns = client.get(returns_url)
+    assert returns.status_code == 200, returns.text
+    assert len(returns.json()) == 2
+    assert all(row["return_status"] == "awaiting_supplier_collection" for row in returns.json())
+
+    invalid_transition = client.post(
+        f"{returns_url}/{returns.json()[0]['id']}/status",
+        json={
+            "status": "resolved",
+            "resolution_reference": "SUP-CN-001",
+            "resolution_note": "Credit note issued for rejected goods",
+        },
+    )
+    assert invalid_transition.status_code == 409
+
+    for inspection in returns.json():
+        collected = client.post(
+            f"{returns_url}/{inspection['id']}/status",
+            json={"status": "collected"},
+        )
+        assert collected.status_code == 200, collected.text
+        resolved = client.post(
+            f"{returns_url}/{inspection['id']}/status",
+            json={
+                "status": "resolved",
+                "resolution_reference": "SUP-CN-2026-001",
+                "resolution_note": "Supplier credit note settled the rejected quantities.",
+            },
+        )
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["return_status"] == "resolved"

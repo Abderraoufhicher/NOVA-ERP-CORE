@@ -590,8 +590,9 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
         raise HTTPException(422, "Currency must be a three-letter ISO code")
     reference_type = (payload.reference_type or "").strip().lower()
     reserved_reference_types = {
-        "supplier_invoice", "supplier_payment", "ar_invoice", "ar_payment",
-        "ar_credit_note", "reversal", "payroll_run", "expense_claim",
+        "supplier_invoice", "supplier_payment", "supplier_credit_note",
+        "ar_invoice", "ar_payment", "ar_credit_note", "reversal",
+        "payroll_run", "expense_claim",
         "opening_balance", "opening_balance_batch", "inventory_cost",
         "year_end_close", "bank_fx_revaluation",
     }

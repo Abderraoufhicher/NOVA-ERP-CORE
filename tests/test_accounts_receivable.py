@@ -561,3 +561,33 @@ def test_credit_note_draft_reserves_quantity_and_invoice_value_against_receipts(
             ctx["user"], ctx["db"],
         )
     assert over_payment.value.status_code == 409
+
+
+def test_supplier_credit_note_reference_is_reserved_from_manual_journals(ar_context):
+    ctx = ar_context
+    payload = general_ledger.JournalEntryCreate(
+        period_id=ctx["period"].id,
+        entry_date=date.today(),
+        description="Manual supplier credit note attempt",
+        currency="AED",
+        reference_type="supplier_credit_note",
+        reference_id="unverified-source",
+        lines=[
+            general_ledger.JournalLineInput(
+                account_id=ctx["cash_gl"].id,
+                description="Debit",
+                debit=Decimal("10"),
+            ),
+            general_ledger.JournalLineInput(
+                account_id=ctx["bank_gl"].id,
+                description="Credit",
+                credit=Decimal("10"),
+            ),
+        ],
+    )
+    with pytest.raises(HTTPException) as exc:
+        general_ledger.create_entry(
+            ctx["company"].id, payload, ctx["user"], ctx["db"]
+        )
+    assert exc.value.status_code == 422
+    assert "reserved for controlled source workflows" in str(exc.value.detail)

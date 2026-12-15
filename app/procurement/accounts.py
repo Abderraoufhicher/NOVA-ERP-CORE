@@ -3671,7 +3671,7 @@ def prepare_invoice_ledger_posting(
 
 # CHEQUE REQUEST WORKFLOW
 CHEQUE_CREATE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
-CHEQUE_READ_ROLES = ("company_admin", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk")
+CHEQUE_READ_ROLES = ("company_admin", "company_full_viewer", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk")
 CHEQUE_APPROVE_ROLES = ("company_admin", "procurement_manager")
 CHEQUE_EXECUTE_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
 

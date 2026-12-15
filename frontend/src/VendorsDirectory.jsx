@@ -176,6 +176,47 @@ export default function VendorsDirectory({ company, language = "en", currentUser
     finally { setSavingDocument(false); }
   }
 
+
+  async function uploadDocument(event) {
+    event.preventDefault();
+    if (!company?.id || !detail?.id || !documentDraft.file || documentSaving) return;
+    setDocumentSaving(true); setError(""); setNotice("");
+    try {
+      const saved = await uploadSupplierDocument(company.id, detail.id, documentDraft);
+      setSupplierDocuments(current => [saved, ...current]);
+      setDocumentDraft({ document_type: "bank_evidence", expires_on: "", notes: "", file: null });
+      event.currentTarget.reset();
+      setNotice(t.documentUploaded);
+    } catch (err) { setError(err.message || t.notReady); }
+    finally { setDocumentSaving(false); }
+  }
+
+  async function downloadDocument(documentRow) {
+    try {
+      const blob = await getSupplierDocumentFile(company.id, detail.id, documentRow.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = documentRow.original_filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setError(err.message || t.notReady); }
+  }
+
+  async function archiveDocument(documentRow) {
+    const promptText = rtl ? "أرشفة هذا المستند؟" : language === "fr" ? "Archiver ce document ?" : "Archive this document?";
+    if (!window.confirm(promptText)) return;
+    setDocumentSaving(true); setError(""); setNotice("");
+    try {
+      await deactivateSupplierDocument(company.id, detail.id, documentRow.id);
+      setSupplierDocuments(current => current.filter(item => item.id !== documentRow.id));
+      setNotice(t.documentArchived);
+    } catch (err) { setError(err.message || t.notReady); }
+    finally { setDocumentSaving(false); }
+  }
+
   async function saveContact() {
     if (!detail?.id || !contactDraft.name.trim() || savingContact) return;
     setSavingContact(true);
@@ -413,6 +454,7 @@ export default function VendorsDirectory({ company, language = "en", currentUser
       <div className="nv-filter-actions"><button type="button" onClick={()=>{setQuery("");setAdvancedFilters({});setView("all");}}>{rtl?"مسح":"Clear"}</button></div>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
     {loading ? <p><span className="nv-spinner" aria-hidden="true"/> {t.loading}</p> : <div className="nv-table-wrap"><table className="nv-table"><thead><tr>
       <th><input type="checkbox" checked={filtered.length > 0 && selected.length === filtered.length} onChange={e => setSelected(e.target.checked ? filtered.map(x => x.id) : [])}/></th>
       {[t.account,t.name,t.org,t.hold,t.phone,t.email,t.country,t.address,t.contacts].map(x => <th key={x}>{x}</th>)}

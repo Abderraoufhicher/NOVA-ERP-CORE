@@ -285,7 +285,7 @@ def create_supplier(
         address=payload.address,
         legal_name=payload.legal_name,
         tax_registration_number=payload.tax_registration_number,
-        default_currency=payload.default_currency,
+        default_currency=payload.default_currency.upper() if payload.default_currency else None,
         payment_terms_days=payload.payment_terms_days,
         bank_name=payload.bank_name,
         bank_account_holder=payload.bank_account_holder,
@@ -364,6 +364,11 @@ def update_supplier(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Supplier name cannot be null",
         )
+
+    if changes.get("default_currency"):
+        changes["default_currency"] = changes["default_currency"].upper()
+    if changes.get("bank_swift_bic"):
+        changes["bank_swift_bic"] = changes["bank_swift_bic"].upper()
 
     for field, value in changes.items():
         setattr(supplier, field, value)

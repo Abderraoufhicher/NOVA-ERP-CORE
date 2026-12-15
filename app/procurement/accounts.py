@@ -4121,6 +4121,12 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     row.execution_note = payload.note.strip() if payload.note else None
     row.executed_by = user.id
     row.executed_at = datetime.now(timezone.utc)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # The company-scoped unique constraint is the final guard when two
+        # accounts users execute different requests with the same cheque number.
+        db.rollback()
+        raise HTTPException(409, "This cheque number has already been used by another request in this company")
     db.refresh(row)
     return _cheque_out(db, row)

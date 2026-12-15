@@ -256,7 +256,7 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
     event.preventDefault();
     setError("");
     setNotice("");
-    if (!selectedInvoice || !Number(amount) || Number(amount) <= 0 || reason.trim().length < 5) {
+    if (!selectedInvoice || !selectedInstallment || !Number(amount) || Number(amount) !== Number(selectedInstallment.amount) || reason.trim().length < 5) {
       setError(t.required);
       return;
     }
@@ -395,12 +395,12 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
             <label className="nova-cheques-field">{t.po}<input readOnly value={selectedInvoice.purchase_order_number || "—"}/></label>
             <label className="nova-cheques-field">{t.installment}
               <select value={installmentId} onChange={(event) => chooseInstallment(event.target.value)} required>
-
+                <option value="">{t.selectInstallment}</option>
                 {(selectedInvoice.installments || []).map((item) => <option key={item.id} value={item.id}>{dateLabel(item.due_date, language)} · {Number(item.amount).toLocaleString()} {selectedInvoice.currency}</option>)}
               </select>
             </label>
             <label className="nova-cheques-field">{t.amount}
-              <input type="number" min="0.0001" step="0.0001" max={selectedInstallment ? selectedInstallment.amount : selectedInvoice.total_amount} value={amount} onChange={(event) => setAmount(event.target.value)} required/>
+              <input type="number" min="0.0001" step="0.0001" value={amount} readOnly required disabled={!selectedInstallment}/>
             </label>
             <label className="nova-cheques-field">{t.currency}<input readOnly value={selectedInvoice.currency}/></label>
             <label className="nova-cheques-field full">{t.reason}
@@ -413,7 +413,7 @@ export default function ChequeRequestsWorkspace({ company, language = "ar", user
           </>}
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
-          <button type="submit" className="primary" disabled={busy || !selectedInvoice}><Send size={14}/>{busy ? t.saving : t.submit}</button>
+          <button type="submit" className="primary" disabled={busy || !selectedInvoice || !selectedInstallment}><Send size={14}/>{busy ? t.saving : t.submit}</button>
         </div>
         {!invoices.length && !loading && <p style={{ marginTop: 10 }}>{t.noInvoices}</p>}
       </form>}

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.db import get_db, set_tenant_context
+from app.db import get_db
 from app.models import AgentEvent, User
 from app.procurement.models import (
     AgentInstructionProfile,
@@ -77,10 +77,7 @@ def _membership(db: Session, company_id: str, user: User, write: bool = False):
     if membership is None or membership.role not in READ_ROLES:
         raise HTTPException(status_code=403, detail="Active procurement company membership is required")
     if write and membership.role not in WRITE_ROLES:
-        raise HTTPException(status_code=403, detail="Only company admins and procurement managers can change agent instructions")
-    # Bind this request Session to the company only after its active membership
-    # and role have been verified; never trust the path parameter by itself.
-    set_tenant_context(db, membership.company_id)
+        raise HTTPException(status_code=403, detail="Only company admins and procurement managers can perform agent write operations")
     return membership
 
 
@@ -317,7 +314,10 @@ def get_agent_reports(
                 row[0] for row in db.execute(
                     select(ProcurementSupplier.name)
                     .join(ProcurementRFQSupplier, ProcurementRFQSupplier.supplier_id == ProcurementSupplier.id)
-                    .where(ProcurementRFQSupplier.rfq_id == rfq.id)
+                    .where(
+                        ProcurementRFQSupplier.rfq_id == rfq.id,
+                        ProcurementSupplier.company_id == company_id,
+                    )
                 ).all() if row[0]
             )
             supplier_names.update(row[1] for row in po_rows if row[1])
@@ -385,6 +385,25 @@ def update_agent_instructions(company_id: str, agent_key: str, payload: AgentIns
 TASKS = {"rfq_team_start", "quotes", "negotiation", "po", "followup", "inventory", "forecast"}
 
 
+def _bridge_config(not_connected_detail: str) -> tuple[str, str]:
+    """Return (bridge_url, bridge_token), failing closed on unsafe config.
+
+    The bridge token is a bearer credential for the external agent gateway;
+    it must never travel over cleartext, so a non-HTTPS bridge URL is a
+    configuration error, not something to silently send the token to.
+    """
+    bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")
+    bridge_token = os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "").strip()
+    if not bridge_url or len(bridge_token) < 32:
+        raise HTTPException(status_code=503, detail=not_connected_detail)
+    if not bridge_url.lower().startswith("https://"):
+        raise HTTPException(
+            status_code=503,
+            detail="NOVA_AGENT_BRIDGE_URL must use https://; refusing to send the bridge token over cleartext.",
+        )
+    return bridge_url, bridge_token
+
+
 class AgentTaskRequest(BaseModel):
     payload: dict = Field(min_length=1)
 
@@ -405,10 +424,9 @@ def execute_agent_command(
     _membership(db, company_id, user, write=True)
     if payload.agent_key not in AGENTS:
         raise HTTPException(status_code=404, detail="Unknown NOVA procurement agent")
-    bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "").strip()
-    if not bridge_url or len(bridge_token) < 32:
-        raise HTTPException(status_code=503, detail="The private procurement agent bridge is not connected")
+    bridge_url, bridge_token = _bridge_config(
+        "The private procurement agent bridge is not connected"
+    )
     profile = db.scalar(select(AgentInstructionProfile).where(
         AgentInstructionProfile.company_id == company_id,
         AgentInstructionProfile.agent_key == payload.agent_key,
@@ -469,13 +487,14 @@ def execute_agent_command(
 
 @router.post("/companies/{company_id}/agent-tasks/{task}")
 def submit_agent_task(company_id: str, task: str, request: AgentTaskRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _membership(db, company_id, user)
+    # Agent tasks can trigger external workflows and downstream writes. Require
+    # the same company write role as the command-execution endpoint.
+    _membership(db, company_id, user, write=True)
     if task not in TASKS:
         raise HTTPException(status_code=404, detail="Unknown or disallowed procurement agent task")
-    bridge_url = os.getenv("NOVA_AGENT_BRIDGE_URL", "").strip().rstrip("/")
-    bridge_token = os.getenv("NOVA_AGENT_BRIDGE_TOKEN", "").strip()
-    if not bridge_url or len(bridge_token) < 32:
-        raise HTTPException(status_code=503, detail="The private uAgents bridge is not connected to NOVA Platform")
+    bridge_url, bridge_token = _bridge_config(
+        "The private uAgents bridge is not connected to NOVA Platform"
+    )
     payload = dict(request.payload)
     if not str(payload.get("request_id", "")).strip():
         raise HTTPException(status_code=422, detail="request_id is required")
@@ -532,9 +551,16 @@ def get_historical_prices(
         .join(ProcurementRFQSupplier, ProcurementRFQSupplier.id == ProcurementQuotation.rfq_supplier_id)
         .join(ProcurementSupplier, ProcurementSupplier.id == ProcurementRFQSupplier.supplier_id)
         .join(ProcurementQuotationItem, ProcurementQuotationItem.quotation_id == ProcurementQuotation.id)
-        .join(ProcurementRFQItem, ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id)
+        .join(
+            ProcurementRFQItem,
+            (ProcurementRFQItem.id == ProcurementQuotationItem.rfq_item_id)
+            & (ProcurementRFQItem.rfq_id == ProcurementRFQSupplier.rfq_id),
+        )
         .join(ProcurementRFQ, ProcurementRFQ.id == ProcurementRFQSupplier.rfq_id)
-        .where(ProcurementRFQ.company_id == company_id)
+        .where(
+            ProcurementRFQ.company_id == company_id,
+            ProcurementSupplier.company_id == company_id,
+        )
     )
     if material:
         query = query.where(ProcurementRFQItem.item_description.ilike(f"%{material.strip()}%"))

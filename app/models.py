@@ -25,12 +25,19 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    # Platform-wide kill switch: inactive users cannot log in or use
+    # existing JWTs/API keys, regardless of company memberships.
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
     full_name: Mapped[str] = mapped_column(String(120))
     hashed_password: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(20), default="client")
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow_naive
     )
+    # Incremented after credential recovery to invalidate every older session.
+    auth_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
 
 class AuthActionToken(Base):
@@ -187,3 +194,22 @@ class UserSecurity(Base):
     backup_code_hashes: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     last_totp_counter: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_challenge_jti: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class PasswordHistory(Base):
+    """Previous password hashes, to prevent reuse (batch 7).
+
+    User-scoped, not tenant data: no company_id and no RLS policy.
+    Only bcrypt hashes are stored, never plaintext.
+    """
+
+    __tablename__ = "password_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    hashed_password: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow_naive, nullable=False
+    )

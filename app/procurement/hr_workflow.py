@@ -4,10 +4,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, Float, ForeignKey, String, Text, select
+from sqlalchemy import DateTime, Float, ForeignKey, ForeignKeyConstraint, String, Text, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.db import Base, get_db, set_tenant_context
+from app.db import Base, get_db
 from app.models import User
 from app.procurement.models import Company, CompanyMembership
 from app.procurement.developer_extensions import CompanyCustomModule, CompanyCustomRecord
@@ -22,6 +22,18 @@ def utcnow():
 
 class EmployeeProfile(Base):
     __tablename__ = "company_employee_profiles"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_employee_profile_company_membership",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "direct_manager_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_employee_profile_company_manager",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
@@ -34,6 +46,19 @@ class EmployeeProfile(Base):
 
 class LeaveWorkflowRequest(Base):
     __tablename__ = "company_hr_leave_requests"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_hr_leave_request_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "requester_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_leave_request_company_requester",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manager_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_leave_request_company_manager",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     requester_membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id"), nullable=False, index=True)
@@ -58,6 +83,13 @@ class LeaveWorkflowRequest(Base):
 
 class LeaveWorkflowAudit(Base):
     __tablename__ = "company_hr_leave_audit"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "request_id"],
+            ["company_hr_leave_requests.company_id", "company_hr_leave_requests.id"],
+            name="fk_hr_leave_audit_company_request",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     request_id: Mapped[str] = mapped_column(ForeignKey("company_hr_leave_requests.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -69,6 +101,18 @@ class LeaveWorkflowAudit(Base):
 
 class CompanyHRNotification(Base):
     __tablename__ = "company_hr_notifications"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "recipient_membership_id"],
+            ["company_memberships.company_id", "company_memberships.id"],
+            name="fk_hr_notification_company_recipient",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "request_id"],
+            ["company_hr_leave_requests.company_id", "company_hr_leave_requests.id"],
+            name="fk_hr_notification_company_request",
+        ),
+    )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     recipient_membership_id: Mapped[str] = mapped_column(ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -88,8 +132,16 @@ class LeaveCreate(BaseModel):
     leave_type: str = Field(min_length=2, max_length=30, pattern=r"^(Annual|Sick|Unpaid|Emergency)$")
     start_date: date
     end_date: date
-    days: float = Field(gt=0, le=365)
+    # Accepted for backward compatibility but ignored: the server always
+    # computes days from start/end (inclusive) so a client cannot claim
+    # e.g. 30 calendar days while deducting 1 from the balance.
+    days: float | None = Field(default=None, gt=0, le=365)
     reason: str | None = Field(default=None, max_length=2000)
+
+
+def computed_leave_days(start_date: date, end_date: date) -> float:
+    """Inclusive calendar days: same-day leave = 1, Dec 10-12 = 3."""
+    return float((end_date - start_date).days + 1)
 
 
 class Decision(BaseModel):
@@ -108,7 +160,6 @@ def active_member(db: Session, company_id: str, user: User) -> CompanyMembership
     ))
     if member is None:
         raise HTTPException(403, "Active company membership is required")
-    set_tenant_context(db, member.company_id)
     return member
 
 
@@ -118,8 +169,14 @@ def manager_only(member: CompanyMembership):
 
 
 def out(row: LeaveWorkflowRequest, db: Session):
-    requester = db.get(CompanyMembership, row.requester_membership_id)
-    manager = db.get(CompanyMembership, row.manager_membership_id)
+    requester = db.scalar(select(CompanyMembership).where(
+        CompanyMembership.id == row.requester_membership_id,
+        CompanyMembership.company_id == row.company_id,
+    ))
+    manager = db.scalar(select(CompanyMembership).where(
+        CompanyMembership.id == row.manager_membership_id,
+        CompanyMembership.company_id == row.company_id,
+    ))
     requester_user = db.get(User, requester.user_id) if requester else None
     manager_user = db.get(User, manager.user_id) if manager else None
     hr = db.scalar(select(CompanyMembership).where(
@@ -136,7 +193,10 @@ def out(row: LeaveWorkflowRequest, db: Session):
         "manager_name": manager_user.full_name if manager_user else None,
         "hr_manager_name": hr_user.full_name if hr_user else None,
         "leave_type": row.leave_type, "start_date": row.start_date,
-        "end_date": row.end_date, "days": row.days, "reason": row.reason,
+        "end_date": row.end_date,
+        "days": computed_leave_days(row.start_date, row.end_date)
+        if row.end_date >= row.start_date else row.days,
+        "reason": row.reason,
         "status": row.status, "manager_decision": row.manager_decision,
         "manager_note": row.manager_note, "manager_decided_at": row.manager_decided_at,
         "hr_decision": row.hr_decision, "hr_note": row.hr_note,
@@ -155,9 +215,15 @@ def list_employee_profiles(company_id: str, db: Session = Depends(get_db), user:
     ).order_by(CompanyMembership.created_at)).all()
     result = []
     for employee in rows:
-        profile = db.scalar(select(EmployeeProfile).where(EmployeeProfile.membership_id == employee.id))
+        profile = db.scalar(select(EmployeeProfile).where(
+            EmployeeProfile.company_id == company_id,
+            EmployeeProfile.membership_id == employee.id,
+        ))
         person = db.get(User, employee.user_id)
-        manager = db.get(CompanyMembership, profile.direct_manager_membership_id) if profile and profile.direct_manager_membership_id else None
+        manager = db.scalar(select(CompanyMembership).where(
+            CompanyMembership.id == profile.direct_manager_membership_id,
+            CompanyMembership.company_id == company_id,
+        )) if profile and profile.direct_manager_membership_id else None
         manager_user = db.get(User, manager.user_id) if manager else None
         result.append({"membership_id": employee.id, "user_id": employee.user_id,
             "full_name": person.full_name if person else None, "email": person.email if person else None,
@@ -189,7 +255,10 @@ def set_employee_profile(company_id: str, membership_id: str, payload: ProfileUp
             raise HTTPException(422, "An employee cannot be their own manager")
         if manager.role == "hr_manager":
             raise HTTPException(422, "The HR manager is the final approver and cannot be assigned as the direct manager")
-    profile = db.scalar(select(EmployeeProfile).where(EmployeeProfile.membership_id == membership_id))
+    profile = db.scalar(select(EmployeeProfile).where(
+        EmployeeProfile.company_id == company_id,
+        EmployeeProfile.membership_id == membership_id,
+    ))
     if profile is None:
         profile = EmployeeProfile(company_id=company_id, membership_id=membership_id)
         db.add(profile)
@@ -248,6 +317,9 @@ def create_leave_request(company_id: str, payload: LeaveCreate,
     member = active_member(db, company_id, user)
     if payload.end_date < payload.start_date:
         raise HTTPException(422, "End date cannot be earlier than start date")
+    days = computed_leave_days(payload.start_date, payload.end_date)
+    if days > 365:
+        raise HTTPException(422, "Leave request cannot exceed 365 days")
     profile = db.scalar(select(EmployeeProfile).where(
         EmployeeProfile.company_id == company_id, EmployeeProfile.membership_id == member.id))
     if profile is None or not profile.direct_manager_membership_id:
@@ -264,7 +336,7 @@ def create_leave_request(company_id: str, payload: LeaveCreate,
         raise HTTPException(409, "The company has not assigned an active HR manager yet.")
     row = LeaveWorkflowRequest(company_id=company_id, requester_membership_id=member.id,
         manager_membership_id=manager.id, leave_type=payload.leave_type.strip(),
-        start_date=payload.start_date, end_date=payload.end_date, days=payload.days,
+        start_date=payload.start_date, end_date=payload.end_date, days=days,
         reason=payload.reason, status="pending_manager")
     db.add(row)
     db.flush()
@@ -324,13 +396,18 @@ def hr_decision(company_id: str, request_id: str, payload: Decision,
             EmployeeProfile.membership_id == row.requester_membership_id).with_for_update())
         if employee_profile is None:
             raise HTTPException(409, "The employee HR profile is missing. Ask HR to complete the employee profile first.")
-        if row.days > employee_profile.annual_leave_balance:
+        days = computed_leave_days(row.start_date, row.end_date)
+        if days > employee_profile.annual_leave_balance:
             raise HTTPException(422, f"Insufficient annual leave balance. Available: {employee_profile.annual_leave_balance:g} days.")
-        employee_profile.annual_leave_balance -= row.days
+        row.days = days
+        employee_profile.annual_leave_balance -= days
         employee_profile.updated_at = utcnow()
         # Keep the generated HR employee register in sync when its employee
         # record is linked by the authenticated company email address.
-        requester_membership = db.get(CompanyMembership, row.requester_membership_id)
+        requester_membership = db.scalar(select(CompanyMembership).where(
+            CompanyMembership.id == row.requester_membership_id,
+            CompanyMembership.company_id == company_id,
+        ))
         requester_user = db.get(User, requester_membership.user_id) if requester_membership else None
         if requester_user and requester_user.email:
             employee_modules = db.scalars(select(CompanyCustomModule).where(

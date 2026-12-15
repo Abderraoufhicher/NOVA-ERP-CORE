@@ -1836,7 +1836,7 @@ def test_supplier_master_profile_is_persisted_and_masked(procurement_client):
     created = response.json()
     assert created["legal_name"] == "Profile Supplier LLC"
     assert created["tax_registration_number"] == "TRN-12345"
-    assert created["default_currency"] == "aed"
+    assert created["default_currency"] == "AED"
     assert created["payment_terms_days"] == 30
     assert created["bank_iban_last4"] == "4321"
     assert created["bank_verification_status"] == "unverified"

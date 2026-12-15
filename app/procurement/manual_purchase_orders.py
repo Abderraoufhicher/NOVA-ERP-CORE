@@ -551,6 +551,20 @@ def issue_manual_purchase_order(
             detail="A purchase order without line items cannot be issued",
         )
 
+    supplier = db.scalar(
+        select(ProcurementSupplier)
+        .where(
+            ProcurementSupplier.id == order.supplier_id,
+            ProcurementSupplier.company_id == company_id,
+        )
+        .with_for_update()
+    )
+    if supplier is None or not supplier.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail="The purchase order supplier is missing or inactive; the order cannot be issued",
+        )
+
     before = order_state(order)
     order.status = "issued"
     order.issued_by = user.id

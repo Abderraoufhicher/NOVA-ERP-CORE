@@ -238,6 +238,11 @@ def _installment_payment_carrying_base_amount(
             else _ap_base_currency_amount(cumulative, invoice_exchange_rate)
         )
         allocated = cumulative_carrying - prior_carrying
+        if row.id != payment.id and row.carrying_base_amount is None:
+            raise HTTPException(
+                409,
+                "A prior supplier payment must have a saved carrying-value snapshot before a later payment can be prepared",
+            )
         if row.carrying_base_amount is not None:
             stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
             if stored != allocated:

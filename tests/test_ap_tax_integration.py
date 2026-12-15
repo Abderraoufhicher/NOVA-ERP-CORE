@@ -3648,3 +3648,22 @@ def test_cheque_number_is_unique_within_company(ap_tax_context):
     with pytest.raises(IntegrityError):
         db.commit()
     db.rollback()
+
+def test_cheque_execution_integrity_error_only_maps_duplicate_cheque_number():
+    duplicate = IntegrityError(
+        "UPDATE accounts_cheque_requests",
+        {},
+        Exception(
+            "UNIQUE constraint failed: accounts_cheque_requests.company_id, "
+            "accounts_cheque_requests.cheque_number"
+        ),
+    )
+    unrelated = IntegrityError(
+        "UPDATE accounts_cheque_requests",
+        {},
+        Exception("NOT NULL constraint failed: accounts_cheque_requests.executed_by"),
+    )
+
+    assert accounts._is_cheque_number_unique_violation(duplicate) is True
+    assert accounts._is_cheque_number_unique_violation(unrelated) is False
+

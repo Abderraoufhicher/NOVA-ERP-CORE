@@ -6,7 +6,6 @@ import re
 from hashlib import sha256
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from io import BytesIO
-from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -29,18 +28,16 @@ from app.procurement.accounts_models import (
     ChequeRequest, ChequeRequestAttachment,
 )
 from app.procurement.bank_models import BankAccount
-from app.procurement.finance_models import SupplierAdvanceApplication
 from app.procurement.general_ledger_models import (
     FiscalPeriod, JournalEntry, JournalLine, LedgerAccount,
 )
-from app.procurement.models import Company, CompanyMembership
+from app.procurement.models import Company
 from app.procurement.manual_purchase_orders import ManualPurchaseOrder, ManualPurchaseOrderItem
 from app.procurement.models import ProcurementSupplier
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
 from app.procurement.tax_calculator import calculate_tax
 from app.procurement.inventory_costing import _company_currency, _assert_cost_transaction_journal_integrity, capitalize_nonrecoverable_tax, preview_nonrecoverable_inventory_tax_replay
 from app.procurement.purchase_orders import PurchaseOrder
-from app.procurement.project_models import validate_project_id
 from app.procurement.quotations import require_company_access
 from app.security import get_current_user
 
@@ -50,35 +47,9 @@ router = APIRouter(prefix="/procurement/companies/{company_id}/accounts", tags=[
 class InventoryTaxReplayPreviewInput(BaseModel):
     exchange_rate: Decimal = Field(gt=0, max_digits=18, decimal_places=8)
 
-def _safe_attachment_filename(value: str | None) -> str:
-    name = (value or "attachment").replace("\\", "/").split("/")[-1]
-    name = "".join(char for char in name if ord(char) >= 32 and ord(char) != 127)
-    name = name.replace('"', "").strip()[:255]
-    return name or "attachment"
-
-
-def _attachment_content_disposition(value: str | None) -> str:
-    name = _safe_attachment_filename(value)
-    fallback = name.encode("ascii", "ignore").decode("ascii")
-    fallback = re.sub(r"[^A-Za-z0-9._ -]", "_", fallback).strip(" .") or "attachment"
-    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
-
 MAX_FILE_SIZE = 10 * 1024 * 1024
-# Enterprise batch 5: finance_manager operates/approves finance and
-# may prepare/post GL journals; general_manager reads and approves.
-# Procurement roles are deliberately absent: they cannot approve or
-# post supplier invoices.
-# Batch 7: general_manager reads/approves but must not create or
-# edit AP documents, so it leaves CLERK_ROLES; board/auditor read.
-CLERK_ROLES = ("company_admin", "finance_manager",
-               "accounts_manager", "accounts_clerk")
-READ_ROLES = CLERK_ROLES + (
-    "general_manager", "board_member", "internal_auditor")
-MANAGER_ROLES = ("company_admin", "finance_manager", "accounts_manager")
-APPROVER_ROLES = ("company_admin", "finance_manager", "general_manager",
-                  "accounts_manager")
-# Only these roles may approve an invoice above the PO-eligible amount.
-OVER_PO_EXCEPTION_ROLES = ("finance_manager", "general_manager")
+CLERK_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
+MANAGER_ROLES = ("company_admin", "accounts_manager")
 
 
 def _ap_base_currency_amount(amount: Decimal, exchange_rate: Decimal) -> Decimal:
@@ -101,21 +72,14 @@ def _ap_installment_carrying_base_amount(
     if not installments or all(row.id != installment.id for row in installments):
         raise HTTPException(409, "The installment is not part of the supplier invoice payment schedule")
 
-    # A schedule created after an unallocated advance application is
-    # net of that application; the remaining AP carrying value is too.
-    expected_total = (
-        _invoice_net_payable_amount(db, invoice)
-        - _advance_applied_total(db, invoice.company_id,
-                                 invoice_id=invoice.id,
-                                 unallocated_only=True)
-    ).quantize(Decimal("0.0001"))
+    expected_total = _invoice_net_payable_amount(invoice)
     scheduled_total = sum(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in installments),
         Decimal("0"),
     )
     # Permit only a one-unit fourth-decimal shortfall; the final installment
     # absorbs that rounding remainder so total carrying value remains exact.
-    if scheduled_total > expected_total or expected_total - scheduled_total > Decimal("0.0001"):
+    if scheduled_total <= 0 or scheduled_total > expected_total or expected_total - scheduled_total > Decimal("0.0001"):
         raise HTTPException(409, "The supplier installment schedule no longer equals the invoice net payable")
 
     cumulative_transaction_amount = Decimal("0")
@@ -138,64 +102,15 @@ def _ap_installment_carrying_base_amount(
         prior_carrying_amount = cumulative_carrying_amount
     raise HTTPException(409, "The installment could not be allocated to the invoice carrying value")
 
-def _active_installment_payment_total(db: Session, company_id: str, installment_id: str) -> Decimal:
+def _active_installment_payment_total(db: Session, installment_id: str) -> Decimal:
     """Count every payment reservation until its linked journal is fully reversed."""
     return sum((
         Decimal(str(payment.amount)).quantize(Decimal("0.0001"))
         for payment in db.scalars(select(AccountsInstallmentPayment).where(
-            AccountsInstallmentPayment.company_id == company_id,
             AccountsInstallmentPayment.installment_id == installment_id,
             AccountsInstallmentPayment.status != "reversed",
         )).all()
     ), Decimal("0"))
-
-
-def _advance_applied_total(db: Session, company_id: str, *,
-                           invoice_id: str | None = None,
-                           installment_id: str | None = None,
-                           unallocated_only: bool = False) -> Decimal:
-    """Active (non-reversed) supplier-advance applications."""
-    stmt = select(SupplierAdvanceApplication).where(
-        SupplierAdvanceApplication.company_id == company_id,
-        SupplierAdvanceApplication.status == "applied")
-    if invoice_id:
-        stmt = stmt.where(
-            SupplierAdvanceApplication.invoice_id == invoice_id)
-    if installment_id:
-        stmt = stmt.where(
-            SupplierAdvanceApplication.installment_id == installment_id)
-    if unallocated_only:
-        stmt = stmt.where(
-            SupplierAdvanceApplication.installment_id.is_(None))
-    return sum((Decimal(str(row.amount)).quantize(Decimal("0.0001"))
-                for row in db.scalars(stmt).all()), Decimal("0"))
-
-
-def _reject_payment_if_cheque_reserved(db: Session, company_id: str, installment_id: str):
-    """Mirror cheque creation's duplicate check in the opposite direction.
-
-    Cheque creation refuses an installment with an active payment; recording
-    a payment must likewise refuse an installment reserved by a cheque that
-    has not been rejected (pending, approved, or already executed), or the
-    supplier can be paid twice.
-    """
-    cheque = db.scalar(select(ChequeRequest).where(
-        ChequeRequest.company_id == company_id,
-        ChequeRequest.installment_id == installment_id,
-        ChequeRequest.status != "rejected",
-    ).limit(1))
-    if cheque is not None:
-        if cheque.status == "executed":
-            raise HTTPException(
-                409,
-                "This installment was already settled by an executed cheque; "
-                "reconcile that cheque payment before recording another payment",
-            )
-        raise HTTPException(
-            409,
-            "An active cheque request already exists for this installment; "
-            "reject it before recording another payment",
-        )
 
 
 def _installment_payment_carrying_base_amount(
@@ -238,16 +153,27 @@ def _installment_payment_carrying_base_amount(
             else _ap_base_currency_amount(cumulative, invoice_exchange_rate)
         )
         allocated = cumulative_carrying - prior_carrying
-        if row.carrying_base_amount is not None:
-            stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
-            if stored != allocated:
-                raise HTTPException(409, "A supplier payment carrying-value allocation conflicts with its cumulative position")
         if row.id == payment.id:
+            if row.carrying_base_amount is not None:
+                # A saved snapshot is immutable: validate it against its
+                # cumulative position, but never recalculate or overwrite it.
+                stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
+                if stored != allocated:
+                    raise HTTPException(409, "A supplier payment carrying-value allocation conflicts with its cumulative position")
+                return stored
             if allocated <= 0:
                 raise HTTPException(422, "Payment carrying value is too small to represent in company base currency")
             # Persist only when the payment enters the draft-journal lifecycle.
             return allocated
-        prior_carrying = cumulative_carrying
+        if row.carrying_base_amount is None:
+            raise HTTPException(
+                409,
+                "Prepare earlier supplier payments in this installment first so their carrying-value allocations remain immutable",
+            )
+        stored = Decimal(str(row.carrying_base_amount)).quantize(Decimal("0.0001"))
+        if stored != allocated:
+            raise HTTPException(409, "A supplier payment carrying-value allocation conflicts with its cumulative position")
+        prior_carrying += stored
     raise HTTPException(409, "The supplier payment carrying value could not be allocated")
 
 
@@ -274,34 +200,7 @@ def _supplier_payment_out(row: AccountsInstallmentPayment, journal: JournalEntry
 
 
 
-
-def _other_eligible_member_exists(db: Session, company_id: str, actor_id: int, roles) -> bool:
-    """True when another active member could perform the checked action.
-
-    Maker-checker (segregation of duties) is enforced only then: a sole
-    eligible operator in a single-user company is waived through, because
-    otherwise they could never approve/post/execute anything at all.
-    """
-    return db.scalar(select(CompanyMembership.id).where(
-        CompanyMembership.company_id == company_id,
-        CompanyMembership.user_id != actor_id,
-        CompanyMembership.is_active.is_(True),
-        CompanyMembership.role.in_(tuple(roles)),
-    ).limit(1)) is not None
-
-
-def _enforce_maker_checker(db, company_id, actor: User, maker_ids, roles, action: str):
-    """403 when the actor made the item and another eligible checker exists."""
-    if actor.id in {m for m in maker_ids if m is not None} and _other_eligible_member_exists(
-        db, company_id, actor.id, roles
-    ):
-        raise HTTPException(
-            403,
-            f"Segregation of duties: the maker cannot {action} their own item "
-            "while another eligible member can do it",
-        )
-
-def _member(db: Session, company_id: str, user: User, roles=READ_ROLES):
+def _member(db: Session, company_id: str, user: User, roles=CLERK_ROLES):
     member = require_company_access(db, company_id, user, write=False)
     if member.role not in roles:
         raise HTTPException(403, "You do not have permission to access accounts")
@@ -422,43 +321,22 @@ def preview_invoice_inventory_tax_replay(
     )
 
 
-def _approval_state(row: AccountsInvoice) -> str:
-    if row.status == "pending_review":
-        return ("pending_approval" if row.submitted_for_approval_at
-                else "registered")
-    return row.status
-
-
 def _out(row: AccountsInvoice, db: Session | None = None):
     withholding_total = _invoice_withholding_total(db, row.id) if db is not None else Decimal("0")
     reverse_charge_total = _invoice_reverse_charge_total(db, row.id) if db is not None else Decimal("0")
-    advance_applied = (
-        _advance_applied_total(db, row.company_id, invoice_id=row.id)
-        if db is not None else Decimal("0"))
     return {
         "id": row.id, "company_id": row.company_id,
         "purchase_order_id": row.purchase_order_id,
         "manual_purchase_order_id": row.manual_purchase_order_id,
-        "project_id": row.project_id,
         "supplier_id": row.supplier_id, "invoice_number": row.invoice_number,
         "invoice_date": row.invoice_date, "currency": row.currency,
         "subtotal": row.subtotal, "tax_amount": row.tax_amount,
         "total_amount": row.total_amount, "withholding_total": str(withholding_total),
-        "net_payable_amount": str((Decimal(str(row.total_amount)) - withholding_total).quantize(Decimal("0.0001"))),
+        # total_amount is already the net supplier payable (gross lines less
+        # withholding); do not subtract withholding a second time for display.
+        "net_payable_amount": str(Decimal(str(row.total_amount)).quantize(Decimal("0.0001"))),
         "reverse_charge_total": str(reverse_charge_total),
         "status": row.status,
-        "approval_state": _approval_state(row),
-        "submitted_for_approval_by": row.submitted_for_approval_by,
-        "submitted_for_approval_at": row.submitted_for_approval_at,
-        "advance_applied_amount": str(advance_applied.quantize(Decimal("0.0001"))),
-        "over_po_exception": (
-            {
-                "approved_by": row.over_po_exception_approved_by,
-                "approved_at": row.over_po_exception_approved_at,
-                "reason": row.over_po_exception_reason,
-                "eligible_amount": str(row.over_po_eligible_amount),
-                "cumulative_amount": str(row.over_po_cumulative_amount),
-            } if row.over_po_exception_approved_by else None),
         "match_status": row.match_status, "match_notes": row.match_notes,
         "original_filename": row.original_filename, "content_type": row.content_type,
         "file_size": row.file_size, "uploaded_by": row.uploaded_by,
@@ -477,10 +355,12 @@ def _refresh_invoice_line_match(
     subtotal = sum((Decimal(str(line.line_subtotal)) for line in invoice_lines), Decimal("0"))
     tax = sum((Decimal(str(line.tax_amount)) for line in invoice_lines), Decimal("0"))
     total = sum((Decimal(str(line.line_total)) for line in invoice_lines), Decimal("0"))
+    withholding = sum((Decimal(str(line.withholding_amount or 0)) for line in invoice_lines), Decimal("0"))
+    reverse_charge = sum((Decimal(str(line.tax_amount or 0)) for line in invoice_lines if line.tax_treatment == "reverse_charge"), Decimal("0"))
     if (
         abs(subtotal - Decimal(str(row.subtotal))) > tolerance
-        or abs(tax - Decimal(str(row.tax_amount))) > tolerance
-        or abs(total - Decimal(str(row.total_amount))) > tolerance
+        or abs((tax - withholding - reverse_charge) - Decimal(str(row.tax_amount))) > tolerance
+        or abs((total - withholding) - Decimal(str(row.total_amount))) > tolerance
     ):
         row.match_status = "exception"
         row.match_notes = "Invoice line subtotal, tax or total does not reconcile with the invoice header"
@@ -624,18 +504,10 @@ def _refresh_invoice_line_match(
                 f"{line.description}: PO net unit price {expected_unit_price.quantize(Decimal('0.0001'))}, "
                 f"invoice unit price {actual_unit_price.quantize(Decimal('0.0001'))}"
             )
-        non_po_tax = sum(
-            (Decimal(str(line.withholding_amount or 0)) for line in invoice_lines),
-            Decimal("0"),
-        ) + sum(
-            (
-                Decimal(str(line.tax_amount or 0))
-                for line in invoice_lines
-                if line.tax_treatment == "reverse_charge"
-            ),
-            Decimal("0"),
-        )
-        comparable_tax = Decimal(str(row.tax_amount)) - non_po_tax
+        # Header tax already excludes withholding and reverse-charge tax;
+        # comparing it after subtracting those amounts again creates false
+        # purchase-order tax variances.
+        comparable_tax = Decimal(str(row.tax_amount))
         expected_tax = (
             Decimal(str(row.subtotal))
             * Decimal(str(getattr(po, "tax_amount", 0) or 0))
@@ -706,10 +578,7 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
         row.match_notes = "Invoice currency differs from purchase order currency"
         return
     withholding_total = _invoice_withholding_total(db, row.id)
-    reverse_charge_total = db.scalar(select(func.coalesce(func.sum(AccountsInvoiceLine.tax_amount), 0)).where(
-        AccountsInvoiceLine.invoice_id == row.id, AccountsInvoiceLine.tax_treatment == "reverse_charge",
-    ))
-    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total - Decimal(str(reverse_charge_total or 0)) != Decimal(str(row.total_amount)):
+    if Decimal(str(row.subtotal)) + Decimal(str(row.tax_amount)) - withholding_total != Decimal(str(row.total_amount)):
         row.match_status = "exception"
         row.match_notes = "Invoice subtotal plus tax does not equal invoice total"
         return
@@ -751,12 +620,6 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
 
 class InvoiceReview(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
-    # Approve above the PO-eligible amount (cumulative billed exceeds
-    # the PO total incl. tax/discount/amendments, or exceeds received
-    # value). Only finance_manager / general_manager, reason required
-    # and recorded on the invoice.
-    over_po_exception: bool = False
-    exception_reason: str | None = Field(default=None, max_length=2000)
 
 
 class InvoiceLineInput(BaseModel):
@@ -906,10 +769,7 @@ def _inventory_receipt_cost_for_po_line(
                 "A received inventory cost is waiting for its fiscal-period journal. Prepare the pending inventory journal before posting this supplier invoice.",
             )
         _assert_cost_transaction_journal_integrity(db, tx)
-        receipt_journal = db.scalar(select(JournalEntry).where(
-            JournalEntry.id == tx.journal_entry_id,
-            JournalEntry.company_id == tx.company_id,
-        ))
+        receipt_journal = db.get(JournalEntry, tx.journal_entry_id)
         if receipt_journal is None:
             raise HTTPException(409, "A receipt valuation journal is missing; GRNI cannot be cleared safely")
         if receipt_journal.status != "posted" or tx.accounting_status != "posted":
@@ -929,30 +789,6 @@ def _inventory_receipt_cost_for_po_line(
             "quantity": Decimal(str(tx.quantity)),
             "total_cost": Decimal(str(tx.total_cost)),
         } for tx, _movement, _line, _receipt in rows],
-    }
-
-
-def _inventory_settlement_source_fields(invoice, invoice_line, settlement):
-    """Resolve settlement source from its own invoice line, never loop state."""
-    if invoice_line is None or invoice_line.invoice_id != invoice.id:
-        raise HTTPException(409, "Inventory settlement invoice line is missing or belongs to another invoice")
-    regular_id = invoice_line.purchase_order_item_id
-    manual_id = invoice_line.manual_purchase_order_item_id
-    if bool(regular_id) == bool(manual_id):
-        raise HTTPException(409, "Inventory settlement invoice line must reference exactly one purchase-order item")
-    expected_line_id = regular_id or manual_id
-    if (
-        expected_line_id != settlement.get("po_line_id")
-        or invoice_line.purchase_order_id != invoice.purchase_order_id
-        or invoice_line.manual_purchase_order_id != invoice.manual_purchase_order_id
-        or not settlement.get("item_id")
-    ):
-        raise HTTPException(409, "Inventory settlement source does not match its invoice line and purchase order")
-    return {
-        "purchase_order_id": invoice.purchase_order_id,
-        "purchase_order_item_id": regular_id,
-        "manual_purchase_order_id": invoice.manual_purchase_order_id,
-        "manual_purchase_order_item_id": manual_id,
     }
 
 
@@ -1071,13 +907,19 @@ def _invoice_withholding_total(db: Session, invoice_id: str) -> Decimal:
     return Decimal(str(value or 0)).quantize(Decimal("0.0001"))
 
 
-def _invoice_net_payable_amount(db: Session, invoice: AccountsInvoice) -> Decimal:
-    """Return the supplier cash obligation after withholding retained by the buyer."""
-    gross_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
-    withholding = _invoice_withholding_total(db, invoice.id)
-    net_payable = (gross_payable - withholding).quantize(Decimal("0.0001"))
+def _invoice_net_payable_amount(invoice: AccountsInvoice) -> Decimal:
+    """Return the supplier cash obligation recorded on the invoice header.
+
+    ``total_amount`` is already net of withholding: gross invoice lines of
+    100 with 5 withholding are recorded as a 95 total, credited to the
+    supplier payable, while the 5 is credited separately to the withholding
+    liability. Reverse-charge tax is likewise self-assessed outside the
+    supplier payable. Neither amount may be subtracted from ``total_amount``
+    again here, in installment/cheque comparisons, or for display.
+    """
+    net_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
     if net_payable < 0:
-        raise HTTPException(409, "Invoice withholding exceeds the recorded supplier invoice total")
+        raise HTTPException(409, "The recorded supplier invoice net payable is negative")
     return net_payable
 
 
@@ -1093,7 +935,6 @@ def _invoice_line_out(row: AccountsInvoiceLine):
     return {
         "id": row.id,
         "invoice_id": row.invoice_id,
-        "project_id": row.project_id,
         "purchase_order_item_id": row.purchase_order_item_id,
         "manual_purchase_order_item_id": row.manual_purchase_order_item_id,
         "description": row.description,
@@ -1166,15 +1007,14 @@ async def upload_invoice(
     total_amount: Decimal = Form(gt=0),
     purchase_order_id: str = Form(min_length=1, max_length=36),
     purchase_order_type: str = Form(pattern="^(manual|award)$"),
-    project_id: str | None = Form(default=None, max_length=36),
     invoice_date: datetime | None = Form(default=None),
     lines_json: str | None = Form(default=None),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    _member(db, company_id, user, CLERK_ROLES)
-    name = _safe_attachment_filename(file.filename or "invoice")
+    _member(db, company_id, user)
+    name = (file.filename or "invoice").replace("\\", "/").split("/")[-1].replace(chr(34), "").replace("\r", "").replace("\n", "")[:255]
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
         raise HTTPException(415, "Upload a PDF, JPG, PNG or WEBP invoice")
@@ -1197,17 +1037,6 @@ async def upload_invoice(
     if supplier is None:
         raise HTTPException(404, "Supplier not found in this company")
     po = _po(db, company_id, purchase_order_id, purchase_order_type)
-    # Project link: inherit the PO's. An explicit value may only
-    # confirm it -- single-project allocation, provenance cannot be
-    # reassigned to another project at invoicing.
-    explicit_project_id = (project_id or "").strip() or None
-    if (explicit_project_id and po.project_id
-            and explicit_project_id != po.project_id):
-        raise HTTPException(
-            422, "Invoice project must match the purchase order "
-                 "project")
-    invoice_project_id = explicit_project_id or po.project_id
-    validate_project_id(db, company_id, invoice_project_id)
     if po.supplier_id != supplier_id:
         raise HTTPException(422, "Invoice supplier does not match the purchase order supplier")
     currency = currency.strip().upper()
@@ -1232,8 +1061,7 @@ async def upload_invoice(
         id=str(uuid4()), company_id=company_id,
         purchase_order_id=purchase_order_id if purchase_order_type == "award" else None,
         manual_purchase_order_id=purchase_order_id if purchase_order_type == "manual" else None,
-        supplier_id=supplier_id, project_id=invoice_project_id,
-        invoice_number=invoice_number.strip(),
+        supplier_id=supplier_id, invoice_number=invoice_number.strip(),
         invoice_date=invoice_date, currency=currency,
         subtotal=subtotal, tax_amount=tax_amount, total_amount=total_amount,
         status="pending_review", match_status=match_status, match_notes=match_notes,
@@ -1315,7 +1143,7 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
             raise HTTPException(409, "Supplier invoice date is outside the active tax profile period")
 
     seen, prepared = set(), []
-    subtotal_sum = tax_sum = total_sum = Decimal("0")
+    subtotal_sum = tax_sum = total_sum = withholding_sum = reverse_charge_sum = Decimal("0")
     for line in payload.lines:
         if po_type == "award":
             if not line.purchase_order_item_id or line.manual_purchase_order_item_id:
@@ -1420,11 +1248,11 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
         subtotal_sum += line_subtotal
         tax_sum += line_tax
         total_sum += line_total
+        withholding_sum += Decimal(str(snap["withholding_amount"] or 0))
+        if snap["tax_treatment"] == "reverse_charge":
+            reverse_charge_sum += line_tax
         prepared.append(AccountsInvoiceLine(
             company_id=company_id, invoice_id=invoice.id,
-            project_id=invoice.project_id,
-            purchase_order_id=invoice.purchase_order_id,
-            manual_purchase_order_id=invoice.manual_purchase_order_id,
             purchase_order_item_id=line.purchase_order_item_id,
             manual_purchase_order_item_id=line.manual_purchase_order_item_id,
             description=po_line.item_description, quantity=line.quantity, unit=line.unit.strip(),
@@ -1442,10 +1270,17 @@ def _persist_invoice_lines(db: Session, company_id: str, invoice: AccountsInvoic
     tolerance = Decimal("0.01")
     if abs(subtotal_sum - Decimal(str(invoice.subtotal))) > tolerance:
         raise HTTPException(422, "Invoice line subtotals do not equal the invoice subtotal")
-    if abs(tax_sum - Decimal(str(invoice.tax_amount))) > tolerance:
-        raise HTTPException(422, "Invoice line taxes do not equal the invoice tax amount")
-    if abs(total_sum - Decimal(str(invoice.total_amount))) > tolerance:
-        raise HTTPException(422, "Invoice line totals do not equal the invoice total")
+    # Withholding and reverse-charge amounts are not supplier-charged tax;
+    # keep them in line snapshots but exclude them from the invoice header tax.
+    if abs((tax_sum - withholding_sum - reverse_charge_sum) - Decimal(str(invoice.tax_amount))) > tolerance:
+        raise HTTPException(422, "Invoice line taxes less withholding and reverse charge do not equal invoice tax")
+    # Invoice total is the net supplier payable; withholding is deducted from
+    # gross invoice-line totals and posted separately to its liability account.
+    # Reverse-charge tax is calculated outside the supplier consideration,
+    # so calculate_tax already keeps it out of gross_amount. Only withholding
+    # is deducted from the line gross total to reach the supplier payable.
+    if abs((total_sum - withholding_sum) - Decimal(str(invoice.total_amount))) > tolerance:
+        raise HTTPException(422, "Invoice line totals less withholding do not equal the net invoice payable")
     db.add_all(prepared)
     db.flush()
     return prepared
@@ -1459,7 +1294,7 @@ def create_invoice_lines(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    _member(db, company_id, user, CLERK_ROLES)
+    _member(db, company_id, user)
     invoice = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id,
         AccountsInvoice.company_id == company_id,
@@ -1506,17 +1341,12 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
     paid_amount = Decimal("0")
     pending_amount = Decimal("0")
     if db is not None:
-        company_id = db.scalar(select(AccountsInvoice.company_id).where(AccountsInvoice.id == row.invoice_id))
         payment_rows = db.scalars(select(AccountsInstallmentPayment).where(
-            AccountsInstallmentPayment.company_id == company_id,
             AccountsInstallmentPayment.installment_id == row.id,
         ).order_by(AccountsInstallmentPayment.payment_date, AccountsInstallmentPayment.created_at, AccountsInstallmentPayment.id)).all()
         if payment_rows:
             for payment in payment_rows:
-                journal = db.scalar(select(JournalEntry).where(
-                    JournalEntry.id == payment.journal_entry_id,
-                    JournalEntry.company_id == payment.company_id,
-                )) if payment.journal_entry_id else None
+                journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
                 payments_out.append(_supplier_payment_out(payment, journal))
                 amount = Decimal(str(payment.amount)).quantize(Decimal("0.0001"))
                 if payment.status == "posted":
@@ -1561,27 +1391,14 @@ def _installment_out(row: AccountsInstallment, db: Session | None = None):
                 paid_amount = Decimal(str(row.amount)) if active_entry.status == "posted" else Decimal("0")
                 pending_amount = Decimal("0") if active_entry.status == "posted" else Decimal(str(row.amount))
     installment_amount = Decimal(str(row.amount)).quantize(Decimal("0.0001"))
-    advance_applied = Decimal("0")
-    if db is not None:
-        advance_company_id = db.scalar(select(AccountsInvoice.company_id).where(
-            AccountsInvoice.id == row.invoice_id))
-        if advance_company_id:
-            advance_applied = _advance_applied_total(
-                db, advance_company_id, installment_id=row.id)
-        if advance_applied > 0 and pending_amount == 0:
-            if paid_amount + advance_applied >= installment_amount:
-                status = "paid"
-            elif paid_amount == 0:
-                status = "partially_paid"
     return {
         "id": row.id, "invoice_id": row.invoice_id,
         "amount": row.amount, "due_date": row.due_date,
         "status": status,
         "paid_amount": str(paid_amount.quantize(Decimal("0.0001"))),
-        "advance_applied_amount": str(advance_applied.quantize(Decimal("0.0001"))),
         "pending_ledger_amount": str(pending_amount.quantize(Decimal("0.0001"))),
-        "remaining_amount": str(max(Decimal("0"), installment_amount - paid_amount - advance_applied)),
-        "available_amount": str(max(Decimal("0"), installment_amount - paid_amount - pending_amount - advance_applied)),
+        "remaining_amount": str(max(Decimal("0"), installment_amount - paid_amount)),
+        "available_amount": str(max(Decimal("0"), installment_amount - paid_amount - pending_amount)),
         "payments": payments_out,
         "payment_journal_id": payment_journal_id, "payment_journal_status": payment_journal_status,
         "external_payment_reference": row.external_payment_reference,
@@ -1638,13 +1455,9 @@ def supplier_ap_aging(
         ).order_by(AccountsInstallment.due_date, AccountsInstallment.id)).all()
 
         if not installments:
-            # Invoice total is already net of withholding and reverse
-            # charge; applied supplier advances already settled part.
-            unscheduled = (
-                _invoice_net_payable_amount(db, invoice)
-                - _advance_applied_total(db, company_id,
-                                         invoice_id=invoice.id)
-            ).quantize(Decimal("0.0001"))
+            # Invoice total is already net of withholding; reverse-charge tax is
+            # self-assessed separately and is not deducted from it either.
+            unscheduled = _invoice_net_payable_amount(invoice)
             if unscheduled:
                 key = (invoice.currency, "unscheduled")
                 totals[key] = totals.get(key, Decimal("0")) + unscheduled
@@ -1703,19 +1516,6 @@ def supplier_ap_aging(
                     ) or 0
                     settled += Decimal(str(reversal_net))
 
-            for application in db.scalars(select(SupplierAdvanceApplication).where(
-                    SupplierAdvanceApplication.company_id == company_id,
-                    SupplierAdvanceApplication.installment_id == installment.id,
-                    SupplierAdvanceApplication.status == "applied",
-                    SupplierAdvanceApplication.application_date <= cutoff)).all():
-                application_journal = db.scalar(select(JournalEntry).where(
-                    JournalEntry.company_id == company_id,
-                    JournalEntry.id == application.journal_entry_id,
-                    JournalEntry.status == "posted",
-                    JournalEntry.entry_date <= cutoff)) \
-                    if application.journal_entry_id else None
-                if application_journal is not None:
-                    settled += Decimal(str(application.amount))
             outstanding = (Decimal(str(installment.amount)) - settled).quantize(Decimal("0.0001"))
             if outstanding == 0:
                 continue
@@ -1743,19 +1543,13 @@ def supplier_ap_aging(
                     pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "posted":
-                    payment_journal = db.scalar(select(JournalEntry).where(
-                        JournalEntry.id == payment.journal_entry_id,
-                        JournalEntry.company_id == company_id,
-                    )) if payment.journal_entry_id else None
+                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
                     if payment_journal is None or payment_journal.status != "posted" or payment_journal.entry_date > cutoff:
                         pending_partial += Decimal(str(payment.amount))
                     continue
                 if payment.status == "reversed":
-                    payment_journal = db.scalar(select(JournalEntry).where(JournalEntry.id == payment.journal_entry_id, JournalEntry.company_id == company_id)) if payment.journal_entry_id else None
-                    reversal_journal = db.scalar(select(JournalEntry).where(
-                        JournalEntry.id == payment.reversal_entry_id,
-                        JournalEntry.company_id == company_id,
-                    )) if payment.reversal_entry_id else None
+                    payment_journal = db.get(JournalEntry, payment.journal_entry_id) if payment.journal_entry_id else None
+                    reversal_journal = db.get(JournalEntry, payment.reversal_entry_id) if payment.reversal_entry_id else None
                     if payment_journal is None or payment_journal.entry_date > cutoff:
                         if reversal_journal is None or reversal_journal.entry_date > cutoff:
                             pending_partial += Decimal(str(payment.amount))
@@ -2004,41 +1798,7 @@ def supplier_ap_gl_reconciliation(
         LedgerAccount.system_key == "accounts_payable",
     ))
     if payable_account is None:
-        # Fresh company: provision the default chart idempotently
-        # instead of depending on another Accounts/GL call having run
-        # first (load-order 409). Local import avoids a module cycle.
-        from app.procurement.general_ledger import ensure_default_ledger_accounts
-        ensure_default_ledger_accounts(db, company_id)
-        payable_account = db.scalar(select(LedgerAccount).where(
-            LedgerAccount.company_id == company_id,
-            LedgerAccount.system_key == "accounts_payable",
-        ))
-    if payable_account is None:
-        # Default code is taken by a non-system account, so the control
-        # account cannot be auto-provisioned; report an honest
-        # not_configured reconciliation rather than failing the whole
-        # Accounts load. Balances/counts are null, never fabricated
-        # zeros that would read as a matched reconciliation.
-        return {
-            "as_of": cutoff,
-            "status": "not_configured",
-            "basis": "posted supplier_invoice and supplier_payment source journals plus posted reversals",
-            "control_account_id": None,
-            "control_account_code": None,
-            "control_account_name": None,
-            "base_currency": company.currency,
-            "gl_control_balance_base": None,
-            "supplier_subledger_balance_base": None,
-            "difference_base": None,
-            "source_journal_count": None,
-            "source_reversal_count": None,
-            "partial_payment_count": None,
-            "partial_payment_unresolved_count": None,
-            "partial_payment_counts": {},
-            "partial_payment_details_truncated": False,
-            "partial_payment_details": [],
-            "note": "No Accounts Payable control account is configured yet; configure the chart of accounts to enable reconciliation.",
-        }
+        raise HTTPException(409, "The company has no configured Accounts Payable control account")
 
     source_journals = db.scalars(select(JournalEntry.id).where(
         JournalEntry.company_id == company_id,
@@ -2285,17 +2045,10 @@ def schedule_installments(company_id: str, invoice_id: str, payload: Installment
     if existing:
         raise HTTPException(409, "A payment schedule already exists; existing installments cannot be overwritten")
     total = sum((item.amount for item in payload.installments), Decimal("0"))
-    # Invoice total already represents the net supplier payable; an
-    # advance applied before scheduling already settled part of it.
-    expected_payable = (
-        _invoice_net_payable_amount(db, invoice)
-        - _advance_applied_total(db, company_id, invoice_id=invoice.id,
-                                 unallocated_only=True)
-    ).quantize(Decimal("0.0001"))
-    if expected_payable <= 0:
-        raise HTTPException(409, "This invoice is fully settled by supplier advances; no payment schedule is needed")
+    # Invoice total already represents the net supplier payable.
+    expected_payable = _invoice_net_payable_amount(invoice)
     if total != expected_payable:
-        raise HTTPException(422, "Installment amounts must add up exactly to the supplier net payable after withholding and applied supplier advances")
+        raise HTTPException(422, "Installment amounts must add up exactly to the supplier net payable after withholding")
     rows = []
     for item in payload.installments:
         row = AccountsInstallment(
@@ -2350,15 +2103,6 @@ def reconcile_legacy_supplier_installment_payments(
     rows = []
     counts = {"posted": 0, "draft": 0, "reversed": 0, "missing_journal": 0, "ambiguous": 0, "not_legacy": 0}
     for installment in installments:
-        # Installments settled through modern payment records (including
-        # executed cheques) are not legacy records, even though settlement
-        # also stamps the installment status/reference.
-        if db.scalar(select(AccountsInstallmentPayment.id).where(
-            AccountsInstallmentPayment.company_id == company_id,
-            AccountsInstallmentPayment.installment_id == installment.id,
-        ).limit(1)):
-            counts["not_legacy"] += 1
-            continue
         entries = db.scalars(select(JournalEntry).where(
             JournalEntry.company_id == company_id,
             JournalEntry.reference_type == "supplier_payment",
@@ -2488,13 +2232,9 @@ def record_installment_partial_payment(
             and (existing_reference.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
         )
         if same_request:
-            journal = db.scalar(select(JournalEntry).where(
-                JournalEntry.id == existing_reference.journal_entry_id,
-                JournalEntry.company_id == company_id,
-            )) if existing_reference.journal_entry_id else None
+            journal = db.get(JournalEntry, existing_reference.journal_entry_id) if existing_reference.journal_entry_id else None
             return _supplier_payment_out(existing_reference, journal)
         raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
-    _reject_payment_if_cheque_reserved(db, company_id, installment.id)
     open_payment_period = db.scalar(select(FiscalPeriod.id).where(
         FiscalPeriod.company_id == company_id,
         FiscalPeriod.status == "open",
@@ -2523,10 +2263,8 @@ def record_installment_partial_payment(
         (Decimal(str(row.amount)).quantize(Decimal("0.0001")) for row in scheduled),
         Decimal("0"),
     )
-    invoice_total = _invoice_net_payable_amount(db, invoice)
-    unallocated_applied = _advance_applied_total(
-        db, company_id, invoice_id=invoice.id, unallocated_only=True)
-    if scheduled_total + unallocated_applied != invoice_total:
+    invoice_total = _invoice_net_payable_amount(invoice)
+    if scheduled_total != invoice_total:
         raise HTTPException(409, "The installment schedule no longer equals the supplier invoice net payable")
 
     invoice_active_total = Decimal("0")
@@ -2547,13 +2285,9 @@ def record_installment_partial_payment(
 
     amount = payload.amount.quantize(Decimal("0.0001"))
     installment_amount = Decimal(str(installment.amount)).quantize(Decimal("0.0001"))
-    current_total = _active_installment_payment_total(db, company_id, installment.id)
-    applied_here = _advance_applied_total(
-        db, company_id, installment_id=installment.id)
-    if current_total + applied_here + amount > installment_amount:
-        raise HTTPException(422, "The payment exceeds the remaining amount of this installment after applied supplier advances")
-    invoice_active_total += _advance_applied_total(
-        db, company_id, invoice_id=invoice.id)
+    current_total = _active_installment_payment_total(db, installment.id)
+    if current_total + amount > installment_amount:
+        raise HTTPException(422, "The payment exceeds the remaining amount of this installment")
     if invoice_active_total + amount > invoice_total:
         raise HTTPException(422, "The payment would exceed the remaining supplier invoice payable")
 
@@ -2590,10 +2324,7 @@ def record_installment_partial_payment(
                 and (existing.memo or None) == (payload.memo.strip() if payload.memo and payload.memo.strip() else None)
             )
             if same_request:
-                journal = db.scalar(select(JournalEntry).where(
-                    JournalEntry.id == existing.journal_entry_id,
-                    JournalEntry.company_id == company_id,
-                )) if existing.journal_entry_id else None
+                journal = db.get(JournalEntry, existing.journal_entry_id) if existing.journal_entry_id else None
                 return _supplier_payment_out(existing, journal)
             raise HTTPException(409, "This external payment reference already exists on the invoice with different payment details")
         raise HTTPException(409, "The supplier payment could not be recorded; refresh and reconcile the installment")
@@ -2627,7 +2358,6 @@ def record_installment_payment(company_id: str, invoice_id: str, installment_id:
     ).with_for_update())
     if row is None:
         raise HTTPException(404, "Installment not found")
-    _reject_payment_if_cheque_reserved(db, company_id, row.id)
     partial_payment_exists = db.scalar(select(AccountsInstallmentPayment.id).where(
         AccountsInstallmentPayment.company_id == company_id,
         AccountsInstallmentPayment.installment_id == row.id,
@@ -2821,13 +2551,13 @@ def prepare_installment_ledger_payment(
     fx_delta = (base_amount - payable_base).quantize(Decimal("0.0001"))
     db.add_all([
         JournalLine(
-            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.payable_account_id,
+            company_id=company_id, entry_id=entry_id, account_id=payload.payable_account_id,
             description=f"Settle supplier payable {invoice.invoice_number}",
             debit=amount, credit=Decimal("0"),
             base_debit=payable_base, base_credit=Decimal("0"),
         ),
         JournalLine(
-            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.cash_account_id,
+            company_id=company_id, entry_id=entry_id, account_id=payload.cash_account_id,
             description=f"Payment reference {installment.external_payment_reference or ''}".strip(),
             debit=Decimal("0"), credit=amount,
             base_debit=Decimal("0"), base_credit=base_amount,
@@ -2841,7 +2571,7 @@ def prepare_installment_ledger_payment(
         ))
         if fx_loss is None:
             raise HTTPException(409, "Configure an active FX loss expense account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_loss.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_loss.id,
             description=f"Realized FX loss on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=fx_delta, base_credit=0,
             is_base_only_valuation=True))
@@ -2853,7 +2583,7 @@ def prepare_installment_ledger_payment(
         ))
         if fx_gain is None:
             raise HTTPException(409, "Configure an active FX gain revenue account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_gain.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_gain.id,
             description=f"Realized FX gain on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=0, base_credit=abs(fx_delta),
             is_base_only_valuation=True))
@@ -3014,7 +2744,7 @@ def prepare_partial_supplier_payment_ledger(
                 or (delta < 0 and (Decimal(str(base_only_lines[0].base_credit)) != abs(delta) or Decimal(str(base_only_lines[0].base_debit)) != 0))):
             raise HTTPException(409, "The existing supplier payment journal lines do not match the recorded amount and FX allocation")
         cash_account = existing_account_map.get(payment.cash_account_id)
-        bank_account = db.scalar(select(BankAccount).where(BankAccount.id == payment.bank_account_id, BankAccount.company_id == company_id)) if payment.bank_account_id else None
+        bank_account = db.get(BankAccount, payment.bank_account_id) if payment.bank_account_id else None
         if (cash_account is None or cash_account.system_key not in ("cash", "bank")
                 or cash_account.account_type != "asset" or cash_account.normal_balance != "debit"
                 or (cash_account.system_key == "bank" and (bank_account is None or bank_account.company_id != company_id or bank_account.ledger_account_id != cash_account.id or bank_account.currency != payment.currency or bank_account.status != "active"))
@@ -3116,12 +2846,12 @@ def prepare_partial_supplier_payment_ledger(
     fx_delta = (base_amount - payable_base).quantize(Decimal("0.0001"))
     db.add_all([
         JournalLine(
-            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.payable_account_id,
+            company_id=company_id, entry_id=entry_id, account_id=payload.payable_account_id,
             description=f"Settle supplier payable {invoice.invoice_number}",
             debit=amount, credit=Decimal("0"), base_debit=payable_base, base_credit=Decimal("0"),
         ),
         JournalLine(
-            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=payload.cash_account_id,
+            company_id=company_id, entry_id=entry_id, account_id=payload.cash_account_id,
             description=f"Payment reference {payment.external_payment_reference}",
             debit=Decimal("0"), credit=amount, base_debit=Decimal("0"), base_credit=base_amount,
         ),
@@ -3134,7 +2864,7 @@ def prepare_partial_supplier_payment_ledger(
         ))
         if fx_account is None:
             raise HTTPException(409, "Configure an active FX loss expense account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_account.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_account.id,
             description=f"Realized FX loss on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=fx_delta, base_credit=0, is_base_only_valuation=True))
     elif fx_delta < 0:
@@ -3145,15 +2875,15 @@ def prepare_partial_supplier_payment_ledger(
         ))
         if fx_account is None:
             raise HTTPException(409, "Configure an active FX gain revenue account before settling at a different exchange rate")
-        db.add(JournalLine(company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=fx_account.id,
+        db.add(JournalLine(company_id=company_id, entry_id=entry_id, account_id=fx_account.id,
             description=f"Realized FX gain on supplier payment {invoice.invoice_number}",
             debit=0, credit=0, base_debit=0, base_credit=abs(fx_delta), is_base_only_valuation=True))
 
     payment.journal_entry_id = entry_id
     payment.exchange_rate = rate
+    payment.carrying_base_amount = payable_base
     payment.cash_account_id = cash.id
     payment.bank_account_id = selected_bank_account.id if selected_bank_account is not None else None
-    payment.carrying_base_amount = payable_base
     payment.status = "draft_journal"
     try:
         db.commit()
@@ -3175,46 +2905,11 @@ def download_invoice(company_id: str, invoice_id: str, db: Session = Depends(get
     if row is None:
         raise HTTPException(404, "Invoice not found")
     return StreamingResponse(BytesIO(row.file_data), media_type=row.content_type,
-        headers={"Content-Disposition": _attachment_content_disposition(row.original_filename)})
-
-
-def _po_eligible_amounts(db: Session, row: AccountsInvoice) -> dict:
-    """PO-eligible ceiling for cumulative supplier billing.
-
-    The PO header total already reflects line/header discounts, tax
-    and every approved amendment (amendments recompute it), so it is
-    the eligible amount. Partial invoices accumulate against it.
-    """
-    if row.purchase_order_id:
-        po = db.scalar(select(PurchaseOrder).where(
-            PurchaseOrder.id == row.purchase_order_id,
-            PurchaseOrder.company_id == row.company_id))
-        po_filter = AccountsInvoice.purchase_order_id == row.purchase_order_id
-    elif row.manual_purchase_order_id:
-        po = db.scalar(select(ManualPurchaseOrder).where(
-            ManualPurchaseOrder.id == row.manual_purchase_order_id,
-            ManualPurchaseOrder.company_id == row.company_id))
-        po_filter = (
-            AccountsInvoice.manual_purchase_order_id
-            == row.manual_purchase_order_id)
-    else:
-        return {"eligible_amount": None, "cumulative_amount": None,
-                "excess_amount": Decimal("0")}
-    cumulative = Decimal(str(db.scalar(
-        select(func.coalesce(func.sum(AccountsInvoice.total_amount), 0))
-        .where(AccountsInvoice.company_id == row.company_id, po_filter,
-               AccountsInvoice.status.notin_(("rejected", "reversed"))))
-        or 0)).quantize(Decimal("0.0001"))
-    eligible = (Decimal(str(po.total_amount)).quantize(Decimal("0.0001"))
-                if po is not None else None)
-    excess = (max(Decimal("0"), cumulative - eligible)
-              if eligible is not None else Decimal("0"))
-    return {"eligible_amount": eligible, "cumulative_amount": cumulative,
-            "excess_amount": excess}
+        headers={"Content-Disposition": f'attachment; filename="{row.original_filename}"'})
 
 
 def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Session, user: User, decision: str):
-    member = _member(db, company_id, user, APPROVER_ROLES)
+    _member(db, company_id, user, MANAGER_ROLES)
     row = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id, AccountsInvoice.company_id == company_id
     ).with_for_update())
@@ -3222,51 +2917,10 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
         raise HTTPException(404, "Invoice not found")
     if row.status != "pending_review":
         raise HTTPException(409, "Only pending invoices can be reviewed")
-    _enforce_maker_checker(
-        db, company_id, user,
-        (row.uploaded_by, row.submitted_for_approval_by),
-        APPROVER_ROLES, "approve or reject")
     if decision == "approved":
         _refresh_match(db, row)
-        amounts = _po_eligible_amounts(db, row)
-        over_eligible = (
-            amounts["excess_amount"] > 0
-            or row.match_status == "awaiting_receipt")
-        if row.match_status not in ("matched", "po_only", "price_variance") \
-                or amounts["excess_amount"] > 0:
-            # Above the PO-eligible amount (or ahead of receipts) the
-            # invoice can only be approved as a recorded exception by
-            # finance_manager / general_manager. Other match failures
-            # (currency, arithmetic, wrong PO) are never exceptionable.
-            if not payload.over_po_exception:
-                if amounts["excess_amount"] > 0:
-                    raise HTTPException(
-                        409,
-                        "Cumulative supplier invoices "
-                        f"({amounts['cumulative_amount']}) exceed the "
-                        f"PO-eligible amount ({amounts['eligible_amount']}); "
-                        "a finance_manager or general_manager may approve "
-                        "with over_po_exception and a recorded reason")
-                raise HTTPException(409, "Resolve purchase order matching exceptions and wait for GRN before approval")
-            if member.role not in OVER_PO_EXCEPTION_ROLES:
-                raise HTTPException(
-                    403, "Only finance_manager or general_manager may "
-                         "approve an over-PO exception")
-            if not (payload.exception_reason
-                    and payload.exception_reason.strip()):
-                raise HTTPException(
-                    422, "An exception reason is required to approve "
-                         "above the PO-eligible amount")
-            if not over_eligible or row.match_status not in (
-                    "exception", "awaiting_receipt"):
-                raise HTTPException(
-                    409, "This matching failure cannot be approved as "
-                         "an over-PO exception")
-            row.over_po_exception_approved_by = user.id
-            row.over_po_exception_approved_at = datetime.now(timezone.utc)
-            row.over_po_exception_reason = payload.exception_reason.strip()
-            row.over_po_eligible_amount = amounts["eligible_amount"]
-            row.over_po_cumulative_amount = amounts["cumulative_amount"]
+    if decision == "approved" and row.match_status not in ("matched", "po_only", "price_variance"):
+        raise HTTPException(409, "Resolve purchase order matching exceptions and wait for GRN before approval")
     if decision == "approved" and row.match_status in ("po_only", "price_variance") and not (payload.note and payload.note.strip()):
         if row.match_status == "price_variance":
             raise HTTPException(422, "A manager review note is required to approve an invoice with a purchase-price variance")
@@ -3275,46 +2929,8 @@ def _review(company_id: str, invoice_id: str, payload: InvoiceReview, db: Sessio
     row.reviewed_by = user.id
     row.reviewed_at = datetime.now(timezone.utc)
     row.review_note = payload.note.strip() if payload.note else None
-    from app.enterprise_foundation import notify_user
-    notify_user(
-        db, company_id=company_id,
-        user_id=row.submitted_for_approval_by or row.uploaded_by,
-        type=f"ap_invoice_{decision}",
-        title=f"Supplier invoice {row.invoice_number} {decision}",
-        entity_type="accounts_invoice", entity_id=row.id,
-        dedupe_key=f"ap-{decision}:{row.id}", exclude_user_id=user.id)
     db.commit()
     db.refresh(row)
-    return _out(row, db)
-
-
-@router.post("/{invoice_id}/submit-for-approval")
-def submit_invoice_for_approval(company_id: str, invoice_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """registered -> pending_approval (legacy status stays
-    pending_review; approval_state exposes the staging)."""
-    _member(db, company_id, user, CLERK_ROLES)
-    row = db.scalar(select(AccountsInvoice).where(
-        AccountsInvoice.id == invoice_id,
-        AccountsInvoice.company_id == company_id).with_for_update())
-    if row is None:
-        raise HTTPException(404, "Invoice not found")
-    if row.status != "pending_review":
-        raise HTTPException(
-            409, "Only a registered (pending review) invoice can be "
-                 "submitted for approval")
-    if row.submitted_for_approval_at is None:
-        row.submitted_for_approval_by = user.id
-        row.submitted_for_approval_at = datetime.now(timezone.utc)
-        _refresh_match(db, row)
-        from app.enterprise_foundation import notify_roles
-        notify_roles(
-            db, company_id=company_id, roles=APPROVER_ROLES,
-            type="ap_invoice_approval",
-            title=f"Supplier invoice {row.invoice_number} needs approval",
-            entity_type="accounts_invoice", entity_id=row.id,
-            dedupe_key=f"ap-submit:{row.id}", exclude_user_id=user.id)
-        db.commit()
-        db.refresh(row)
     return _out(row, db)
 
 
@@ -3511,8 +3127,10 @@ def prepare_invoice_ledger_posting(
     reverse_charge_total = sum(
         (Decimal(str(line.tax_amount or 0)) for line in invoice_lines if line.tax_treatment == "reverse_charge"), Decimal("0")
     ).quantize(Decimal("0.0001"))
-    if invoice_subtotal + invoice_tax - withholding_total - reverse_charge_total != invoice_total:
-        raise HTTPException(422, "Invoice total must exclude withholding and self-assessed reverse-charge tax from supplier payable")
+    # Withholding reduces the amount due to the supplier. Reverse-charge tax is
+    # self-assessed separately and does not change the supplier payable.
+    if invoice_subtotal + invoice_tax - withholding_total != invoice_total:
+        raise HTTPException(422, "Invoice total must exclude withholding from supplier payable")
 
     coded_tax_lines = [line for line in invoice_lines if line.tax_code_id]
     if coded_tax_lines and len(coded_tax_lines) != len(invoice_lines):
@@ -3521,11 +3139,19 @@ def prepare_invoice_ledger_posting(
         raise HTTPException(422, "Tax-coded invoices use their snapshotted input-tax accounts; do not select a manual tax account")
     recoverable_tax_total = sum((Decimal(str(line.recoverable_tax_amount)) for line in coded_tax_lines), Decimal("0"))
     nonrecoverable_tax_total = sum((Decimal(str(line.nonrecoverable_tax_amount)) for line in coded_tax_lines), Decimal("0"))
-    snapshot_withholding_total = sum(
-        (Decimal(str(line.withholding_amount or 0)) for line in coded_tax_lines), Decimal("0")
+    reverse_charge_tax_total = sum(
+        (
+            Decimal(str(line.tax_amount or 0))
+            for line in coded_tax_lines
+            if line.tax_treatment == "reverse_charge"
+        ),
+        Decimal("0"),
     )
-    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total + snapshot_withholding_total != invoice_tax:
-        raise HTTPException(409, "Invoice tax snapshots do not reconcile to recoverable, nonrecoverable, and withholding tax")
+    # The invoice header tax excludes self-assessed reverse-charge tax and
+    # withholding. Recoverable + nonrecoverable input tax includes reverse
+    # charge, so remove that amount before reconciling to supplier-charged tax.
+    if coded_tax_lines and recoverable_tax_total + nonrecoverable_tax_total - reverse_charge_tax_total != invoice_tax:
+        raise HTTPException(409, "Invoice tax snapshots do not reconcile to supplier-charged tax")
     if not coded_tax_lines and invoice_tax > 0 and not payload.tax_account_id:
         raise HTTPException(422, "Select the input-tax recoverable account")
     if not coded_tax_lines and invoice_tax == 0 and payload.tax_account_id:
@@ -3809,9 +3435,10 @@ def prepare_invoice_ledger_posting(
                 "base_debit": Decimal("0"), "base_credit": base_amount,
             })
 
-    # Invoice total is already net of withholding and reverse-charge tax.
-    # Withholding and reverse-charge output tax are credited separately below.
-    net_payable = _invoice_net_payable_amount(db, invoice)
+    # Invoice total is already net of withholding, so it is the supplier
+    # payable credit. Withholding and reverse-charge output tax are
+    # credited separately above and must not be deducted from it again.
+    net_payable = _invoice_net_payable_amount(invoice)
     if net_payable <= 0:
         raise HTTPException(422, "Supplier net payable must be positive")
     # Keep invoice cost/tax allocations immutable; absorb only permitted FX
@@ -3819,7 +3446,7 @@ def prepare_invoice_ledger_posting(
     payable_base_credit = _balance_ap_invoice_base_totals(debit_lines, net_payable, rate)
     for line in debit_lines:
         db.add(JournalLine(
-            company_id=company_id, entry_id=entry_id, project_id=invoice.project_id, account_id=line["account_id"],
+            company_id=company_id, entry_id=entry_id, account_id=line["account_id"],
             description=line["description"],
             debit=line["debit"], credit=line.get("credit", Decimal("0")),
             base_debit=line["base_debit"], base_credit=line.get("base_credit", Decimal("0")),
@@ -3831,16 +3458,11 @@ def prepare_invoice_ledger_posting(
         base_debit=Decimal("0"), base_credit=payable_base_credit,
     ))
     for invoice_line_id, settlement in inventory_line_costs.items():
-        source_invoice_line = invoice_lines_by_id.get(invoice_line_id)
-        source_fields = _inventory_settlement_source_fields(
-            invoice, source_invoice_line, settlement,
-        )
         db.add(InventoryInvoiceCostSettlement(
             company_id=company_id,
             invoice_id=invoice.id,
             invoice_line_id=invoice_line_id,
             po_line_id=settlement["po_line_id"],
-            **source_fields,
             item_id=settlement["item_id"],
             quantity=settlement["quantity"],
             currency=currency,
@@ -3910,11 +3532,8 @@ def _cheque_member(db: Session, company_id: str, user: User, roles):
 
 
 
-def _cheque_attachment_out(db: Session, company_id: str, request_id: str):
-    attachment = db.scalar(select(ChequeRequestAttachment).where(
-        ChequeRequestAttachment.company_id == company_id,
-        ChequeRequestAttachment.cheque_request_id == request_id,
-    ))
+def _cheque_attachment_out(db: Session, request_id: str):
+    attachment = db.scalar(select(ChequeRequestAttachment).where(ChequeRequestAttachment.cheque_request_id == request_id))
     if attachment is None:
         return None
     return {"filename": attachment.original_filename, "content_type": attachment.content_type, "file_size": attachment.file_size}
@@ -3942,7 +3561,7 @@ def _cheque_out(db: Session, row: ChequeRequest):
         "executed_at": row.executed_at,
         "cheque_number": row.cheque_number,
         "execution_note": row.execution_note,
-        "attachment": _cheque_attachment_out(db, row.company_id, row.id),
+        "attachment": _cheque_attachment_out(db, row.id),
         "created_at": row.created_at,
     }
 
@@ -3957,12 +3576,9 @@ async def upload_cheque_request_attachment(company_id: str, request_id: str, fil
         raise HTTPException(404, "Cheque request not found")
     if row.created_by != user.id or row.status != "pending_procurement_approval":
         raise HTTPException(403, "Only the request creator can attach a file before review")
-    if db.scalar(select(ChequeRequestAttachment).where(
-        ChequeRequestAttachment.company_id == company_id,
-        ChequeRequestAttachment.cheque_request_id == row.id,
-    )) is not None:
+    if db.scalar(select(ChequeRequestAttachment).where(ChequeRequestAttachment.cheque_request_id == row.id)) is not None:
         raise HTTPException(409, "A file is already attached to this cheque request")
-    filename = _safe_attachment_filename(file.filename)
+    filename = (file.filename or "attachment").replace(chr(92), "/").split("/")[-1].replace(chr(34), "")[:255]
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
         raise HTTPException(415, "Upload a PDF, JPG, PNG or WEBP file")
@@ -3972,7 +3588,7 @@ async def upload_cheque_request_attachment(company_id: str, request_id: str, fil
     valid = ((content_type == "application/pdf" and payload.startswith(b"%PDF-")) or (content_type == "image/jpeg" and payload.startswith(bytes([255,216,255]))) or (content_type == "image/png" and payload.startswith(bytes([137,80,78,71,13,10,26,10]))) or (content_type == "image/webp" and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP"))
     if not valid:
         raise HTTPException(415, "File content does not match its declared format")
-    attachment = ChequeRequestAttachment(id=str(uuid4()), company_id=company_id, cheque_request_id=row.id, original_filename=filename, content_type=content_type, file_size=len(payload), file_data=payload, uploaded_by=user.id)
+    attachment = ChequeRequestAttachment(id=str(uuid4()), cheque_request_id=row.id, original_filename=filename, content_type=content_type, file_size=len(payload), file_data=payload, uploaded_by=user.id)
     db.add(attachment)
     db.commit()
     return {"filename": filename, "content_type": content_type, "file_size": len(payload)}
@@ -3984,13 +3600,11 @@ def download_cheque_request_attachment(company_id: str, request_id: str, db: Ses
     row = db.scalar(select(ChequeRequest).where(ChequeRequest.id == request_id, ChequeRequest.company_id == company_id))
     if row is None:
         raise HTTPException(404, "Cheque request not found")
-    attachment = db.scalar(select(ChequeRequestAttachment).where(
-        ChequeRequestAttachment.company_id == company_id,
-        ChequeRequestAttachment.cheque_request_id == row.id,
-    ))
+    attachment = db.scalar(select(ChequeRequestAttachment).where(ChequeRequestAttachment.cheque_request_id == row.id))
     if attachment is None:
         raise HTTPException(404, "No file is attached to this cheque request")
-    return StreamingResponse(BytesIO(attachment.file_data), media_type=attachment.content_type, headers={"Content-Disposition": _attachment_content_disposition(attachment.original_filename)})
+    safe_name = attachment.original_filename.replace(chr(34), "")
+    return StreamingResponse(BytesIO(attachment.file_data), media_type=attachment.content_type, headers={"Content-Disposition": "attachment; filename=" + chr(34) + safe_name + chr(34)})
 
 
 @router.get("/cheque-requests/eligible-invoices")
@@ -4003,22 +3617,13 @@ def list_cheque_eligible_invoices(company_id: str, db: Session = Depends(get_db)
     ).all()
     result = []
     for invoice in invoices:
-        supplier = db.scalar(select(ProcurementSupplier).where(
-            ProcurementSupplier.id == invoice.supplier_id,
-            ProcurementSupplier.company_id == company_id,
-        ))
+        supplier = db.get(ProcurementSupplier, invoice.supplier_id)
         po_number = None
         if invoice.purchase_order_id:
-            po = db.scalar(select(PurchaseOrder).where(
-                PurchaseOrder.id == invoice.purchase_order_id,
-                PurchaseOrder.company_id == company_id,
-            ))
+            po = db.get(PurchaseOrder, invoice.purchase_order_id)
             po_number = po.po_number if po else None
         elif invoice.manual_purchase_order_id:
-            po = db.scalar(select(ManualPurchaseOrder).where(
-                ManualPurchaseOrder.id == invoice.manual_purchase_order_id,
-                ManualPurchaseOrder.company_id == company_id,
-            ))
+            po = db.get(ManualPurchaseOrder, invoice.manual_purchase_order_id)
             po_number = po.po_number if po else None
         installments = db.scalars(
             select(AccountsInstallment)
@@ -4093,8 +3698,6 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
     )
     if active_installment_payment:
         raise HTTPException(409, "An active supplier payment already exists for this installment; reconcile or reverse it before requesting a cheque")
-    if _advance_applied_total(db, company_id, installment_id=installment.id) > 0:
-        raise HTTPException(409, "A supplier advance was applied to this installment; pay the remaining balance by partial payment instead of a full-installment cheque")
     if payload.amount != Decimal(str(installment.amount)):
         raise HTTPException(422, "Cheque request amount must equal the installment amount; partial installment payments are not supported")
     duplicate = db.scalar(
@@ -4118,28 +3721,19 @@ def create_cheque_request(company_id: str, payload: ChequeRequestCreate, db: Ses
         )
     ).all()
     already_requested = sum((Decimal(str(item.amount)) for item in existing), Decimal("0"))
-    net_payable = _invoice_net_payable_amount(db, invoice)
+    net_payable = _invoice_net_payable_amount(invoice)
     if already_requested + payload.amount > net_payable:
         raise HTTPException(422, "Cheque requests cannot exceed the supplier net payable after withholding")
 
-    supplier = db.scalar(select(ProcurementSupplier).where(
-        ProcurementSupplier.id == invoice.supplier_id,
-        ProcurementSupplier.company_id == company_id,
-    ))
-    if supplier is None:
+    supplier = db.get(ProcurementSupplier, invoice.supplier_id)
+    if supplier is None or supplier.company_id != company_id:
         raise HTTPException(404, "Invoice supplier not found")
     po_number = None
     if invoice.purchase_order_id:
-        po = db.scalar(select(PurchaseOrder).where(
-            PurchaseOrder.id == invoice.purchase_order_id,
-            PurchaseOrder.company_id == company_id,
-        ))
+        po = db.get(PurchaseOrder, invoice.purchase_order_id)
         po_number = po.po_number if po else None
     elif invoice.manual_purchase_order_id:
-        po = db.scalar(select(ManualPurchaseOrder).where(
-            ManualPurchaseOrder.id == invoice.manual_purchase_order_id,
-            ManualPurchaseOrder.company_id == company_id,
-        ))
+        po = db.get(ManualPurchaseOrder, invoice.manual_purchase_order_id)
         po_number = po.po_number if po else None
 
     row = ChequeRequest(
@@ -4183,14 +3777,6 @@ def _review_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     row.reviewed_by = user.id
     row.reviewed_at = datetime.now(timezone.utc)
     row.review_note = payload.note.strip() if payload.note else None
-    from app.enterprise_foundation import notify_user
-    notify_user(
-        db, company_id=company_id,
-        user_id=row.submitted_for_approval_by or row.uploaded_by,
-        type=f"ap_invoice_{decision}",
-        title=f"Supplier invoice {row.invoice_number} {decision}",
-        entity_type="accounts_invoice", entity_id=row.id,
-        dedupe_key=f"ap-{decision}:{row.id}", exclude_user_id=user.id)
     db.commit()
     db.refresh(row)
     return _cheque_out(db, row)
@@ -4217,28 +3803,8 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     )
     if row is None:
         raise HTTPException(404, "Cheque request not found")
-    if row.status not in ("approved", "executed"):
+    if row.status != "approved":
         raise HTTPException(409, "Only procurement-approved cheque requests can be executed by accounts")
-    if row.status == "approved":
-        _enforce_maker_checker(db, company_id, user, (row.created_by, row.reviewed_by),
-                               CHEQUE_EXECUTE_ROLES, "execute")
-    cheque_number = payload.cheque_number.strip()
-    # Deterministic settlement reference: one cheque request can only ever
-    # produce one payment record, so retries cannot double-settle.
-    settlement_reference = f"CHEQUE-{row.request_number}-{cheque_number}"[:150]
-    if row.status == "executed":
-        if (row.cheque_number or "") != cheque_number:
-            raise HTTPException(409, "This cheque request was already executed with a different cheque number")
-        existing_settlement = db.scalar(select(AccountsInstallmentPayment.id).where(
-            AccountsInstallmentPayment.company_id == company_id,
-            AccountsInstallmentPayment.invoice_id == row.invoice_id,
-            AccountsInstallmentPayment.external_payment_reference == settlement_reference,
-        ).limit(1))
-        if existing_settlement:
-            return _cheque_out(db, row)
-        # A cheque executed before settlement recording existed has no
-        # payment record yet; fall through and settle it now, after the
-        # same revalidation an approved cheque goes through.
 
     # A cheque must never be issued against an AP liability that has not been
     # posted, or that is being/has been reversed since the request was created.
@@ -4248,7 +3814,7 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     ).with_for_update())
     if invoice is None or invoice.status != "approved":
         raise HTTPException(409, "The source supplier invoice is no longer approved")
-    if row.currency != invoice.currency or Decimal(str(row.amount)) > _invoice_net_payable_amount(db, invoice):
+    if row.currency != invoice.currency or Decimal(str(row.amount)) > _invoice_net_payable_amount(invoice):
         raise HTTPException(409, "The cheque request no longer agrees with the supplier invoice currency or net payable")
 
     invoice_journals = db.scalars(select(JournalEntry).where(
@@ -4314,56 +3880,11 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
                 # A posted reversal fully reopens the installment for a replacement payment.
                 continue
             raise HTTPException(409, "An unreversed supplier payment journal already exists for this installment")
-    # Settle the installment in the same transaction as the status flip:
-    # record the cheque as an external supplier payment (full installment
-    # amount; partial cheques are rejected at creation) and stamp the
-    # installment exactly as the legacy record-payment path does. Without
-    # this the installment stayed "planned" and could be paid again.
-    now = datetime.now(timezone.utc)
-    executed_at = row.executed_at or now
-    memo = f"Cheque {cheque_number} · {row.request_number}"
-    if payload.note and payload.note.strip():
-        memo = f"{memo} · {payload.note.strip()}"
-    db.add(AccountsInstallmentPayment(
-        id=str(uuid4()),
-        company_id=company_id,
-        invoice_id=invoice.id,
-        installment_id=installment.id,
-        amount=Decimal(str(row.amount)).quantize(Decimal("0.0001")),
-        currency=str(invoice.currency).strip().upper(),
-        payment_date=executed_at.date(),
-        external_payment_reference=settlement_reference,
-        memo=memo,
-        status="recorded_external",
-        recorded_by=user.id,
-    ))
-    installment.status = "payment_pending_ledger"
-    installment.external_payment_reference = settlement_reference
-    installment.paid_at = executed_at
-    installment.recorded_by = user.id
     row.status = "executed"
-    row.cheque_number = cheque_number
-    if payload.note and payload.note.strip():
-        row.execution_note = payload.note.strip()
-    elif row.execution_note is None:
-        row.execution_note = None
-    row.executed_by = row.executed_by or user.id
-    row.executed_at = executed_at
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        settled = db.scalar(select(AccountsInstallmentPayment.id).where(
-            AccountsInstallmentPayment.company_id == company_id,
-            AccountsInstallmentPayment.invoice_id == row.invoice_id,
-            AccountsInstallmentPayment.external_payment_reference == settlement_reference,
-        ).limit(1))
-        refreshed = db.scalar(select(ChequeRequest).where(
-            ChequeRequest.id == request_id,
-            ChequeRequest.company_id == company_id,
-        ))
-        if settled and refreshed is not None and refreshed.status == "executed" and refreshed.cheque_number == cheque_number:
-            return _cheque_out(db, refreshed)
-        raise HTTPException(409, "The cheque could not be executed; refresh and reconcile the installment")
+    row.cheque_number = payload.cheque_number.strip()
+    row.execution_note = payload.note.strip() if payload.note else None
+    row.executed_by = user.id
+    row.executed_at = datetime.now(timezone.utc)
+    db.commit()
     db.refresh(row)
     return _cheque_out(db, row)

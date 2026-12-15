@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db, platform_access_context, set_company_context
+from app.db import get_db, set_tenant_context
 from app.config import settings
 from app.models import User
 from app.procurement.models import (
@@ -40,9 +40,7 @@ from app.procurement.schemas import (
     SupplierCategoryAssignment,
     PurchaseRequestDecision,
 )
-from app.procurement.project_models import validate_project_id
 from app.security import get_current_user
-from app.procurement.quotations import READ_ROLES
 
 router = APIRouter(prefix="/procurement", tags=["Procurement"])
 
@@ -51,64 +49,6 @@ SUPPLIER_WRITE_ROLES = (
     "procurement_manager",
     "procurement_user",
 )
-
-# Full supplier bank details are finance/admin only (batch 2). Every
-# other reader (incl. procurement_user/manager) gets a masked tail.
-SUPPLIER_BANK_READ_ROLES = (
-    "company_admin",
-    "finance_manager",
-    "general_manager",
-    "accounts_manager",
-)
-SUPPLIER_APPROVAL_ROLES = (
-    "company_admin",
-    "procurement_manager",
-    "finance_manager",
-    "general_manager",
-)
-_BANK_FIELDS = (
-    "bank_name", "bank_account_name", "bank_account_number",
-    "bank_iban", "bank_swift",
-)
-
-
-def _mask_bank_value(value):
-    if not value:
-        return value
-    text = str(value)
-    return "****" + text[-4:] if len(text) > 4 else "****"
-
-
-def supplier_response(supplier, role):
-    """SupplierOut dict with bank details masked unless finance/admin."""
-    data = {
-        column.name: getattr(supplier, column.name)
-        for column in supplier.__table__.columns
-    }
-    masked = role not in SUPPLIER_BANK_READ_ROLES
-    if masked:
-        for field in _BANK_FIELDS:
-            data[field] = _mask_bank_value(data.get(field))
-    data["bank_details_masked"] = masked
-    return data
-
-
-def _validate_supplier_payment_term(db, company_id, payment_term_id):
-    if not payment_term_id:
-        return
-    from app.procurement.materials import CompanyPaymentTerm
-
-    term = db.scalar(
-        select(CompanyPaymentTerm).where(
-            CompanyPaymentTerm.id == payment_term_id,
-            CompanyPaymentTerm.company_id == company_id,
-        )
-    )
-    if term is None:
-        raise HTTPException(
-            status_code=422,
-            detail="Payment term not found in this company",
-        )
 
 
 def require_membership(
@@ -145,6 +85,8 @@ def require_membership(
             detail="You do not have permission to perform this action",
         )
 
+    # Set tenant scope only after company status and active membership checks.
+    set_tenant_context(db, membership.company_id)
     return membership
 
 
@@ -195,7 +137,6 @@ def get_supplier_contact_or_404(
 def clear_primary_contact(
     db: Session,
     supplier_id: str,
-    actor_id: int | None = None,
 ) -> None:
     """Lock the supplier and clear its current primary contact."""
 
@@ -220,7 +161,6 @@ def clear_primary_contact(
 
     for contact in contacts:
         contact.is_primary = False
-        contact.updated_by = actor_id
 
 
 @router.post(
@@ -233,32 +173,16 @@ def create_company(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    # Fail closed: direct creation is blocked unless explicitly opted in.
-    # Previously it was allowed whenever the platform-owner email was unset,
-    # letting any authenticated user create unlimited companies as admin.
-    if settings.nova_platform_owner_email or not settings.allow_direct_company_creation:
+    if settings.nova_platform_owner_email:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Company creation must be submitted through the public approval request form.")
 
-    from uuid import uuid4
-
-    # Duplicate-company prevention (batch 8): clear 409, with the
-    # normalized_name unique constraint as concurrent arbiter.
-    from app.enterprise_platform import (
-        allocate_company_slug, assert_company_name_available)
-    assert_company_name_available(db, payload.name)
-
     company = Company(
-        id=str(uuid4()),
         name=payload.name,
-        slug=allocate_company_slug(db, payload.name),
         legal_name=payload.legal_name,
         country=payload.country,
         currency=payload.currency,
-        status="active",
-        is_active=True,
     )
     db.add(company)
-    set_company_context(db, company.id)
 
     try:
         db.flush()
@@ -289,8 +213,6 @@ def create_company(
         db.refresh(company)
     except IntegrityError:
         db.rollback()
-        # Name/slug unique-constraint race -> same clear 409.
-        assert_company_name_available(db, payload.name)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Could not create company",
@@ -317,10 +239,7 @@ def list_companies(
         )
         .order_by(Company.name)
     )
-    with platform_access_context(
-        db, justification="list companies: authenticated user's own memberships"
-    ):
-        return list(db.scalars(statement).all())
+    return list(db.scalars(statement).all())
 
 
 @router.post(
@@ -334,29 +253,12 @@ def create_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(
+    require_membership(
         company_id,
         db,
         user,
         allowed_roles=SUPPLIER_WRITE_ROLES,
     )
-    _validate_supplier_payment_term(db, company_id, payload.payment_term_id)
-    if (
-        any(getattr(payload, field) for field in _BANK_FIELDS)
-        and membership.role not in SUPPLIER_BANK_READ_ROLES
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Only finance or admin can set supplier bank details",
-        )
-    if (
-        payload.approval_status != "approved"
-        and membership.role not in SUPPLIER_APPROVAL_ROLES
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Only a manager or admin can set supplier approval status",
-        )
 
     supplier_code = payload.supplier_code
     if not supplier_code:
@@ -384,34 +286,10 @@ def create_supplier(
         whatsapp=payload.whatsapp,
         address=payload.address,
         notes=payload.notes,
-        classification=payload.classification,
-        contact_person=payload.contact_person,
-        tax_registration_number=payload.tax_registration_number,
-        payment_term_id=payload.payment_term_id,
-        payment_terms_text=payload.payment_terms_text,
-        bank_name=payload.bank_name,
-        bank_account_name=payload.bank_account_name,
-        bank_account_number=payload.bank_account_number,
-        bank_iban=payload.bank_iban,
-        bank_swift=payload.bank_swift,
-        status=payload.status,
-        approval_status=payload.approval_status,
-        is_active=payload.status == "active",
-        created_by=user.id,
-        updated_by=user.id,
     )
     db.add(supplier)
+
     try:
-        db.flush()
-        if supplier.approval_status == "pending":
-            from app.enterprise_foundation import notify_roles
-            notify_roles(
-                db, company_id=company_id, roles=SUPPLIER_APPROVAL_ROLES,
-                type="supplier_approval",
-                title=f"Supplier {supplier.name} needs approval",
-                entity_type="supplier", entity_id=supplier.id,
-                dedupe_key=f"supplier-pending:{supplier.id}",
-                exclude_user_id=user.id)
         db.commit()
         db.refresh(supplier)
     except IntegrityError:
@@ -421,7 +299,7 @@ def create_supplier(
             detail="Supplier code already exists for this company",
         )
 
-    return supplier_response(supplier, membership.role)
+    return supplier
 
 
 @router.get(
@@ -434,9 +312,7 @@ def list_suppliers(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(
-        company_id, db, user, allowed_roles=READ_ROLES
-    )
+    require_membership(company_id, db, user)
 
     statement = select(ProcurementSupplier).where(
         ProcurementSupplier.company_id == company_id,
@@ -445,10 +321,7 @@ def list_suppliers(
         statement = statement.where(ProcurementSupplier.is_active.is_(True))
 
     statement = statement.order_by(ProcurementSupplier.name)
-    return [
-        supplier_response(row, membership.role)
-        for row in db.scalars(statement).all()
-    ]
+    return list(db.scalars(statement).all())
 
 
 @router.patch(
@@ -462,7 +335,7 @@ def update_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(
+    require_membership(
         company_id,
         db,
         user,
@@ -471,78 +344,21 @@ def update_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     changes = payload.model_dump(exclude_unset=True)
-    # Clients that round-trip the (masked) supplier representation
-    # must not be treated as changing bank details / approval status.
-    for field in _BANK_FIELDS:
-        if field in changes and changes[field] in (
-            getattr(supplier, field),
-            _mask_bank_value(getattr(supplier, field)),
-        ):
-            del changes[field]
-    if changes.get("approval_status") == supplier.approval_status:
-        del changes["approval_status"]
-    if "payment_term_id" in changes:
-        _validate_supplier_payment_term(
-            db, company_id, changes["payment_term_id"]
-        )
-    if (
-        any(field in changes for field in _BANK_FIELDS)
-        and membership.role not in SUPPLIER_BANK_READ_ROLES
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Only finance or admin can change supplier bank details",
-        )
-    if (
-        "approval_status" in changes
-        and membership.role not in SUPPLIER_APPROVAL_ROLES
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Only a manager or admin can set supplier approval status",
-        )
-    for field in ("classification", "status", "approval_status"):
-        if field in changes and changes[field] is None:
-            raise HTTPException(
-                status_code=422, detail=f"Supplier {field} cannot be null"
-            )
 
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="At least one field must be provided",
         )
 
     if "name" in changes and changes["name"] is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Supplier name cannot be null",
         )
 
-    approval_change = changes.get("approval_status")
     for field, value in changes.items():
         setattr(supplier, field, value)
-    if "status" in changes:
-        supplier.is_active = supplier.status == "active"
-    supplier.updated_by = user.id
-    if approval_change in ("approved", "rejected"):
-        from app.enterprise_foundation import notify_user
-        notify_user(
-            db, company_id=company_id, user_id=supplier.created_by,
-            type=f"supplier_{approval_change}",
-            title=f"Supplier {supplier.name} {approval_change}",
-            entity_type="supplier", entity_id=supplier.id,
-            dedupe_key=f"supplier-{approval_change}:{supplier.id}",
-            exclude_user_id=user.id)
-    elif approval_change == "pending":
-        from app.enterprise_foundation import notify_roles
-        notify_roles(
-            db, company_id=company_id, roles=SUPPLIER_APPROVAL_ROLES,
-            type="supplier_approval",
-            title=f"Supplier {supplier.name} needs approval",
-            entity_type="supplier", entity_id=supplier.id,
-            dedupe_key=f"supplier-pending:{supplier.id}:{supplier.updated_at}",
-            exclude_user_id=user.id)
 
     try:
         db.commit()
@@ -554,7 +370,7 @@ def update_supplier(
             detail="Supplier code already exists for this company",
         )
 
-    return supplier_response(supplier, membership.role)
+    return supplier
 
 
 @router.patch(
@@ -567,7 +383,7 @@ def deactivate_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(
+    require_membership(
         company_id,
         db,
         user,
@@ -576,12 +392,10 @@ def deactivate_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     supplier.is_active = False
-    supplier.status = "inactive"
-    supplier.updated_by = user.id
     db.commit()
     db.refresh(supplier)
 
-    return supplier_response(supplier, membership.role)
+    return supplier
 
 
 @router.patch(
@@ -594,7 +408,7 @@ def reactivate_supplier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(
+    require_membership(
         company_id,
         db,
         user,
@@ -603,12 +417,10 @@ def reactivate_supplier(
     supplier = get_supplier_or_404(db, company_id, supplier_id)
 
     supplier.is_active = True
-    supplier.status = "active"
-    supplier.updated_by = user.id
     db.commit()
     db.refresh(supplier)
 
-    return supplier_response(supplier, membership.role)
+    return supplier
 
 
 @router.get(
@@ -621,7 +433,7 @@ def list_supplier_contacts(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
+    require_membership(company_id, db, user)
     get_supplier_or_404(db, company_id, supplier_id)
 
     statement = (
@@ -662,7 +474,7 @@ def create_supplier_contact(
         )
 
     if payload.is_primary:
-        clear_primary_contact(db, supplier_id, actor_id=user.id)
+        clear_primary_contact(db, supplier_id)
 
     contact = SupplierContact(
         supplier_id=supplier_id,
@@ -672,8 +484,6 @@ def create_supplier_contact(
         phone=payload.phone,
         whatsapp=payload.whatsapp,
         is_primary=payload.is_primary,
-        created_by=user.id,
-        updated_by=user.id,
     )
     db.add(contact)
 
@@ -726,22 +536,21 @@ def update_supplier_contact(
 
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="At least one field must be provided",
         )
 
     if "name" in changes and changes["name"] is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Contact name cannot be null",
         )
 
     if changes.get("is_primary") is True:
-        clear_primary_contact(db, supplier_id, actor_id=user.id)
+        clear_primary_contact(db, supplier_id)
 
     for field, value in changes.items():
         setattr(contact, field, value)
-    contact.updated_by = user.id
 
     try:
         db.commit()
@@ -756,46 +565,6 @@ def update_supplier_contact(
     return contact
 
 
-
-def _purchase_request_out(request, items):
-    return PurchaseRequestOut(
-        id=request.id, company_id=request.company_id,
-        request_number=request.request_number,
-        requested_by=request.requested_by,
-        project_id=request.project_id, department=request.department,
-        description=request.description, priority=request.priority,
-        status=request.status, required_date=request.required_date,
-        created_at=request.created_at, reviewed_by=request.reviewed_by,
-        reviewed_at=request.reviewed_at,
-        rejection_reason=request.rejection_reason,
-        source_type=request.source_type,
-        project_phase_id=request.project_phase_id,
-        engineer_membership_id=request.engineer_membership_id,
-        engineer_user_id=request.engineer_user_id,
-        justification=request.justification,
-        delivery_location=request.delivery_location,
-        preferred_supplier_id=request.preferred_supplier_id,
-        currency=request.currency,
-        estimated_total=request.estimated_total,
-        approval_round=request.approval_round,
-        current_approval_level=request.current_approval_level,
-        submitted_at=request.submitted_at,
-        final_approved_by=request.final_approved_by,
-        final_approved_at=request.final_approved_at,
-        transferred_at=request.transferred_at,
-        items=[PurchaseRequestItemOut.model_validate(item)
-               for item in items])
-
-
-def _reject_project_material_bypass(request):
-    if request.source_type == "project_material":
-        raise HTTPException(
-            status_code=409,
-            detail="Project material requests are approved through "
-                   "the project approval workflow, not the generic "
-                   "procurement endpoints")
-
-
 @router.post(
     "/companies/{company_id}/purchase-requests",
     response_model=PurchaseRequestOut,
@@ -807,7 +576,7 @@ def create_purchase_request(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(
+    require_membership(
         company_id,
         db,
         user,
@@ -819,20 +588,8 @@ def create_purchase_request(
         ),
     )
 
-    validate_project_id(db, company_id, payload.project_id)
-    if payload.project_id and membership.role not in (
-            "company_admin", "procurement_manager"):
-        # Project material needs go through the project approval
-        # workflow (engineer assignment + multi-level approval);
-        # only procurement/admin may raise a procurement-originated
-        # request directly against a project.
-        raise HTTPException(
-            status_code=422,
-            detail="Use the project material request workflow for "
-                   "project materials")
     request = PurchaseRequest(
         company_id=company_id,
-        project_id=payload.project_id,
         request_number=(
             f"PR-{datetime.now(timezone.utc):%Y%m%d}-"
             f"{uuid4().hex[:8].upper()}"
@@ -851,7 +608,6 @@ def create_purchase_request(
 
         items = [
             PurchaseRequestItem(
-                company_id=company_id,
                 purchase_request_id=request.id,
                 item_description=item.item_description,
                 specification=item.specification,
@@ -859,21 +615,12 @@ def create_purchase_request(
                 quantity=item.quantity,
                 unit=item.unit,
                 estimated_unit_price=item.estimated_unit_price,
-                estimated_total=(
-                    item.quantity * item.estimated_unit_price
-                    if item.estimated_unit_price is not None else None),
                 currency=item.currency,
                 notes=item.notes,
             )
             for item in payload.items
         ]
         db.add_all(items)
-        currencies = {item.currency for item in items}
-        request.currency = currencies.pop() if len(currencies) == 1 \
-            else None
-        if all(item.estimated_total is not None for item in items):
-            request.estimated_total = sum(
-                item.estimated_total for item in items)
         db.commit()
         db.refresh(request)
 
@@ -887,7 +634,22 @@ def create_purchase_request(
             detail="Could not create purchase request",
         )
 
-    return _purchase_request_out(request, items)
+    return PurchaseRequestOut(
+        id=request.id,
+        company_id=request.company_id,
+        request_number=request.request_number,
+        requested_by=request.requested_by,
+        department=request.department,
+        description=request.description,
+        priority=request.priority,
+        status=request.status,
+        required_date=request.required_date,
+        created_at=request.created_at,
+        items=[
+            PurchaseRequestItemOut.model_validate(item)
+            for item in items
+        ],
+    )
 
 
 @router.get(
@@ -897,14 +659,10 @@ def create_purchase_request(
 def list_purchase_requests(
     company_id: str,
     request_status: str | None = None,
-    project_id: str | None = None,
-    source_type: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    membership = require_membership(
-        company_id, db, user, allowed_roles=READ_ROLES + ("requester",)
-    )
+    membership = require_membership(company_id, db, user)
 
     statement = select(PurchaseRequest).where(
         PurchaseRequest.company_id == company_id
@@ -919,12 +677,6 @@ def list_purchase_requests(
         statement = statement.where(
             PurchaseRequest.status == request_status
         )
-    if project_id:
-        statement = statement.where(
-            PurchaseRequest.project_id == project_id)
-    if source_type:
-        statement = statement.where(
-            PurchaseRequest.source_type == source_type)
 
     statement = statement.order_by(PurchaseRequest.created_at.desc())
     requests = list(db.scalars(statement).all())
@@ -940,7 +692,27 @@ def list_purchase_requests(
             ).all()
         )
 
-        results.append(_purchase_request_out(request, items))
+        results.append(
+            PurchaseRequestOut(
+                id=request.id,
+                company_id=request.company_id,
+                request_number=request.request_number,
+                requested_by=request.requested_by,
+                department=request.department,
+                description=request.description,
+                priority=request.priority,
+                status=request.status,
+                required_date=request.required_date,
+                created_at=request.created_at,
+                reviewed_by=request.reviewed_by,
+                reviewed_at=request.reviewed_at,
+                rejection_reason=request.rejection_reason,
+                items=[
+                    PurchaseRequestItemOut.model_validate(item)
+                    for item in items
+                ],
+            )
+        )
 
     return results
 
@@ -948,7 +720,7 @@ def list_purchase_requests(
 # Supplier categories are company-scoped and can be assigned to many suppliers.
 @router.get("/companies/{company_id}/supplier-categories", response_model=list[SupplierCategoryOut])
 def list_supplier_categories(company_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
+    require_membership(company_id, db, user)
     return list(db.scalars(select(SupplierCategory).where(
         SupplierCategory.company_id == company_id,
         SupplierCategory.is_active.is_(True),
@@ -958,7 +730,7 @@ def list_supplier_categories(company_id: str, db: Session = Depends(get_db), use
 @router.post("/companies/{company_id}/supplier-categories", response_model=SupplierCategoryOut, status_code=status.HTTP_201_CREATED)
 def create_supplier_category(company_id: str, payload: SupplierCategoryCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
-    category = SupplierCategory(company_id=company_id, name=payload.name, description=payload.description, created_by=user.id)
+    category = SupplierCategory(company_id=company_id, name=payload.name, description=payload.description)
     db.add(category)
     try:
         db.commit()
@@ -971,22 +743,9 @@ def create_supplier_category(company_id: str, payload: SupplierCategoryCreate, d
 
 @router.get("/companies/{company_id}/suppliers/{supplier_id}/categories")
 def get_supplier_category_assignments(company_id: str, supplier_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=READ_ROLES)
+    require_membership(company_id, db, user)
     get_supplier_or_404(db, company_id, supplier_id)
-    return list(db.scalars(
-        select(SupplierCategoryLink.category_id)
-        .join(
-            SupplierCategory,
-            (SupplierCategory.id == SupplierCategoryLink.category_id)
-            & (SupplierCategory.company_id == SupplierCategoryLink.company_id),
-        )
-        .where(
-            SupplierCategoryLink.company_id == company_id,
-            SupplierCategoryLink.supplier_id == supplier_id,
-            SupplierCategory.company_id == company_id,
-            SupplierCategory.is_active.is_(True),
-        )
-    ).all())
+    return list(db.scalars(select(SupplierCategoryLink.category_id).join(SupplierCategory, SupplierCategory.id == SupplierCategoryLink.category_id).where(SupplierCategoryLink.supplier_id == supplier_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True))).all())
 
 
 @router.put("/companies/{company_id}/suppliers/{supplier_id}/categories")
@@ -998,51 +757,25 @@ def assign_supplier_categories(company_id: str, supplier_id: str, payload: Suppl
         SupplierCategory.id.in_(payload.category_ids),
         SupplierCategory.is_active.is_(True),
     )).all()) if payload.category_ids else []
-    if len(payload.category_ids) != len(set(payload.category_ids)):
-        raise HTTPException(status_code=422, detail="Duplicate category identifiers are not allowed")
-    if len(categories) != len(payload.category_ids):
+    if len(categories) != len(set(payload.category_ids)):
         raise HTTPException(status_code=422, detail="One or more categories are invalid")
-    db.query(SupplierCategoryLink).filter(
-        SupplierCategoryLink.company_id == company_id,
-        SupplierCategoryLink.supplier_id == supplier.id,
-    ).delete(synchronize_session=False)
-    db.add_all([
-        SupplierCategoryLink(
-            company_id=company_id,
-            supplier_id=supplier.id,
-            category_id=item.id,
-            created_by=user.id,
-        )
-        for item in categories
-    ])
+    db.query(SupplierCategoryLink).filter(SupplierCategoryLink.supplier_id == supplier.id).delete(synchronize_session=False)
+    db.add_all([SupplierCategoryLink(supplier_id=supplier.id, category_id=item.id) for item in categories])
     db.commit()
     return {"supplier_id": supplier.id, "category_ids": [item.id for item in categories]}
 
 
 @router.get("/companies/{company_id}/supplier-categories/{category_id}/suppliers", response_model=list[SupplierOut])
 def suppliers_in_category(company_id: str, category_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    membership = require_membership(
-        company_id, db, user, allowed_roles=READ_ROLES
-    )
+    require_membership(company_id, db, user)
     category = db.scalar(select(SupplierCategory).where(SupplierCategory.id == category_id, SupplierCategory.company_id == company_id, SupplierCategory.is_active.is_(True)))
     if category is None:
         raise HTTPException(status_code=404, detail="Supplier category not found")
-    rows = list(db.scalars(
-        select(ProcurementSupplier)
-        .join(
-            SupplierCategoryLink,
-            (SupplierCategoryLink.supplier_id == ProcurementSupplier.id)
-            & (SupplierCategoryLink.company_id == ProcurementSupplier.company_id),
-        )
-        .where(
-            SupplierCategoryLink.company_id == company_id,
-            SupplierCategoryLink.category_id == category_id,
-            ProcurementSupplier.company_id == company_id,
-            ProcurementSupplier.is_active.is_(True),
-        )
-        .order_by(ProcurementSupplier.name)
-    ).all())
-    return [supplier_response(row, membership.role) for row in rows]
+    return list(db.scalars(select(ProcurementSupplier).join(SupplierCategoryLink, SupplierCategoryLink.supplier_id == ProcurementSupplier.id).where(
+        SupplierCategoryLink.category_id == category_id,
+        ProcurementSupplier.company_id == company_id,
+        ProcurementSupplier.is_active.is_(True),
+    ).order_by(ProcurementSupplier.name)).all())
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/submit", response_model=PurchaseRequestOut)
@@ -1051,7 +784,6 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
-    _reject_project_material_bypass(request)
     if membership.role == "requester" and request.requested_by != user.id:
         raise HTTPException(status_code=403, detail="You can only submit your own purchase requests")
     if request.status != "draft":
@@ -1060,74 +792,46 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
     request.reviewed_by = None
     request.reviewed_at = None
     request.rejection_reason = None
-    from app.enterprise_foundation import notify_roles
-    notify_roles(
-        db, company_id=company_id,
-        roles=("company_admin", "procurement_manager", "general_manager"),
-        type="purchase_request_approval",
-        title=f"Purchase request {request.request_number} needs approval",
-        entity_type="purchase_request", entity_id=request.id,
-        dedupe_key=f"pr-submit:{request.id}:{request.created_at}",
-        exclude_user_id=user.id)
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return _purchase_request_out(request, items)
+    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/approve", response_model=PurchaseRequestOut)
 def approve_purchase_request(company_id: str, request_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager", "general_manager"))
+    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
-    _reject_project_material_bypass(request)
     if request.status != "submitted":
         raise HTTPException(status_code=409, detail="Only submitted requests can be approved")
     request.status = "approved"
     request.reviewed_by = user.id
     request.reviewed_at = datetime.now(timezone.utc)
     request.rejection_reason = None
-    from app.enterprise_foundation import notify_user
-    notify_user(
-        db, company_id=company_id, user_id=request.requested_by,
-        type="purchase_request_approved",
-        title=f"Purchase request {request.request_number} approved",
-        entity_type="purchase_request", entity_id=request.id,
-        dedupe_key=f"pr-approved:{request.id}",
-        exclude_user_id=user.id)
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return _purchase_request_out(request, items)
+    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/reject", response_model=PurchaseRequestOut)
 def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseRequestDecision, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager", "general_manager"))
+    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
     reason = (payload.reason or "").strip()
     if len(reason) < 3:
         raise HTTPException(status_code=422, detail="A rejection reason of at least 3 characters is required")
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
-    _reject_project_material_bypass(request)
     if request.status != "submitted":
         raise HTTPException(status_code=409, detail="Only submitted requests can be rejected")
     request.status = "rejected"
     request.reviewed_by = user.id
     request.reviewed_at = datetime.now(timezone.utc)
     request.rejection_reason = reason
-    from app.enterprise_foundation import notify_user
-    notify_user(
-        db, company_id=company_id, user_id=request.requested_by,
-        type="purchase_request_rejected",
-        title=f"Purchase request {request.request_number} rejected",
-        body=reason,
-        entity_type="purchase_request", entity_id=request.id,
-        dedupe_key=f"pr-rejected:{request.id}:{request.reviewed_at}",
-        exclude_user_id=user.id)
     db.commit()
     db.refresh(request)
     items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return _purchase_request_out(request, items)
+    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])

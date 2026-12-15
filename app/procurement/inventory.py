@@ -1177,10 +1177,7 @@ def receive_purchase_order(
 
         received_before = db.scalar(
             select(func.coalesce(func.sum(receipt_line_model.quantity), 0))
-            .join(
-                receipt_model,
-                receipt_model.id == receipt_line_model.receipt_id,
-            )
+            .join(receipt_model, receipt_model.id == receipt_line_model.receipt_id)
             .where(
                 receipt_model.company_id == company_id,
                 receipt_model.purchase_order_id == order.id,
@@ -1190,106 +1187,137 @@ def receive_purchase_order(
         )
         received_before = Decimal(str(received_before or 0))
         ordered_quantity = Decimal(str(po_item.quantity))
-        requested_quantity = Decimal(str(line.quantity))
         remaining = ordered_quantity - received_before
-        if requested_quantity > remaining:
+        if accepted_quantity > remaining:
             raise HTTPException(
                 409,
-                f"Receiving quantity exceeds remaining quantity for "
+                f"Accepted quantity exceeds remaining purchase-order quantity for "
                 f"'{po_item.item_description}'. Remaining: {remaining} {po_item.unit}",
             )
 
-        receipt_line = receipt_line_model(
+        inspection = ProcurementReceiptInspection(
             company_id=company_id,
-            receipt_id=receipt.id,
+            supplier_id=supplier.id,
+            purchase_order_type=data.purchase_order_type,
             purchase_order_id=order.id,
             purchase_order_item_id=po_item.id,
+            inventory_receipt_id=receipt.id if data.purchase_order_type == "rfq" else None,
+            manual_receipt_id=receipt.id if data.purchase_order_type == "manual" else None,
+            receipt_number=receipt.receipt_number,
             item_id=item.id,
-            quantity=requested_quantity,
-            unit=po_item.unit,
-            notes=line.notes,
+            delivered_quantity=delivered_quantity,
+            accepted_quantity=accepted_quantity,
+            rejected_quantity=rejected_quantity,
+            rejection_reason=line.rejection_reason,
+            return_status=(
+                "awaiting_supplier_collection"
+                if rejected_quantity > 0
+                else "not_required"
+            ),
+            inspected_by=user.id,
+            notes=line.notes or data.notes,
         )
-        db.add(receipt_line)
+        db.add(inspection)
         db.flush()
 
-        balance = db.scalar(
-            select(InventoryBalance)
-            .where(
-                InventoryBalance.company_id == company_id,
-                InventoryBalance.warehouse_id == warehouse.id,
-                InventoryBalance.item_id == item.id,
-                InventoryBalance.bin_id == line_bin.id,
+        if accepted_quantity > 0:
+            receipt_line = receipt_line_model(
+                company_id=company_id,
+                receipt_id=receipt.id,
+                purchase_order_id=order.id,
+                purchase_order_item_id=po_item.id,
+                item_id=item.id,
+                quantity=accepted_quantity,
+                unit=po_item.unit,
+                notes=line.notes,
             )
-            .with_for_update()
-        )
-        if balance is None:
-            balance = InventoryBalance(
+            db.add(receipt_line)
+            db.flush()
+
+            balance = db.scalar(
+                select(InventoryBalance)
+                .where(
+                    InventoryBalance.company_id == company_id,
+                    InventoryBalance.warehouse_id == warehouse.id,
+                    InventoryBalance.item_id == item.id,
+                    InventoryBalance.bin_id == line_bin.id,
+                )
+                .with_for_update()
+            )
+            if balance is None:
+                balance = InventoryBalance(
+                    company_id=company_id,
+                    warehouse_id=warehouse.id,
+                    item_id=item.id,
+                    bin_id=line_bin.id,
+                    quantity=Decimal("0"),
+                )
+                db.add(balance)
+                db.flush()
+            balance.quantity = Decimal(str(balance.quantity)) + accepted_quantity
+
+            movement = InventoryMovement(
                 company_id=company_id,
                 warehouse_id=warehouse.id,
                 item_id=item.id,
                 bin_id=line_bin.id,
-                quantity=Decimal("0"),
+                receipt_line_id=(
+                    receipt_line.id if data.purchase_order_type == "rfq" else None
+                ),
+                source_receipt_line_id=(
+                    receipt_line.id if data.purchase_order_type == "manual" else None
+                ),
+                movement_type="receipt",
+                quantity=accepted_quantity,
+                reference_type=movement_reference_type,
+                reference_id=order.id,
+                notes=line.notes or data.notes,
+                created_by=user.id,
             )
-            db.add(balance)
+            db.add(movement)
             db.flush()
-        balance.quantity = Decimal(str(balance.quantity)) + requested_quantity
+            from app.procurement.inventory_tracking import apply_receipt_tracking
+            apply_receipt_tracking(
+                db=db,
+                company_id=company_id,
+                item=item,
+                warehouse_id=warehouse.id,
+                bin_id=line_bin.id,
+                quantity=accepted_quantity,
+                movement=movement,
+                lot_allocations=line.lot_allocations,
+                serial_numbers=line.serial_numbers,
+                created_by=user.id,
+            )
+            receive_cost(
+                db,
+                company_id=company_id,
+                warehouse_id=warehouse.id,
+                item_id=item.id,
+                movement=movement,
+                quantity=accepted_quantity,
+                unit_price=(
+                    Decimal(str(po_item.unit_price))
+                    * _purchase_order_inventory_discount_factor(order)
+                ),
+                purchase_currency=order.currency,
+                exchange_rate=data.exchange_rate,
+                user_id=user.id,
+            )
 
-        movement = InventoryMovement(
-            company_id=company_id,
-            warehouse_id=warehouse.id,
-            item_id=item.id,
-            bin_id=line_bin.id,
-            receipt_line_id=(
-                receipt_line.id if data.purchase_order_type == "rfq" else None
-            ),
-            source_receipt_line_id=(
-                receipt_line.id if data.purchase_order_type == "manual" else None
-            ),
-            movement_type="receipt",
-            quantity=requested_quantity,
-            reference_type=movement_reference_type,
-            reference_id=order.id,
-            notes=line.notes or data.notes,
-            created_by=user.id,
-        )
-        db.add(movement)
-        db.flush()
-        from app.procurement.inventory_tracking import apply_receipt_tracking
-        apply_receipt_tracking(
-            db=db,
-            company_id=company_id,
-            item=item,
-            warehouse_id=warehouse.id,
-            bin_id=line_bin.id,
-            quantity=requested_quantity,
-            movement=movement,
-            lot_allocations=line.lot_allocations,
-            serial_numbers=line.serial_numbers,
-            created_by=user.id,
-        )
-        cost_record = receive_cost(
-            db,
-            company_id=company_id,
-            warehouse_id=warehouse.id,
-            item_id=item.id,
-            movement=movement,
-            quantity=requested_quantity,
-            unit_price=(
-                Decimal(str(po_item.unit_price))
-                * _purchase_order_inventory_discount_factor(order)
-            ),
-            purchase_currency=order.currency,
-            exchange_rate=data.exchange_rate,
-            user_id=user.id,
-        )
         response_lines.append({
+            "inspection_id": inspection.id,
             "purchase_order_item_id": po_item.id,
             "item_id": item.id,
             "sku": item.sku,
             "item_name": item.name,
-            "quantity_received": str(requested_quantity),
+            "quantity_delivered": str(delivered_quantity),
+            "quantity_received": str(accepted_quantity),
+            "quantity_rejected": str(rejected_quantity),
+            "rejection_reason": line.rejection_reason,
+            "return_status": inspection.return_status,
             "unit": po_item.unit,
-            "remaining_after_receipt": str(remaining - requested_quantity),
+            "remaining_after_receipt": str(remaining - accepted_quantity),
         })
 
     # A fully received order moves to a distinct terminal receiving state.

@@ -121,12 +121,13 @@ export default function VendorsDirectory({ company, language = "en", currentUser
     event.preventDefault();
     if (!company?.id || !detail?.id || !documentDraft.file || documentSaving) return;
     if (documentDraft.file.size > 10 * 1024 * 1024) { setError(t.documentMaxSize); return; }
+    const form = event.currentTarget;
     setDocumentSaving(true); setError(""); setNotice("");
     try {
       const saved = await uploadSupplierDocument(company.id, detail.id, documentDraft);
       setSupplierDocuments(current => [saved, ...current]);
       setDocumentDraft({ document_type: "bank_evidence", expires_on: "", notes: "", file: null });
-      event.currentTarget.reset();
+      form.reset();
       setNotice(t.documentUploaded);
     } catch (err) { setError(err.message || t.notReady); }
     finally { setDocumentSaving(false); }

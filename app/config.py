@@ -112,6 +112,10 @@ class Settings(BaseSettings):
         le=120,
     )
 
+    # Password policy used by registration and password-reset validation.
+    password_min_length: int = Field(default=8, ge=8, le=72)
+    password_require_symbol: bool = False
+
     @field_validator("secret_key")
     @classmethod
     def reject_example_or_weak_secret(cls, value: str) -> str:

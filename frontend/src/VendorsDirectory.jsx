@@ -44,7 +44,8 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   const [organizationDraft, setOrganizationDraft] = useState("");
   const [savingOrg, setSavingOrg] = useState(false);
   const [showNew, setShowNew] = useState(false);
-  const [newDraft, setNewDraft] = useState({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "" });
+  const emptySupplierDraft = { name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "", legal_name: "", tax_registration_number: "", default_currency: "", payment_terms_days: "", bank_name: "", bank_account_holder: "", bank_iban_last4: "", bank_swift_bic: "", certification_reference: "", certification_expiry_date: "" };
+  const [newDraft, setNewDraft] = useState(emptySupplierDraft);
   const [error, setError] = useState("");
   const [contacts, setContacts] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(false);
@@ -159,7 +160,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
     setError("");
     try {
       await createSupplier(company.id, newDraft);
-      setNewDraft({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "" });
+      setNewDraft(emptySupplierDraft);
       setShowNew(false);
       await load();
     } catch (err) {
@@ -279,6 +280,16 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
         <input placeholder={t.phone} value={newDraft.phone} onChange={e=>setNewDraft(v=>({...v,phone:e.target.value}))}/>
         <input placeholder={t.email} value={newDraft.email} onChange={e=>setNewDraft(v=>({...v,email:e.target.value}))}/>
         <input placeholder="WhatsApp (+971...)" value={newDraft.whatsapp || ""} onChange={e=>setNewDraft(v=>({...v,whatsapp:e.target.value}))}/>
+        <input placeholder={rtl ? "الاسم القانوني" : language === "fr" ? "Raison sociale" : "Legal name"} value={newDraft.legal_name} onChange={e=>setNewDraft(v=>({...v,legal_name:e.target.value}))}/>
+        <input placeholder={rtl ? "الرقم الضريبي" : language === "fr" ? "N° fiscal" : "Tax registration number"} value={newDraft.tax_registration_number} onChange={e=>setNewDraft(v=>({...v,tax_registration_number:e.target.value}))}/>
+        <input placeholder={rtl ? "العملة الافتراضية" : language === "fr" ? "Devise par défaut" : "Default currency"} maxLength={3} value={newDraft.default_currency} onChange={e=>setNewDraft(v=>({...v,default_currency:e.target.value.toUpperCase()}))}/>
+        <input type="number" min="0" max="365" placeholder={rtl ? "أيام السداد" : language === "fr" ? "Délai de paiement (jours)" : "Payment terms (days)"} value={newDraft.payment_terms_days} onChange={e=>setNewDraft(v=>({...v,payment_terms_days:e.target.value}))}/>
+        <input placeholder={rtl ? "اسم البنك" : language === "fr" ? "Banque" : "Bank name"} value={newDraft.bank_name} onChange={e=>setNewDraft(v=>({...v,bank_name:e.target.value}))}/>
+        <input placeholder={rtl ? "صاحب الحساب" : language === "fr" ? "Titulaire du compte" : "Account holder"} value={newDraft.bank_account_holder} onChange={e=>setNewDraft(v=>({...v,bank_account_holder:e.target.value}))}/>
+        <input inputMode="numeric" maxLength={4} placeholder={rtl ? "آخر 4 أرقام من IBAN" : language === "fr" ? "4 derniers chiffres IBAN" : "IBAN last 4 digits"} value={newDraft.bank_iban_last4} onChange={e=>setNewDraft(v=>({...v,bank_iban_last4:e.target.value.replace(/\D/g,"").slice(0,4)}))}/>
+        <input placeholder="SWIFT/BIC" value={newDraft.bank_swift_bic} onChange={e=>setNewDraft(v=>({...v,bank_swift_bic:e.target.value.toUpperCase()}))}/>
+        <input placeholder={rtl ? "مرجع الشهادة" : language === "fr" ? "Référence du certificat" : "Certification reference"} value={newDraft.certification_reference} onChange={e=>setNewDraft(v=>({...v,certification_reference:e.target.value}))}/>
+        <input type="date" aria-label={rtl ? "انتهاء الشهادة" : language === "fr" ? "Expiration du certificat" : "Certification expiry"} value={newDraft.certification_expiry_date} onChange={e=>setNewDraft(v=>({...v,certification_expiry_date:e.target.value ? new Date(e.target.value+"T00:00:00Z").toISOString() : ""}))}/>
         <button type="button" onClick={createNewSupplier} disabled={savingOrg || !newDraft.name.trim()}>{t.save}</button>
         <button type="button" onClick={()=>setShowNew(false)} disabled={savingOrg}>{rtl ? "إلغاء" : language === "fr" ? "Annuler" : "Cancel"}</button>
       </div>
@@ -337,6 +348,17 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
         <input aria-label={t.email} placeholder={t.email} value={supplierEdit?.email ?? detail.email ?? ""} onChange={e=>setSupplierEdit(v=>({...v,email:e.target.value}))}/>
         <input aria-label={t.phone} placeholder={t.phone} value={supplierEdit?.phone ?? detail.phone ?? ""} onChange={e=>setSupplierEdit(v=>({...v,phone:e.target.value}))}/>
         <input aria-label="WhatsApp" placeholder="WhatsApp (+971...)" value={supplierEdit?.whatsapp ?? detail.whatsapp ?? ""} onChange={e=>setSupplierEdit(v=>({...v,whatsapp:e.target.value}))}/>
+        <input placeholder={rtl ? "الاسم القانوني" : language === "fr" ? "Raison sociale" : "Legal name"} value={supplierEdit?.legal_name ?? detail.legal_name ?? ""} onChange={e=>setSupplierEdit(v=>({...v,legal_name:e.target.value}))}/>
+        <input placeholder={rtl ? "الرقم الضريبي" : language === "fr" ? "N° fiscal" : "Tax registration number"} value={supplierEdit?.tax_registration_number ?? detail.tax_registration_number ?? ""} onChange={e=>setSupplierEdit(v=>({...v,tax_registration_number:e.target.value}))}/>
+        <input placeholder={rtl ? "العملة الافتراضية" : language === "fr" ? "Devise par défaut" : "Default currency"} maxLength={3} value={supplierEdit?.default_currency ?? detail.default_currency ?? ""} onChange={e=>setSupplierEdit(v=>({...v,default_currency:e.target.value.toUpperCase()}))}/>
+        <input type="number" min="0" max="365" placeholder={rtl ? "أيام السداد" : language === "fr" ? "Délai de paiement (jours)" : "Payment terms (days)"} value={supplierEdit?.payment_terms_days ?? detail.payment_terms_days ?? ""} onChange={e=>setSupplierEdit(v=>({...v,payment_terms_days:e.target.value}))}/>
+        <input placeholder={rtl ? "اسم البنك" : language === "fr" ? "Banque" : "Bank name"} value={supplierEdit?.bank_name ?? detail.bank_name ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_name:e.target.value}))}/>
+        <input placeholder={rtl ? "صاحب الحساب" : language === "fr" ? "Titulaire du compte" : "Account holder"} value={supplierEdit?.bank_account_holder ?? detail.bank_account_holder ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_account_holder:e.target.value}))}/>
+        <input inputMode="numeric" maxLength={4} placeholder={rtl ? "آخر 4 أرقام من IBAN" : language === "fr" ? "4 derniers chiffres IBAN" : "IBAN last 4 digits"} value={supplierEdit?.bank_iban_last4 ?? detail.bank_iban_last4 ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_iban_last4:e.target.value.replace(/\D/g,"").slice(0,4)}))}/>
+        <input placeholder="SWIFT/BIC" value={supplierEdit?.bank_swift_bic ?? detail.bank_swift_bic ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_swift_bic:e.target.value.toUpperCase()}))}/>
+        <input placeholder={rtl ? "مرجع الشهادة" : language === "fr" ? "Référence du certificat" : "Certification reference"} value={supplierEdit?.certification_reference ?? detail.certification_reference ?? ""} onChange={e=>setSupplierEdit(v=>({...v,certification_reference:e.target.value}))}/>
+        <input type="date" aria-label={rtl ? "انتهاء الشهادة" : language === "fr" ? "Expiration du certificat" : "Certification expiry"} value={(supplierEdit?.certification_expiry_date ?? detail.certification_expiry_date ?? "").slice(0,10)} onChange={e=>setSupplierEdit(v=>({...v,certification_expiry_date:e.target.value ? new Date(e.target.value+"T00:00:00Z").toISOString() : null}))}/>
+        <span>{rtl ? "حالة التحقق البنكي: غير موثق" : language === "fr" ? "Vérification bancaire : non vérifiée" : "Bank verification: unverified"}</span>
         <button type="button" disabled={savingOrg || !supplierEdit} onClick={async()=>{setSavingOrg(true);try{const saved=await updateSupplier(company.id,detail.id,{...detail,...supplierEdit});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));setSupplierEdit(null);}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{rtl ? "حفظ بيانات المورد" : language === "fr" ? "Enregistrer" : "Save supplier details"}</button>
       </div>}
       {detail.id && <>

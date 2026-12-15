@@ -1942,10 +1942,14 @@ def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procuremen
 
     updated = client.put(
         f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{second_id}",
-        json={"name": "Fast Delivery Revised"},
+        json={
+            "name": "Fast Delivery Revised",
+            "weights": {**weights, "price": 35, "delivery": 25},
+        },
     )
     assert updated.status_code == 200
     assert updated.json()["name"] == "Fast Delivery Revised"
+    assert updated.json()["weights"]["price"] == "35"
 
     other_company = create_company(client)
     other_rows = client.get(

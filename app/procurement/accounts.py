@@ -4123,10 +4123,15 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     row.executed_at = datetime.now(timezone.utc)
     try:
         db.commit()
-    except IntegrityError:
-        # The company-scoped unique constraint is the final guard when two
-        # accounts users execute different requests with the same cheque number.
+    except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409, "This cheque number has already been used by another request in this company")
+        constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        sqlite_duplicate = (
+            "unique constraint failed: accounts_cheque_requests.company_id, accounts_cheque_requests.cheque_number"
+            in str(exc.orig).lower()
+        )
+        if constraint_name == "uq_cheque_request_company_cheque_number" or sqlite_duplicate:
+            raise HTTPException(409, "This cheque number has already been used by another request in this company")
+        raise
     db.refresh(row)
     return _cheque_out(db, row)

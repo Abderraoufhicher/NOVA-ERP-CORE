@@ -1,13 +1,13 @@
 """Add configurable company-scoped purchase request approval matrix.
 
 Revision ID: pam20261215a
-Revises: bvr20261215a
+Revises: chq20261214a, proc20261212o
 """
 from alembic import op
 import sqlalchemy as sa
 
 revision = "pam20261215a"
-down_revision = "chq20261214a"
+down_revision = ("chq20261214a", "proc20261212o")
 branch_labels = None
 depends_on = None
 

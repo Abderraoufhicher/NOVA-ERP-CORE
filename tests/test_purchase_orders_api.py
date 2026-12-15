@@ -149,6 +149,18 @@ def prepare_closed_rfq_with_quotation(client, with_project=False):
         )
         assert project_response.status_code == 201, project_response.text
         project = project_response.json()
+        with active_user["session_factory"]() as db:
+            owner_membership = db.scalar(select(CompanyMembership).where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.user_id == active_user["user"].id,
+                CompanyMembership.is_active.is_(True),
+            ))
+        assert owner_membership is not None
+        assignment_response = client.post(
+            f"/procurement/companies/{company_id}/projects/{project['id']}/members",
+            json={"membership_id": owner_membership.id, "project_role": "project_engineer"},
+        )
+        assert assignment_response.status_code == 201, assignment_response.text
 
     supplier_response = client.post(
         f"/procurement/companies/{company_id}/suppliers",

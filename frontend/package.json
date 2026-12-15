@@ -16,8 +16,6 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "6.3.1",
-    "vite": "8.4.1",
-    "@babel/core": "7.29.15",
-    "@babel/helpers": "7.29.15"
+    "vite": "8.4.2"
   }
 }

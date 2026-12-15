@@ -155,6 +155,8 @@ class ProcurementSupplier(Base):
     bank_iban_last4: Mapped[str | None] = mapped_column(String(4))
     bank_swift_bic: Mapped[str | None] = mapped_column(String(11))
     bank_verification_status: Mapped[str] = mapped_column(String(20), nullable=False, default="unverified")
+    bank_details_updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    bank_details_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     bank_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     bank_reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     bank_verification_note: Mapped[str | None] = mapped_column(String(500))

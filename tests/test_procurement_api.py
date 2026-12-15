@@ -1992,10 +1992,22 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
         f"{supplier['id']}/bank-verification"
     )
 
-    missing_details = client.post(endpoint, json={"status": "verified"})
-    assert missing_details.status_code == 200
+    no_bank_data = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Supplier Without Bank Details"},
+    )
+    assert no_bank_data.status_code == 201
+    no_data_endpoint = (
+        f"/procurement/companies/{company['id']}/suppliers/"
+        f"{no_bank_data.json()['id']}/bank-verification"
+    )
+    missing_details = client.post(no_data_endpoint, json={"status": "verified"})
+    assert missing_details.status_code == 422
 
-    verified = missing_details.json()
+    verified_response = client.post(endpoint, json={"status": "verified"})
+    assert verified_response.status_code == 200, verified_response.text
+
+    verified = verified_response.json()
     assert verified["bank_verification_status"] == "verified"
     assert verified["bank_reviewed_at"] is not None
     assert verified["bank_reviewed_by"] == user_one.id

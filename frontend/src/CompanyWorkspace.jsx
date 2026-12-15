@@ -721,7 +721,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "employees": return <><EmployeeRequestsPanel company={selectedCompany} language={language} /><EmployeeManagement company={selectedCompany} language={language} /></>;
       case "humanResources": return <DeveloperModulesPanel company={selectedCompany} language={language} titleOverride={t.humanResources} />;
 
-      case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} />;
+      case "inventory": return <InventoryWorkspace company={selectedCompany} language={language} currentUserRole={currentMembershipRole} />;
       default: return null;
     }
   }

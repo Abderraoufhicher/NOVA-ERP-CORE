@@ -418,6 +418,8 @@ def create_supplier(
         bank_account_holder=payload.bank_account_holder,
         bank_iban_last4=payload.bank_iban_last4,
         bank_swift_bic=payload.bank_swift_bic,
+        bank_details_updated_by=(user.id if any((payload.bank_name, payload.bank_account_holder, payload.bank_iban_last4, payload.bank_swift_bic)) else None),
+        bank_details_updated_at=(datetime.now(timezone.utc) if any((payload.bank_name, payload.bank_account_holder, payload.bank_iban_last4, payload.bank_swift_bic)) else None),
         certification_reference=payload.certification_reference,
         certification_expiry_date=payload.certification_expiry_date,
         notes=payload.notes,
@@ -505,6 +507,8 @@ def update_supplier(
     for field, value in changes.items():
         setattr(supplier, field, value)
     if bank_details_changed:
+        supplier.bank_details_updated_by = user.id
+        supplier.bank_details_updated_at = datetime.now(timezone.utc)
         supplier.bank_verification_status = "unverified"
         supplier.bank_reviewed_at = None
         supplier.bank_reviewed_by = None
@@ -541,6 +545,8 @@ def review_supplier_bank_details(
         allowed_roles=("company_admin", "procurement_manager"),
     )
     supplier = get_supplier_or_404(db, company_id, supplier_id, for_update=True)
+    if supplier.bank_details_updated_by == user.id:
+        raise HTTPException(403, "The user who last changed bank details cannot review the same bank details")
     if payload.status == "rejected" and not payload.note:
         raise HTTPException(422, "A reason is required when rejecting bank details")
     if payload.status == "verified" and not all((

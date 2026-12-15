@@ -308,7 +308,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
       title: (item.request_number || t.requestNumber) + " — " + t.requestDetails,
       language,
       autoPrint,
-      fields: [[t.requestNumber, item.request_number || item.id], [t.status, t[item.status] || item.status], [t.department, item.department || t.noDepartment], [t.priority, t[item.priority] || item.priority], [t.created, formatDate(item.created_at, language)], [t.requiredBy, formatDate(item.required_date, language)], [t.description, item.description || "—"]],
+      fields: [[t.requestNumber, item.request_number || item.id], [t.status, t[item.status] || item.status], [t.department, item.department || t.noDepartment], [t.projectName, item.project_name], [t.priority, t[item.priority] || item.priority], [t.created, formatDate(item.created_at, language)], [t.requiredBy, formatDate(item.required_date, language)], [t.description, item.description || "—"]],
       columns: [t.item, t.specification, t.quantity, t.unit, t.unitPrice],
       rows: (item.items || []).map((line) => [line.item_description, line.specification, line.quantity, line.unit, line.estimated_unit_price ?? "—"]),
     });

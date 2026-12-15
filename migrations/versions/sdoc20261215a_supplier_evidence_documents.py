@@ -53,6 +53,11 @@ def upgrade():
         ["company_id", "supplier_id"],
     )
     op.create_index(
+        "ix_procurement_supplier_documents_supplier_id",
+        "procurement_supplier_documents",
+        ["supplier_id"],
+    )
+    op.create_index(
         "ix_procurement_supplier_documents_company_id",
         "procurement_supplier_documents",
         ["company_id"],
@@ -71,6 +76,7 @@ def upgrade():
 
 
 def downgrade():
+    op.drop_index("ix_procurement_supplier_documents_supplier_id", table_name="procurement_supplier_documents")
     op.drop_index("ix_procurement_supplier_documents_company_id", table_name="procurement_supplier_documents")
     op.drop_index("ix_proc_supplier_document_company_supplier", table_name="procurement_supplier_documents")
     op.drop_table("procurement_supplier_documents")

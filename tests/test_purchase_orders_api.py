@@ -28,7 +28,7 @@ def mock_supplier_rfq_delivery(monkeypatch):
         lambda *args, **kwargs: "test-email-message",
     )
 from app.models import User
-from app.procurement.models import CompanyMembership
+from app.procurement.models import CompanyMembership, ProcurementSupplier
 from app.procurement.purchase_orders import PurchaseOrderAudit, PurchaseOrderItem
 from app.security import get_current_user
 
@@ -925,4 +925,54 @@ def test_manual_purchase_order_receipt_runs_quality_inspection_and_supplier_retu
     )
     assert unresolved.status_code == 409, unresolved.text
     assert "linked, verified" in unresolved.json()["detail"]
+
+def test_purchase_order_creation_rejects_supplier_deactivated_after_award(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+    approve_award(client, active_user, user_two, data)
+
+    with active_user["session_factory"]() as db:
+        supplier = db.get(ProcurementSupplier, data["supplier"]["id"])
+        supplier.is_active = False
+        db.commit()
+
+    active_user["user"] = user_one
+    response = client.post(purchase_order_create_url(data))
+
+    assert response.status_code == 409
+    assert "supplier is inactive" in response.json()["detail"].lower()
+
+
+def test_purchase_order_issue_rejects_supplier_deactivated_after_creation(
+    purchase_order_client,
+):
+    client, active_user, user_one, user_two, user_three, user_four = (
+        purchase_order_client
+    )
+    data = prepare_closed_rfq_with_quotation(client)
+    approve_award(client, active_user, user_two, data)
+    active_user["user"] = user_one
+
+    created = client.post(purchase_order_create_url(data))
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    with active_user["session_factory"]() as db:
+        supplier = db.get(ProcurementSupplier, data["supplier"]["id"])
+        supplier.is_active = False
+        db.commit()
+
+    active_user["user"] = user_two
+    response = client.post(
+        f"{purchase_orders_list_url(data)}/{order_id}/issue",
+        json={"comment": "Attempt to issue to a deactivated supplier."},
+    )
+
+    assert response.status_code == 409
+    assert "supplier" in response.json()["detail"].lower()
+    assert "inactive" in response.json()["detail"].lower()
 

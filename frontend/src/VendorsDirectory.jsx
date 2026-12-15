@@ -440,7 +440,8 @@ export default function VendorsDirectory({ company, language = "en", currentUser
 
         <section className="nv-command" style={{marginTop:12,display:"block"}}>
           <strong>{t.documents}</strong>
-          {detail.is_active !== false && canUploadSupplierDocuments && <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
+          <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
+            {detail.is_active !== false && canUploadSupplierDocuments ? <>
             <select aria-label={t.documentType} value={documentDraft.document_type} onChange={e=>setDocumentDraft(v=>({...v,document_type:e.target.value}))}>
               <option value="bank_evidence">{t.bankEvidence}</option>
               <option value="certificate">{t.certificate}</option>
@@ -453,7 +454,8 @@ export default function VendorsDirectory({ company, language = "en", currentUser
             <input type="text" maxLength={1000} aria-label={t.documentNotes} placeholder={t.documentNotes} value={documentDraft.notes} onChange={e=>setDocumentDraft(v=>({...v,notes:e.target.value}))}/>
             <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-label={t.chooseFile} onChange={e=>setDocumentDraft(v=>({...v,file:e.target.files?.[0]||null}))} required/>
             <button type="submit" disabled={documentSaving || !documentDraft.file}>{documentSaving ? "…" : t.uploadDocument}</button>
-          </form>}
+            </> : null}
+          </form>
           {detail.is_active !== false && canUploadSupplierDocuments && <small>{t.documentMaxSize}</small>}
           {documentsLoading ? <p>{t.documentsLoading}</p> : supplierDocuments.length === 0 ? <p>{t.documentEmpty}</p> : supplierDocuments.map(doc => (
             <div key={doc.id} className="nv-command" style={{justifyContent:"space-between",marginTop:6}}>

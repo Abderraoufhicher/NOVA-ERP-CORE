@@ -3546,6 +3546,36 @@ def test_invoice_upload_checks_cumulative_po_total_without_line_details(ap_tax_c
     assert created["match_status"] == "exception"
     assert "Cumulative supplier invoices exceed" in created["match_notes"]
 
+
+def test_invoice_match_caps_gross_po_value_before_withholding(ap_tax_context):
+    c = ap_tax_context
+    invoice = c["invoice"]
+    invoice.subtotal = Decimal("105.0000")
+    invoice.tax_amount = Decimal("0.0000")
+    invoice.total_amount = Decimal("95.0000")
+
+    # Withholding reduces the supplier payable, not the gross procurement cost.
+    c["db"].add(AccountsInvoiceLine(
+        company_id=c["company"].id,
+        invoice_id=invoice.id,
+        manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id,
+        description="Professional service",
+        quantity=Decimal("2.0000"),
+        unit="hour",
+        unit_price=Decimal("52.5000"),
+        line_subtotal=Decimal("105.0000"),
+        tax_amount=Decimal("0.0000"),
+        withholding_amount=Decimal("10.0000"),
+        line_total=Decimal("95.0000"),
+    ))
+    c["db"].commit()
+
+    accounts._refresh_match(c["db"], invoice)
+
+    assert invoice.match_status == "exception"
+    assert "Cumulative supplier invoices exceed" in invoice.match_notes
+
 def test_cheque_number_is_unique_within_company(ap_tax_context):
     c = ap_tax_context
     db = c["db"]

@@ -233,6 +233,12 @@ class PurchaseRequest(Base):
             name="uq_purchase_request_company_number",
         ),
         UniqueConstraint("company_id", "id", name="uq_purchase_request_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["procurement_projects.company_id", "procurement_projects.id"],
+            name="fk_purchase_request_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -249,6 +255,7 @@ class PurchaseRequest(Base):
     )
     department: Mapped[str | None] = mapped_column(String(120))
     project_name: Mapped[str | None] = mapped_column(String(250))
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     description: Mapped[str | None] = mapped_column(Text)
     priority: Mapped[str] = mapped_column(
         String(20), default="normal", nullable=False

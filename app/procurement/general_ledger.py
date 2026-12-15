@@ -1894,6 +1894,23 @@ def post_entry(company_id: str, entry_id: str, user: User = Depends(get_current_
                     409,
                     "Reverse or reconcile all supplier payments before posting the supplier invoice reversal",
                 )
+            # Retire GRNI reservations only when the reversal itself is posted.
+            # Draft reversals must leave the original settlement active; the
+            # original journal and settlement rows remain available for audit.
+            from app.procurement.inventory_models import InventoryInvoiceCostSettlement
+            invoice_settlements = db.scalars(select(InventoryInvoiceCostSettlement).where(
+                InventoryInvoiceCostSettlement.company_id == company_id,
+                InventoryInvoiceCostSettlement.invoice_id == source_invoice.id,
+                InventoryInvoiceCostSettlement.is_reversed.is_(False),
+            ).with_for_update()).all()
+            for settlement in invoice_settlements:
+                if settlement.journal_entry_id != original_for_fx.id:
+                    raise HTTPException(
+                        409,
+                        "A supplier invoice GRNI settlement is linked to a different journal; reconcile the settlement before reversal.",
+                    )
+                settlement.is_reversed = True
+
             # Keep the source document state aligned with its posted reversal.
             # The original invoice journal and its reversal remain immutable audit records.
             source_invoice.status = "reversed"

@@ -36,6 +36,7 @@ from app.procurement.schemas import (
     SupplierCreate,
     SupplierOut,
     SupplierUpdate,
+    SupplierBankVerificationDecision,
     SupplierCategoryCreate,
     SupplierCategoryOut,
     SupplierCategoryAssignment,
@@ -370,8 +371,18 @@ def update_supplier(
     if changes.get("bank_swift_bic"):
         changes["bank_swift_bic"] = changes["bank_swift_bic"].upper()
 
+    bank_fields = {"bank_name", "bank_account_holder", "bank_iban_last4", "bank_swift_bic"}
+    bank_details_changed = any(
+        field in changes and getattr(supplier, field) != changes[field]
+        for field in bank_fields
+    )
     for field, value in changes.items():
         setattr(supplier, field, value)
+    if bank_details_changed:
+        supplier.bank_verification_status = "unverified"
+        supplier.bank_reviewed_at = None
+        supplier.bank_reviewed_by = None
+        supplier.bank_verification_note = None
 
     try:
         db.commit()
@@ -383,6 +394,41 @@ def update_supplier(
             detail="Supplier code already exists for this company",
         )
 
+    return supplier
+
+
+@router.post(
+    "/companies/{company_id}/suppliers/{supplier_id}/bank-verification",
+    response_model=SupplierOut,
+)
+def review_supplier_bank_details(
+    company_id: str,
+    supplier_id: str,
+    payload: SupplierBankVerificationDecision,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_membership(
+        company_id,
+        db,
+        user,
+        allowed_roles=("company_admin", "procurement_manager"),
+    )
+    supplier = get_supplier_or_404(db, company_id, supplier_id)
+    if payload.status == "rejected" and not payload.note:
+        raise HTTPException(422, "A reason is required when rejecting bank details")
+    if payload.status == "verified" and not all((
+        supplier.bank_name,
+        supplier.bank_account_holder,
+        supplier.bank_iban_last4,
+    )):
+        raise HTTPException(422, "Bank name, account holder, and IBAN last four digits are required before verification")
+    supplier.bank_verification_status = payload.status
+    supplier.bank_reviewed_at = datetime.now(timezone.utc)
+    supplier.bank_reviewed_by = user.id
+    supplier.bank_verification_note = payload.note
+    db.commit()
+    db.refresh(supplier)
     return supplier
 
 

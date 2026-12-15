@@ -2169,7 +2169,7 @@ def test_supplier_evidence_documents_are_tenant_scoped_integrity_checked_and_arc
     assert forbidden_archive.status_code == 403
     with active_user["session_factory"]() as db:
         membership = db.query(CompanyMembership).filter_by(company_id=company["id"], user_id=user_two.id).one()
-        membership.role = "procurement_user"
+        membership.role = "procurement_manager"
         db.commit()
     archived = client.post(download_url.replace("/file", "/deactivate"), json={})
     assert archived.status_code == 200, archived.text

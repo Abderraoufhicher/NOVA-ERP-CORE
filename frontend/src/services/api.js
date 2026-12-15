@@ -587,8 +587,7 @@ export async function createRFQQuotation(
   );
 }
 
-// Comparison API retained for compatibility.
-// The comparison feature remains deferred.
+// Weighted quotation comparison and reusable company scoring profiles.
 
 export async function getQuotationScoringProfiles(companyId) {
   return request(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles`);

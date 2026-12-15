@@ -57,7 +57,7 @@ const copy = {
   },
 };
 
-export default function ProjectsWorkspace({ company, language = "en", currentUserRole }) {
+export default function ProjectsWorkspace({ company, language = "en", currentUserRole, currentUserId }) {
   const t = copy[language] || copy.en;
   const companyId = company?.id;
   const canManage = ["company_admin", "procurement_manager"].includes(currentUserRole);
@@ -97,7 +97,9 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
   }, [companyId, selectedId]);
 
   const selected = projects.find((project) => project.id === selectedId);
-  const canManageProject = canManage;
+  const currentMembershipId = members.find((member) => Number(member.user_id) === Number(currentUserId))?.id;
+  const myProjectRole = teamMembers.find((member) => member.membership_id === currentMembershipId)?.project_role;
+  const canManageProject = canManage || myProjectRole === "project_manager";
 
   async function submitProject(event) {
     event.preventDefault();

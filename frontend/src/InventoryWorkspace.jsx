@@ -209,6 +209,7 @@ const words = {
     resolved: "تمت التسوية",
     markCollected: "تأكيد استلام المورد",
     resolveReturn: "تسوية المرتجع",
+    resolutionPending: "لا يمكن إغلاق المرتجع قبل ربط مستند تسوية موثّق (إشعار دائن أو استلام بديل).",
     resolutionReference: "رقم إشعار الاستبدال أو الإشعار الدائن",
     resolutionNote: "تفاصيل التسوية",
     returnUpdated: "تم تحديث حالة مرتجع المورد.",
@@ -353,6 +354,7 @@ const words = {
     resolved: "Résolu",
     markCollected: "Confirmer la collecte",
     resolveReturn: "Clôturer le retour",
+    resolutionPending: "Le retour ne peut être clôturé avant le rattachement d’un document de règlement vérifié (avoir fournisseur ou réception de remplacement).",
     resolutionReference: "Référence du remplacement ou de l’avoir fournisseur",
     resolutionNote: "Détails du règlement",
     returnUpdated: "Statut du retour fournisseur mis à jour.",
@@ -496,6 +498,7 @@ const words = {
     resolved: "Resolved",
     markCollected: "Mark collected",
     resolveReturn: "Resolve return",
+    resolutionPending: "This return cannot be closed until a verified settlement document (supplier credit note or replacement receipt) is linked.",
     resolutionReference: "Replacement receipt or supplier credit reference",
     resolutionNote: "Resolution details",
     returnUpdated: "Supplier return status updated.",
@@ -2003,7 +2006,7 @@ export default function InventoryWorkspace({ company, language = "ar", currentUs
                         <td>{row.return_status === "awaiting_supplier_collection" ? t.awaitingSupplierCollection : row.return_status === "collected" ? t.collected : row.return_status === "resolved" ? t.resolved : "—"}</td>
                         <td>
                           {canManageSupplierReturns && row.return_status === "awaiting_supplier_collection" && <button type="button" disabled={returnSavingId === row.id} onClick={() => updateSupplierReturn(row, "collected")}>{returnSavingId === row.id ? "…" : t.markCollected}</button>}
-                          {canManageSupplierReturns && row.return_status === "collected" && <button type="button" disabled={returnSavingId === row.id} onClick={() => updateSupplierReturn(row, "resolved")}>{returnSavingId === row.id ? "…" : t.resolveReturn}</button>}
+                          {row.return_status === "collected" && <small>{t.resolutionPending}</small>}
                           {row.return_status === "resolved" && <small>{row.resolution_reference || "—"}</small>}
                         </td>
                       </tr>

@@ -247,6 +247,7 @@ def test_reversed_supplier_invoice_and_reversal_net_to_zero_in_same_tax_period(t
     line = AccountsInvoiceLine(
         company_id=c["company"].id,
         invoice_id=invoice.id,
+        manual_purchase_order_id=invoice.manual_purchase_order_id,
         manual_purchase_order_item_id="manual-po-line-tax-reversal",
         description="Taxable supplier purchase",
         quantity=Decimal("1"),

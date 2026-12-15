@@ -2229,3 +2229,21 @@ def test_purchase_approval_policy_rejects_non_admin_configuration_and_unmatched_
         json=unmatched_payload,
     )
     assert unmatched.status_code == 422
+
+    no_independent_approver = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Admin-only approval",
+            "currency": "AED",
+            "min_amount": 0,
+            "approval_roles": ["company_admin"],
+            "priority": 20,
+        },
+    )
+    assert no_independent_approver.status_code == 201, no_independent_approver.text
+
+    blocked_self_route = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=purchase_request_payload("No independent administrator"),
+    )
+    assert blocked_self_route.status_code == 422

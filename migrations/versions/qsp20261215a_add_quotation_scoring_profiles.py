@@ -33,6 +33,7 @@ def upgrade():
         unique=False,
     )
 
+    bind = op.get_bind()
     if bind.dialect.name == "postgresql":
         op.execute("ALTER TABLE procurement_scoring_profiles ENABLE ROW LEVEL SECURITY")
         op.execute("ALTER TABLE procurement_scoring_profiles FORCE ROW LEVEL SECURITY")

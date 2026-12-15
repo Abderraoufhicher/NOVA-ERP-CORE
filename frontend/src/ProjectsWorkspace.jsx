@@ -6,6 +6,8 @@ import {
   getCompanyMembers,
   assignProjectMember,
   createPurchaseRequest,
+  getProjectMembers,
+  getProjectCostSummary,
 } from "./services/api";
 
 const copy = {
@@ -36,7 +38,7 @@ const copy = {
     unit: "Unit", send: "Send purchase request", empty: "No projects yet",
     loading: "Loading...", refresh: "Refresh", success: "Saved successfully",
     error: "The operation could not be completed", select: "Select a project",
-    noMembers: "Employee directory is unavailable for this account",
+    noMembers: "Employee directory is unavailable for this account", costSummary: "Purchasing costs", committed: "Committed purchase orders", received: "Received merchandise value", teamEmpty: "No team members assigned yet",
   },
   fr: {
     title: "Projets", subtitle: "Projets, équipes et demandes de matériaux",
@@ -51,7 +53,7 @@ const copy = {
     unit: "Unité", send: "Envoyer la demande d'achat", empty: "Aucun projet",
     loading: "Chargement...", refresh: "Actualiser", success: "Enregistré",
     error: "L'opération a échoué", select: "Choisir un projet",
-    noMembers: "L'annuaire des employés n'est pas disponible",
+    noMembers: "L'annuaire des employés n'est pas disponible", costSummary: "Coûts des achats", committed: "Commandes engagées", received: "Valeur des marchandises reçues", teamEmpty: "Aucun membre affecté",
   },
 };
 
@@ -61,6 +63,8 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
   const canManage = ["company_admin", "procurement_manager"].includes(currentUserRole);
   const [projects, setProjects] = useState([]);
   const [members, setMembers] = useState([]);
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [costSummary, setCostSummary] = useState(null);
   const [selectedId, setSelectedId] = useState("");
   const [form, setForm] = useState({ code: "", name: "", description: "", status: "planned" });
   const [assignment, setAssignment] = useState({ membership_id: "", project_role: "project_engineer" });
@@ -86,7 +90,15 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  useEffect(() => {
+    if (!companyId || !selectedId) { setTeamMembers([]); setCostSummary(null); return; }
+    getProjectMembers(companyId, selectedId).then(setTeamMembers).catch(() => setTeamMembers([]));
+    getProjectCostSummary(companyId, selectedId).then(setCostSummary).catch(() => setCostSummary(null));
+  }, [companyId, selectedId]);
+
   const selected = projects.find((project) => project.id === selectedId);
+  const myProjectRole = teamMembers.find((member) => member.membership_id === members.find((m) => m.user_id === window?.__novaUserId)?.id)?.project_role;
+  const canManageProject = canManage || myProjectRole === "project_manager";
 
   async function submitProject(event) {
     event.preventDefault();
@@ -161,7 +173,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
           {selected ? <>
             <h3>{selected.name}</h3>
             <p>{selected.description || selected.code || "—"}</p>
-            {canManage && <form onSubmit={submitAssignment} className="nova-projects-form">
+            {canManageProject && <form onSubmit={submitAssignment} className="nova-projects-form">
               <h4><Users size={17} /> {t.team}</h4>
               <select value={assignment.membership_id} onChange={(e) => setAssignment({ ...assignment, membership_id: e.target.value })} required>
                 <option value="">{t.employee}</option>
@@ -172,6 +184,8 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
               </select>
               <button type="submit" disabled={busy || !assignment.membership_id}><Plus size={16} /> {t.assign}</button>
             </form>}
+            <div className="nova-projects-team"><h4>{t.team}</h4>{teamMembers.length ? teamMembers.map((member) => <div key={member.id}>{member.membership_id} · {t[member.project_role] || member.project_role}</div>) : <p>{t.teamEmpty}</p>}</div>
+            <div className="nova-projects-costs"><h4>{t.costSummary}</h4><p>{t.committed}</p>{(costSummary?.committed_purchase_orders || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<p>{t.received}</p>{(costSummary?.received_merchandise_value || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}</div>
             <form onSubmit={submitMaterial} className="nova-projects-form">
               <h4><ClipboardList size={17} /> {t.request}</h4>
               <input value={material.item_description} onChange={(e) => setMaterial({ ...material, item_description: e.target.value })} placeholder={t.item} required />
@@ -200,6 +214,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
         .nova-projects-list button{display:grid;gap:4px;text-align:start;padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;background:transparent;color:inherit;cursor:pointer}
         .nova-projects-list button.selected{border-color:var(--accent,#6654d9);background:var(--accent-soft,rgba(102,84,217,.08))}
         .nova-projects-list span{font-size:12px;color:var(--text-muted,#777)}
+        .nova-projects-team,.nova-projects-costs{border-top:1px solid var(--border,#ddd);padding-top:10px;margin-top:14px}.nova-projects-team div,.nova-projects-costs div{padding:5px 0;font-size:13px}
         .nova-projects-inline{display:grid;grid-template-columns:1fr 1fr;gap:8px}
         .nova-projects-notice,.nova-projects-error{display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-soft,#f4f4f6)}
         @media(max-width:760px){.nova-projects-grid{grid-template-columns:1fr}}

@@ -139,7 +139,7 @@ export default function ChequeRequestsPanel({ companyId, language = "ar", userRo
               <button type="button" disabled={busy || !(numbers[row.id] || "").trim()} onClick={()=>perform(()=>executeChequeRequest(companyId,row.id,numbers[row.id].trim()))}>{t.execute}</button>
             </>}
             {row.attachment && <button type="button" disabled={busy} onClick={()=>download(row)}><Download size={13}/>{t.download}</button>}
-            {canCreate && row.status === "pending_procurement_approval" && !row.attachment && <label style={{display:"inline-flex",gap:5,alignItems:"center",cursor:"pointer"}}><FileUp size={13}/>{t.attachment}<input type="file" accept="application/pdf,image/*" style={{display:"none"}} onChange={e=>attachment(row.id,e.target.files?.[0])}/></label>}
+            {canCreate && row.status === "pending_procurement_approval" && !row.attachment && <label style={{display:"inline-flex",gap:5,alignItems:"center",cursor:"pointer"}}><FileUp size={13}/>{t.attachment}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" style={{display:"none"}} onChange={e=>attachment(row.id,e.target.files?.[0])}/></label>}
           </div></td>
         </tr>)}</tbody>
       </table></div>}

@@ -1473,6 +1473,120 @@ def list_inventory_receipts(
     return sorted(records, key=lambda item: item["received_at"], reverse=True)
 
 
+
+
+def _receipt_inspection_payload(inspection, supplier, item):
+    return {
+        "id": inspection.id,
+        "supplier_id": inspection.supplier_id,
+        "supplier_name": supplier.name,
+        "purchase_order_type": inspection.purchase_order_type,
+        "purchase_order_id": inspection.purchase_order_id,
+        "purchase_order_item_id": inspection.purchase_order_item_id,
+        "receipt_number": inspection.receipt_number,
+        "item_id": inspection.item_id,
+        "item_name": item.name,
+        "delivered_quantity": inspection.delivered_quantity,
+        "accepted_quantity": inspection.accepted_quantity,
+        "rejected_quantity": inspection.rejected_quantity,
+        "rejection_reason": inspection.rejection_reason,
+        "return_status": inspection.return_status,
+        "inspected_by": inspection.inspected_by,
+        "inspected_at": inspection.inspected_at,
+        "status_updated_by": inspection.status_updated_by,
+        "status_updated_at": inspection.status_updated_at,
+        "resolution_reference": inspection.resolution_reference,
+        "resolution_note": inspection.resolution_note,
+        "notes": inspection.notes,
+    }
+
+
+@router.get(
+    "/companies/{company_id}/inventory/supplier-returns",
+    response_model=list[ReceiptInspectionOut],
+)
+def list_supplier_returns(
+    company_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_membership(db, company_id, user)
+    rows = db.execute(
+        select(ProcurementReceiptInspection, ProcurementSupplier, InventoryItem)
+        .join(
+            ProcurementSupplier,
+            and_(
+                ProcurementSupplier.id == ProcurementReceiptInspection.supplier_id,
+                ProcurementSupplier.company_id == company_id,
+            ),
+        )
+        .join(
+            InventoryItem,
+            and_(
+                InventoryItem.id == ProcurementReceiptInspection.item_id,
+                InventoryItem.company_id == company_id,
+            ),
+        )
+        .where(
+            ProcurementReceiptInspection.company_id == company_id,
+            ProcurementReceiptInspection.rejected_quantity > 0,
+        )
+        .order_by(ProcurementReceiptInspection.inspected_at.desc())
+    ).all()
+    return [_receipt_inspection_payload(inspection, supplier, item) for inspection, supplier, item in rows]
+
+
+@router.post(
+    "/companies/{company_id}/inventory/supplier-returns/{inspection_id}/status",
+    response_model=ReceiptInspectionOut,
+)
+def update_supplier_return_status(
+    company_id: str,
+    inspection_id: str,
+    payload: ReceiptInspectionStatusUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_membership(db, company_id, user, MANAGER_ROLES)
+    inspection = db.scalar(
+        select(ProcurementReceiptInspection).where(
+            ProcurementReceiptInspection.id == inspection_id,
+            ProcurementReceiptInspection.company_id == company_id,
+            ProcurementReceiptInspection.rejected_quantity > 0,
+        ).with_for_update()
+    )
+    if inspection is None:
+        raise HTTPException(404, "Supplier return inspection not found")
+    if payload.status == "collected":
+        if inspection.return_status != "awaiting_supplier_collection":
+            raise HTTPException(409, "Only returns awaiting supplier collection can be marked collected")
+        inspection.return_status = "collected"
+        inspection.resolution_reference = None
+        inspection.resolution_note = None
+    elif payload.status == "resolved":
+        if inspection.return_status != "collected":
+            raise HTTPException(409, "A supplier return must be collected before it can be resolved")
+        inspection.return_status = "resolved"
+        inspection.resolution_reference = payload.resolution_reference
+        inspection.resolution_note = payload.resolution_note
+    inspection.status_updated_by = user.id
+    inspection.status_updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(inspection)
+    supplier = db.scalar(select(ProcurementSupplier).where(
+        ProcurementSupplier.id == inspection.supplier_id,
+        ProcurementSupplier.company_id == company_id,
+    ))
+    item = db.scalar(select(InventoryItem).where(
+        InventoryItem.id == inspection.item_id,
+        InventoryItem.company_id == company_id,
+    ))
+    if supplier is None or item is None:
+        raise HTTPException(409, "Supplier return reference data is missing")
+    return _receipt_inspection_payload(inspection, supplier, item)
+
+
+
 # Register warehouse-bin endpoints after the router has been defined.
 from app.procurement.inventory_bins import get_default_bin, get_inventory_bin  # noqa: E402
 

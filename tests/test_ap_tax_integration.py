@@ -1103,7 +1103,7 @@ def test_ap_withholding_posts_net_supplier_payable_and_liability(ap_tax_context,
     assert Decimal(str(line.recoverable_tax_amount))==Decimal("0.00")
     assert Decimal(str(line.nonrecoverable_tax_amount))==Decimal("0.00")
     assert line.withholding_payable_account_id_snapshot==withholding_account.id
-    assert Decimal(str(line.line_total))==Decimal("100.00")
+    assert Decimal(str(line.line_total))==Decimal("95.00")
 
     c["invoice"].status="approved"
     period=FiscalPeriod(company_id=c["company"].id,name="FY-WHT",

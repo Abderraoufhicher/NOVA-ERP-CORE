@@ -2122,7 +2122,7 @@ def test_purchase_request_approval_matrix_routes_sequentially_by_department_proj
         db.refresh(user_three)
 
     add_membership(active_user, company_id, user_two.id, "procurement_manager")
-    add_membership(active_user, company_id, user_three.id, "requester")
+    add_membership(active_user, company_id, user_three.id, "procurement_manager")
 
     policy = client.post(
         f"/procurement/companies/{company_id}/purchase-approval-policies",

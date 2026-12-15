@@ -1,11 +1,15 @@
 
 """Company-scoped procurement API routes for NOVA."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from hashlib import sha256
+from io import BytesIO
+from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,6 +23,7 @@ from app.procurement.models import (
     CompanyMembership,
     AgentInstructionProfile,
     ProcurementSupplier,
+    ProcurementSupplierDocument,
     SupplierCategory,
     SupplierCategoryLink,
     PurchaseRequest,
@@ -40,6 +45,7 @@ from app.procurement.schemas import (
     SupplierOut,
     SupplierUpdate,
     SupplierBankVerificationDecision,
+    SupplierDocumentOut,
     SupplierCategoryCreate,
     SupplierCategoryOut,
     SupplierCategoryAssignment,
@@ -562,6 +568,162 @@ def review_supplier_bank_details(
     db.commit()
     db.refresh(supplier)
     return supplier
+
+
+
+
+SUPPLIER_DOCUMENT_TYPES = {
+    "bank_evidence",
+    "certificate",
+    "tax_document",
+    "trade_license",
+    "quality_certificate",
+    "other",
+}
+SUPPLIER_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _supplier_document_payload_is_valid(content_type: str, payload: bytes) -> bool:
+    signatures = {
+        "application/pdf": payload.startswith(b"%PDF-"),
+        "image/jpeg": payload.startswith(bytes((255, 216, 255))),
+        "image/png": payload.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10))),
+        "image/webp": len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP",
+    }
+    return bool(signatures.get(content_type, False))
+
+
+@router.get(
+    "/companies/{company_id}/suppliers/{supplier_id}/documents",
+    response_model=list[SupplierDocumentOut],
+)
+def list_supplier_documents(
+    company_id: str,
+    supplier_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_membership(company_id, db, user)
+    get_supplier_or_404(db, company_id, supplier_id)
+    return list(db.scalars(
+        select(ProcurementSupplierDocument).where(
+            ProcurementSupplierDocument.company_id == company_id,
+            ProcurementSupplierDocument.supplier_id == supplier_id,
+            ProcurementSupplierDocument.is_active.is_(True),
+        ).order_by(ProcurementSupplierDocument.uploaded_at.desc())
+    ).all())
+
+
+@router.post(
+    "/companies/{company_id}/suppliers/{supplier_id}/documents",
+    response_model=SupplierDocumentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_supplier_document(
+    company_id: str,
+    supplier_id: str,
+    document_type: str = Form(...),
+    expires_on: date | None = Form(default=None),
+    notes: str | None = Form(default=None),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
+    get_supplier_or_404(db, company_id, supplier_id, for_update=True)
+    if document_type not in SUPPLIER_DOCUMENT_TYPES:
+        raise HTTPException(422, "Unsupported supplier document type")
+    content_type = (file.content_type or "").lower().strip()
+    if content_type not in {"application/pdf", "image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(415, "Only PDF, JPEG, PNG, and WEBP supplier documents are accepted")
+    payload = await file.read(SUPPLIER_DOCUMENT_MAX_BYTES + 1)
+    if not payload:
+        raise HTTPException(422, "The supplier document is empty")
+    if len(payload) > SUPPLIER_DOCUMENT_MAX_BYTES:
+        raise HTTPException(413, "Supplier documents cannot exceed 10 MB")
+    if not _supplier_document_payload_is_valid(content_type, payload):
+        raise HTTPException(415, "The uploaded file content does not match its declared file type")
+    filename = (file.filename or "").replace("\\", "/").split("/")[-1].strip()
+    if not filename or len(filename) > 255 or any(ord(char) < 32 for char in filename):
+        raise HTTPException(422, "A valid document filename of at most 255 characters is required")
+    clean_notes = notes.strip() if notes else None
+    if clean_notes and len(clean_notes) > 1000:
+        raise HTTPException(422, "Document notes cannot exceed 1000 characters")
+    document = ProcurementSupplierDocument(
+        company_id=company_id,
+        supplier_id=supplier_id,
+        document_type=document_type,
+        original_filename=filename,
+        content_type=content_type,
+        file_size=len(payload),
+        sha256=sha256(payload).hexdigest(),
+        file_data=payload,
+        expires_on=expires_on,
+        notes=clean_notes or None,
+        uploaded_by=user.id,
+    )
+    db.add(document)
+    try:
+        db.commit()
+        db.refresh(document)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Supplier document could not be stored")
+    return document
+
+
+@router.get(
+    "/companies/{company_id}/suppliers/{supplier_id}/documents/{document_id}/file",
+)
+def download_supplier_document(
+    company_id: str,
+    supplier_id: str,
+    document_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_membership(company_id, db, user)
+    document = db.scalar(select(ProcurementSupplierDocument).where(
+        ProcurementSupplierDocument.id == document_id,
+        ProcurementSupplierDocument.company_id == company_id,
+        ProcurementSupplierDocument.supplier_id == supplier_id,
+        ProcurementSupplierDocument.is_active.is_(True),
+    ))
+    if document is None:
+        raise HTTPException(404, "Supplier document not found")
+    return StreamingResponse(
+        BytesIO(document.file_data),
+        media_type=document.content_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(document.original_filename, safe='')}"},
+    )
+
+
+@router.post(
+    "/companies/{company_id}/suppliers/{supplier_id}/documents/{document_id}/deactivate",
+    response_model=SupplierDocumentOut,
+)
+def deactivate_supplier_document(
+    company_id: str,
+    supplier_id: str,
+    document_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
+    document = db.scalar(select(ProcurementSupplierDocument).where(
+        ProcurementSupplierDocument.id == document_id,
+        ProcurementSupplierDocument.company_id == company_id,
+        ProcurementSupplierDocument.supplier_id == supplier_id,
+    ).with_for_update())
+    if document is None:
+        raise HTTPException(404, "Supplier document not found")
+    if document.is_active:
+        document.is_active = False
+        document.deactivated_by = user.id
+        document.deactivated_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(document)
+    return document
 
 
 @router.patch(

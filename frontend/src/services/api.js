@@ -266,6 +266,174 @@ export async function downloadExport(companyId, resource, _format, rows = []) {
   return true;
 }
 
+
+function companyModulePath(companyId, module, suffix = "") {
+  return `/procurement/companies/${encodeURIComponent(companyId)}/${module}${suffix}`;
+}
+function withQuery(path, params = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  const suffix = query.toString();
+  return suffix ? `${path}?${suffix}` : path;
+}
+function salesPath(companyId, suffix = "") {
+  return companyModulePath(companyId, "sales", suffix);
+}
+function manufacturingPath(companyId, suffix = "") {
+  return companyModulePath(companyId, "manufacturing", suffix);
+}
+function qualityPath(companyId, suffix = "") {
+  return companyModulePath(companyId, "quality", suffix);
+}
+function customerServicePath(companyId, suffix = "") {
+  return companyModulePath(companyId, "customer-service", suffix);
+}
+function financePath(companyId, suffix = "") {
+  return companyModulePath(companyId, "finance", suffix);
+}
+function fixedAssetsPath(companyId, suffix = "") {
+  return companyModulePath(companyId, "fixed-assets", suffix);
+}
+
+// Sales
+export async function getSalesCustomers(companyId) { return request(salesPath(companyId, "/customers")); }
+export async function getSalesItems(companyId) { return request(salesPath(companyId, "/items")); }
+export async function getSalesWarehouses(companyId) { return request(salesPath(companyId, "/warehouses")); }
+export async function getSalesQuotations(companyId, filters = {}) { return request(withQuery(salesPath(companyId, "/quotations"), filters)); }
+export async function createSalesQuotation(companyId, payload) { return postJson(salesPath(companyId, "/quotations"), payload); }
+export async function salesQuotationAction(companyId, quotationId, action, payload = {}) {
+  const allowed = new Set(["send", "accept", "reject", "convert-to-order"]);
+  if (!allowed.has(action)) throw new Error("Unsupported quotation action.");
+  return postJson(salesPath(companyId, `/quotations/${encodeURIComponent(quotationId)}/${action}`), payload);
+}
+export async function getSalesOrders(companyId, filters = {}) { return request(withQuery(salesPath(companyId, "/orders"), filters)); }
+export async function createSalesOrder(companyId, payload) { return postJson(salesPath(companyId, "/orders"), payload); }
+export async function salesOrderAction(companyId, orderId, action, payload = {}) {
+  const allowed = new Set(["submit", "approve", "reject", "confirm", "cancel"]);
+  if (!allowed.has(action)) throw new Error("Unsupported sales-order action.");
+  return postJson(salesPath(companyId, `/orders/${encodeURIComponent(orderId)}/${action}`), payload);
+}
+export async function getSalesReport(companyId, filters = {}) { return request(withQuery(salesPath(companyId, "/reports/summary"), filters)); }
+export async function getSalesOrderFulfillment(companyId, orderId) {
+  return request(manufacturingPath(companyId, `/sales-orders/${encodeURIComponent(orderId)}/fulfillment`));
+}
+
+// Manufacturing master data and production
+export async function listManufacturing(companyId, resource, filters = {}) {
+  const allowed = new Set(["factories", "production-lines", "work-centers", "machines", "product-configs", "routings", "boms"]);
+  if (!allowed.has(resource)) throw new Error("Unsupported manufacturing resource.");
+  return request(withQuery(manufacturingPath(companyId, `/${resource}`), filters));
+}
+export async function createManufacturing(companyId, resource, payload) {
+  const allowed = new Set(["factories", "production-lines", "work-centers", "machines", "product-configs", "routings", "boms"]);
+  if (!allowed.has(resource)) throw new Error("Unsupported manufacturing resource.");
+  return postJson(manufacturingPath(companyId, `/${resource}`), payload);
+}
+export async function updateManufacturing(companyId, resource, recordId, payload) {
+  const allowed = new Set(["factories", "production-lines", "work-centers", "machines", "product-configs", "routings", "boms"]);
+  if (!allowed.has(resource)) throw new Error("Unsupported manufacturing resource.");
+  return patchJson(manufacturingPath(companyId, `/${resource}/${encodeURIComponent(recordId)}`), payload);
+}
+export async function manufacturingVersionAction(companyId, resource, recordId, action) {
+  if (!["routings", "boms"].includes(resource) || !["activate", "obsolete"].includes(action)) {
+    throw new Error("Unsupported manufacturing version action.");
+  }
+  return postJson(manufacturingPath(companyId, `/${resource}/${encodeURIComponent(recordId)}/${action}`), {});
+}
+export async function getBomEstimatedCost(companyId, bomId, quantity = 1) {
+  return request(withQuery(manufacturingPath(companyId, `/boms/${encodeURIComponent(bomId)}/estimated-cost`), { quantity }));
+}
+export async function listProductionOrders(companyId, filters = {}) { return request(withQuery(manufacturingPath(companyId, "/production-orders"), filters)); }
+export async function createProductionOrder(companyId, payload) { return postJson(manufacturingPath(companyId, "/production-orders"), payload); }
+export async function getAutomationConfig(companyId) { return request(manufacturingPath(companyId, "/automation-config")); }
+export async function saveAutomationConfig(companyId, payload) {
+  return request(manufacturingPath(companyId, "/automation-config"), {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+export async function listProductionDemands(companyId, filters = {}) { return request(withQuery(manufacturingPath(companyId, "/production-demands"), filters)); }
+export async function productionDemandAction(companyId, demandId, action, payload = {}) {
+  if (!["recalculate", "approve-change"].includes(action)) throw new Error("Unsupported production-demand action.");
+  return postJson(manufacturingPath(companyId, `/production-demands/${encodeURIComponent(demandId)}/${action}`), payload);
+}
+export async function listAutomationEvents(companyId, filters = {}) { return request(withQuery(manufacturingPath(companyId, "/automation-events"), filters)); }
+export async function retryAutomationEvent(companyId, eventId) { return postJson(manufacturingPath(companyId, `/automation-events/${encodeURIComponent(eventId)}/retry`), {}); }
+export async function createMrpRun(companyId, payload = {}) { return postJson(manufacturingPath(companyId, "/mrp/runs"), payload); }
+export async function listMrpRuns(companyId, filters = {}) { return request(withQuery(manufacturingPath(companyId, "/mrp/runs"), filters)); }
+export async function getMrpRun(companyId, runId) { return request(manufacturingPath(companyId, `/mrp/runs/${encodeURIComponent(runId)}`)); }
+export async function listMrpRecommendations(companyId, filters = {}) { return request(withQuery(manufacturingPath(companyId, "/mrp/recommendations"), filters)); }
+export async function mrpRecommendationAction(companyId, recommendationId, payload = {}) {
+  return postJson(manufacturingPath(companyId, `/mrp/recommendations/${encodeURIComponent(recommendationId)}/action`), payload);
+}
+export async function getManufacturingCapacity(companyId, filters = {}) { return request(withQuery(manufacturingPath(companyId, "/capacity"), filters)); }
+
+// Quality
+export async function getQualityInspections(companyId, filters = {}) { return request(withQuery(qualityPath(companyId, "/inspections"), filters)); }
+export async function createQualityInspection(companyId, payload) { return postJson(qualityPath(companyId, "/inspections"), payload); }
+export async function getQualityHolds(companyId, filters = {}) { return request(withQuery(qualityPath(companyId, "/holds"), filters)); }
+export async function getQualityTrends(companyId, filters = {}) { return request(withQuery(qualityPath(companyId, "/reports/trends"), filters)); }
+export async function getQualityNcrs(companyId, filters = {}) { return request(withQuery(qualityPath(companyId, "/ncrs"), filters)); }
+
+// Customer service, SLA, tickets, complaints, warranties, returns and feedback
+export async function getCustomerServiceDashboard(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/dashboard"), filters)); }
+export async function listCustomerServiceTeams(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/teams"), filters)); }
+export async function createCustomerServiceTeam(companyId, payload) { return postJson(customerServicePath(companyId, "/teams"), payload); }
+export async function listSlaPolicies(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/sla-policies"), filters)); }
+export async function createSlaPolicy(companyId, payload) { return postJson(customerServicePath(companyId, "/sla-policies"), payload); }
+export async function listSlaHolidays(companyId, policyId, filters = {}) { return request(withQuery(customerServicePath(companyId, `/sla-policies/${encodeURIComponent(policyId)}/holidays`), filters)); }
+export async function createSlaHoliday(companyId, policyId, payload) { return postJson(customerServicePath(companyId, `/sla-policies/${encodeURIComponent(policyId)}/holidays`), payload); }
+export async function evaluateSla(companyId, payload = {}) { return postJson(customerServicePath(companyId, "/sla/evaluate"), payload); }
+export async function listServiceTickets(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/tickets"), filters)); }
+export async function createServiceTicket(companyId, payload) { return postJson(customerServicePath(companyId, "/tickets"), payload); }
+export async function updateServiceTicket(companyId, ticketId, payload) { return patchJson(customerServicePath(companyId, `/tickets/${encodeURIComponent(ticketId)}`), payload); }
+export async function serviceTicketAction(companyId, ticketId, action, payload = {}) {
+  const suffixes = { transition: "/transition", assign: "/assign", reopen: "/reopen", "sla/reset": "/sla/reset" };
+  if (!suffixes[action]) throw new Error("Unsupported service-ticket action.");
+  return postJson(customerServicePath(companyId, `/tickets/${encodeURIComponent(ticketId)}${suffixes[action]}`), payload);
+}
+export async function listTicketCommunications(companyId, ticketId, filters = {}) { return request(withQuery(customerServicePath(companyId, `/tickets/${encodeURIComponent(ticketId)}/communications`), filters)); }
+export async function createTicketCommunication(companyId, ticketId, payload) { return postJson(customerServicePath(companyId, `/tickets/${encodeURIComponent(ticketId)}/communications`), payload); }
+export async function getTicketTimeline(companyId, ticketId) { return request(customerServicePath(companyId, `/tickets/${encodeURIComponent(ticketId)}/timeline`)); }
+export async function listTicketTasks(companyId, ticketId, filters = {}) { return request(withQuery(customerServicePath(companyId, `/tickets/${encodeURIComponent(ticketId)}/tasks`), filters)); }
+export async function createTicketTask(companyId, ticketId, payload) { return postJson(customerServicePath(companyId, `/tickets/${encodeURIComponent(ticketId)}/tasks`), payload); }
+export async function completeTicketTask(companyId, taskId, payload = {}) { return postJson(customerServicePath(companyId, `/tasks/${encodeURIComponent(taskId)}/complete`), payload); }
+export async function listComplaints(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/complaints"), filters)); }
+export async function createComplaint(companyId, payload) { return postJson(customerServicePath(companyId, "/complaints"), payload); }
+export async function updateComplaint(companyId, complaintId, payload) { return patchJson(customerServicePath(companyId, `/complaints/${encodeURIComponent(complaintId)}`), payload); }
+export async function complaintAction(companyId, complaintId, action, payload = {}) {
+  const suffixes = {
+    escalate: "/escalate", "submit-resolution": "/submit-resolution",
+    "approve-resolution": "/approve-resolution", "reject-resolution": "/reject-resolution",
+    "verify-closure": "/verify-closure", "approve-compensation": "/approve-compensation",
+  };
+  if (!suffixes[action]) throw new Error("Unsupported complaint action.");
+  return postJson(customerServicePath(companyId, `/complaints/${encodeURIComponent(complaintId)}${suffixes[action]}`), payload);
+}
+export async function setComplaintCompensation(companyId, complaintId, payload) { return patchJson(customerServicePath(companyId, `/complaints/${encodeURIComponent(complaintId)}/compensation`), payload); }
+export async function listWarranties(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/warranties"), filters)); }
+export async function createWarranty(companyId, payload) { return postJson(customerServicePath(companyId, "/warranties"), payload); }
+export async function voidWarranty(companyId, warrantyId, payload = {}) { return postJson(customerServicePath(companyId, `/warranties/${encodeURIComponent(warrantyId)}/void`), payload); }
+export async function listReturnRequests(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/return-requests"), filters)); }
+export async function createReturnRequest(companyId, payload) { return postJson(customerServicePath(companyId, "/return-requests"), payload); }
+export async function returnRequestAction(companyId, requestId, action, payload = {}) {
+  const allowed = new Set(["authorize", "reject", "receive", "inspect", "verify", "start-repair", "approve-replacement", "execute-return", "finance-approve-refund", "complete", "close", "cancel"]);
+  if (!allowed.has(action)) throw new Error("Unsupported return-request action.");
+  return postJson(customerServicePath(companyId, `/return-requests/${encodeURIComponent(requestId)}/${action}`), payload);
+}
+export async function listCustomerFeedback(companyId, filters = {}) { return request(withQuery(customerServicePath(companyId, "/feedback"), filters)); }
+export async function createCustomerFeedback(companyId, payload) { return postJson(customerServicePath(companyId, "/feedback"), payload); }
+export async function getFeedbackTrends(companyId, groupBy = "month") { return request(withQuery(customerServicePath(companyId, "/feedback/trends"), { group_by: groupBy })); }
+export async function getCustomerProfile(companyId, customerId) { return request(customerServicePath(companyId, `/customers/${encodeURIComponent(customerId)}/profile`)); }
+
+// Fixed assets and finance roll-ups
+export async function getFixedAssets(companyId, filters = {}) { return request(withQuery(fixedAssetsPath(companyId), filters)); }
+export async function createFixedAsset(companyId, payload) { return postJson(fixedAssetsPath(companyId), payload); }
+export async function runDepreciation(companyId, payload) { return postJson(fixedAssetsPath(companyId, "/depreciation-runs"), payload); }
+export async function getPayablesReceivables(companyId, filters = {}) { return request(withQuery(financePath(companyId, "/payables-receivables"), filters)); }
+export async function getSupplierAdvancesOutstanding(companyId, filters = {}) { return request(withQuery(financePath(companyId, "/supplier-advances/outstanding"), filters)); }
+
 // AUTHENTICATION
 
 export async function requestCompanyRegistration(data) {

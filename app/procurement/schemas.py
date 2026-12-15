@@ -166,11 +166,25 @@ class SupplierOut(BaseModel):
     bank_iban_last4: str | None
     bank_swift_bic: str | None
     bank_verification_status: str
+    bank_verified_at: datetime | None
+    bank_verified_by: int | None
+    bank_verification_note: str | None
     certification_reference: str | None
     certification_expiry_date: datetime | None
     notes: str | None
     is_active: bool
     created_at: datetime
+
+
+class SupplierBankVerificationDecision(BaseModel):
+    status: Literal["verified", "rejected"]
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, value):
+        value = value.strip() if value else None
+        return value or None
 
 
 class SupplierContactCreate(BaseModel):

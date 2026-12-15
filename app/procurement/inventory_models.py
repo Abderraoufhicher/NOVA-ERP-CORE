@@ -419,12 +419,6 @@ class ManualInventoryReceipt(Base):
             name="fk_manual_inventory_receipt_company_warehouse",
             ondelete="RESTRICT",
         ),
-        ForeignKeyConstraint(
-            ["company_id", "project_id"],
-            ["projects.company_id", "projects.id"],
-            name="fk_manual_inventory_receipt_company_project",
-            ondelete="RESTRICT",
-        ),
     )
 
     id: Mapped[str] = mapped_column(

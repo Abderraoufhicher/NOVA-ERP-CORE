@@ -5,7 +5,6 @@ Revises: sup20261215b
 """
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 revision = "qsp20261215a"
 down_revision = "sup20261215b"

@@ -30,9 +30,11 @@ const copy = {
   }
 };
 
-export default function VendorsDirectory({ company, language = "en", currentUserId, onOpenAccounts, onOpenPurchaseOrders }) {
+export default function VendorsDirectory({ company, language = "en", currentUserId, currentUserRole, onOpenAccounts, onOpenPurchaseOrders }) {
   const t = { ...copy.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(copy[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
+  const canReviewBank = ["company_admin", "procurement_manager"].includes(currentUserRole);
+  const canUploadSupplierDocuments = ["company_admin", "procurement_manager", "procurement_user"].includes(currentUserRole);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -431,14 +433,14 @@ export default function VendorsDirectory({ company, language = "en", currentUser
         <input type="date" aria-label={rtl ? "انتهاء الشهادة" : language === "fr" ? "Expiration du certificat" : "Certification expiry"} value={(supplierEdit?.certification_expiry_date ?? detail.certification_expiry_date ?? "").slice(0,10)} onChange={e=>setSupplierEdit(v=>({...v,certification_expiry_date:e.target.value ? new Date(e.target.value+"T00:00:00Z").toISOString() : null}))}/>
         <span>{rtl ? "حالة التحقق البنكي: " : language === "fr" ? "Vérification bancaire : " : "Bank verification: "}{t[detail.bank_verification_status === "verified" ? "bankVerified" : detail.bank_verification_status === "rejected" ? "bankRejected" : "bankUnverified"]}{detail.bank_reviewed_at ? ` · ${new Date(detail.bank_reviewed_at).toLocaleString()}` : ""}{detail.bank_verification_note ? ` · ${detail.bank_verification_note}` : ""}{detail.bank_details_updated_at ? ` · ${t.bankUpdatedAt}: ${new Date(detail.bank_details_updated_at).toLocaleString()}` : ""}</span>{detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId) && <small>{t.bankMakerChecker}</small>}
         <button type="button" disabled={savingOrg || !supplierEdit} onClick={async()=>{setSavingOrg(true);try{const saved=await updateSupplier(company.id,detail.id,{...detail,...supplierEdit});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));setSupplierEdit(null);}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{rtl ? "حفظ بيانات المورد" : language === "fr" ? "Enregistrer" : "Save supplier details"}</button>
-        <button type="button" disabled={savingOrg || Boolean(supplierEdit) || detail.bank_verification_status === "verified" || (detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId))} onClick={async()=>{setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"verified"});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.verifyBank}</button>
-        <button type="button" disabled={savingOrg || Boolean(supplierEdit) || (detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId))} onClick={async()=>{const reason=window.prompt(t.bankReviewReason);if(!reason?.trim())return;setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"rejected",note:reason.trim()});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.rejectBank}</button>
+        <button type="button" disabled={!canReviewBank || savingOrg || Boolean(supplierEdit) || detail.bank_verification_status === "verified" || (detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId))} onClick={async()=>{setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"verified"});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.verifyBank}</button>
+        <button type="button" disabled={!canReviewBank || savingOrg || Boolean(supplierEdit) || (detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId))} onClick={async()=>{const reason=window.prompt(t.bankReviewReason);if(!reason?.trim())return;setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"rejected",note:reason.trim()});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.rejectBank}</button>
       </div>}
       {detail.id && <>
 
         <section className="nv-command" style={{marginTop:12,display:"block"}}>
           <strong>{t.documents}</strong>
-          {detail.is_active !== false && <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
+          {detail.is_active !== false && canUploadSupplierDocuments && <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
             <select aria-label={t.documentType} value={documentDraft.document_type} onChange={e=>setDocumentDraft(v=>({...v,document_type:e.target.value}))}>
               <option value="bank_evidence">{t.bankEvidence}</option>
               <option value="certificate">{t.certificate}</option>
@@ -462,7 +464,7 @@ export default function VendorsDirectory({ company, language = "en", currentUser
               </span>
               <div>
                 <button type="button" disabled={documentSaving} onClick={()=>downloadDocument(doc)}>{t.downloadDocument}</button>
-                <button type="button" disabled={documentSaving} onClick={()=>archiveDocument(doc)}>{t.deactivateDocument}</button>
+                <button type="button" disabled={!canReviewBank || documentSaving} onClick={()=>archiveDocument(doc)}>{t.deactivateDocument}</button>
               </div>
             </div>
           ))}

@@ -211,6 +211,7 @@ const words = {
     resolveReturn: "تسوية المرتجع",
     resolutionReference: "رقم إشعار الاستبدال أو الإشعار الدائن",
     resolutionNote: "تفاصيل التسوية",
+    returnUpdated: "تم تحديث حالة مرتجع المورد.",
     submitReceipt: "تأكيد الاستلام",
     noOrders: "لا توجد أوامر شراء صادرة.",
     chooseWarehouse: "اختر المستودع",
@@ -354,6 +355,7 @@ const words = {
     resolveReturn: "Clôturer le retour",
     resolutionReference: "Référence du remplacement ou de l’avoir fournisseur",
     resolutionNote: "Détails du règlement",
+    returnUpdated: "Statut du retour fournisseur mis à jour.",
     submitReceipt: "Confirmer la réception",
     noOrders: "Aucun bon de commande émis.",
     chooseWarehouse: "Choisir un entrepôt",
@@ -496,6 +498,7 @@ const words = {
     resolveReturn: "Resolve return",
     resolutionReference: "Replacement receipt or supplier credit reference",
     resolutionNote: "Resolution details",
+    returnUpdated: "Supplier return status updated.",
     submitReceipt: "Confirm the receipt",
     noOrders: "No issued purchase orders.",
     chooseWarehouse: "Choose warehouse",
@@ -859,7 +862,7 @@ function displayValue(value) {
   return String(value);
 }
 
-export default function InventoryWorkspace({ company, language = "ar" }) {
+export default function InventoryWorkspace({ company, language = "ar", currentUserRole }) {
   const bt = binWords[language] || binWords.en;
   const t = { ...words.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(words[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);

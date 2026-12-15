@@ -11,6 +11,10 @@ os.environ["DATABASE_URL"] = "sqlite:///./nova-test-app.db"
 os.environ["ALLOW_DIRECT_COMPANY_CREATION"] = "true"
 os.environ.pop("NOVA_PLATFORM_OWNER_EMAIL", None)
 
+# Opt into the legacy storefront only for its isolated compatibility tests.
+# Production continues to return 404 unless explicitly configured.
+os.environ["LEGACY_STORE_ENABLED"] = "true"
+
 # PostgreSQL integration tests require an explicit opt-in.
 # Without it, a previously exported database URL is ignored.
 if os.environ.get("NOVA_ENABLE_POSTGRES_TESTS") != "1":

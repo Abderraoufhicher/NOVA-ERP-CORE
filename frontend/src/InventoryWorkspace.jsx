@@ -2344,6 +2344,11 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                         )
                       );
                       const isFullyReceived = remainingQuantity <= 0;
+                      const deliveredNow = Number(state.quantity || 0);
+                      const acceptedNow = state.accepted_quantity === "" || state.accepted_quantity == null
+                        ? deliveredNow
+                        : Number(state.accepted_quantity);
+                      const rejectedNow = Math.max(0, deliveredNow - acceptedNow);
 
                       return (
                         <div className="inv-line" key={line.id}>
@@ -2434,6 +2439,30 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                                 }}
                               />
                             </div>
+
+                            <div className="inv-field">
+                              <label>{t.acceptedQuantity}</label>
+                              <input
+                                type="number"
+                                min="0"
+                                max={state.quantity || 0}
+                                step="0.0001"
+                                value={state.accepted_quantity === "" ? (state.quantity || "") : state.accepted_quantity}
+                                disabled={saving || receiptProgressLoading || isFullyReceived || !(Number(state.quantity) > 0)}
+                                onChange={(e) => updateReceiptLine(line.id, "accepted_quantity", e.target.value)}
+                              />
+                              <small>{t.rejectedQuantity}: {rejectedNow.toLocaleString()}</small>
+                            </div>
+                            {rejectedNow > 0 && (
+                              <div className="inv-field full">
+                                <label>{t.rejectionReason}</label>
+                                <input
+                                  value={state.rejection_reason || ""}
+                                  maxLength={500}
+                                  onChange={(e) => updateReceiptLine(line.id, "rejection_reason", e.target.value)}
+                                />
+                              </div>
+                            )}
 
                             {items.find((item) => item.id === state.item_id)?.tracking_mode === "lot" && (
                               <div className="inv-field full">

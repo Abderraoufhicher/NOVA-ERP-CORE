@@ -390,6 +390,37 @@ export async function reviewSupplierBankDetails(companyId, supplierId, decision)
   return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/bank-verification`, decision);
 }
 
+export async function getSupplierDocuments(companyId, supplierId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents`);
+}
+
+export async function uploadSupplierDocument(companyId, supplierId, data) {
+  const body = new FormData();
+  body.append("document_type", data.document_type);
+  if (data.expires_on) body.append("expires_on", data.expires_on);
+  if (data.notes?.trim()) body.append("notes", data.notes.trim());
+  body.append("file", data.file);
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents`, { method: "POST", body });
+}
+
+export async function getSupplierDocumentFile(companyId, supplierId, documentId) {
+  const token = getToken();
+  const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents/${encodeURIComponent(documentId)}/file`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const error = new Error("Unable to retrieve the supplier document. Please try again.");
+    error.status = response.status;
+    throw error;
+  }
+  return response.blob();
+}
+
+export async function deactivateSupplierDocument(companyId, supplierId, documentId) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents/${encodeURIComponent(documentId)}/deactivate`, {});
+}
+
 export async function createSupplier(companyId, data) {
   return postJson(
     `/procurement/companies/${encodeURIComponent(companyId)}/suppliers`,

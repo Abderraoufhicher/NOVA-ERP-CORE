@@ -681,6 +681,40 @@ export async function compareRFQQuotations(
 }
 
 
+// SUPPLIER CHEQUE REQUESTS
+export async function getChequeEligibleInvoices(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/cheque-requests/eligible-invoices`);
+}
+export async function getChequeRequests(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/cheque-requests`);
+}
+export async function createChequeRequest(companyId, data) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/cheque-requests`, data);
+}
+export async function reviewChequeRequest(companyId, requestId, decision, note = "") {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/cheque-requests/${encodeURIComponent(requestId)}/${decision}`, { note });
+}
+export async function executeChequeRequest(companyId, requestId, chequeNumber, note = "") {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/cheque-requests/${encodeURIComponent(requestId)}/execute`, { cheque_number: chequeNumber, note });
+}
+export async function uploadChequeRequestAttachment(companyId, requestId, file) {
+  const body = new FormData();
+  body.append("file", file);
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/cheque-requests/${encodeURIComponent(requestId)}/attachment`, { method: "POST", body });
+}
+export async function downloadChequeRequestAttachment(companyId, requestId) {
+  const token = getToken();
+  const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/cheque-requests/${encodeURIComponent(requestId)}/attachment`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    const error = new Error("Unable to retrieve the cheque request attachment.");
+    error.status = response.status;
+    throw error;
+  }
+  return response.blob();
+}
+
 // ACCOUNTS
 export async function getAccountsInvoices(companyId) {
   return request(`/procurement/companies/${encodeURIComponent(companyId)}/accounts`);

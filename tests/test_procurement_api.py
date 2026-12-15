@@ -1910,6 +1910,15 @@ def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procuremen
     )
     assert duplicate.status_code == 409
 
+    invalid_weights = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={
+            "name": "Invalid Weights",
+            "weights": {**weights, "price": 39},
+        },
+    )
+    assert invalid_weights.status_code == 422
+
     second = client.post(
         f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
         json={

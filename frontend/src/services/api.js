@@ -1246,3 +1246,15 @@ export async function getAccountingAIAgentReports(companyId) {
 export async function requestAccountingAIAgentAssessment(companyId, language = "ar") {
   return postJson(accountingAIAuditPath(companyId, "/agent-reports"), { language });
 }
+
+
+// Shared bounded fetch helper used by the Project Management API client.
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}

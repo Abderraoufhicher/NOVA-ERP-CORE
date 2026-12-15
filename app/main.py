@@ -75,7 +75,7 @@ from app.db import (
 )
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership, ProcurementRFQ
-from app.procurement import projects as project_models  # noqa: F401
+from app.procurement.projects import router as projects_router
 from app.order_service import (
     OrderServiceError,
     create_order_transaction,
@@ -206,6 +206,7 @@ app.include_router(procurement_router)
 app.include_router(agent_service_router)
 app.include_router(members_router)
 app.include_router(hr_workflow_router)
+app.include_router(projects_router)
 app.include_router(rfq_router)
 app.include_router(quotations_router)
 app.include_router(inventory_router)

@@ -1,7 +1,7 @@
 import { NOVA_MODULE_TITLES } from "./i18n/common.js";
 import { NOVA_COMMON_TRANSLATIONS } from "./i18n/common.js";
 import { useEffect, useMemo, useState } from "react";
-import { getSuppliers, updateSupplier, createSupplier, deactivateSupplier, reactivateSupplier, getSupplierContacts, createSupplierContact, updateSupplierContact, reviewSupplierBankDetails } from "./services/api";
+import { getSuppliers, updateSupplier, createSupplier, deactivateSupplier, reactivateSupplier, getSupplierContacts, createSupplierContact, updateSupplierContact, reviewSupplierBankDetails, getSupplierDocuments, uploadSupplierDocument, getSupplierDocumentFile, deactivateSupplierDocument } from "./services/api";
 import { RefreshCw, Search, Plus, Trash2, ChevronDown } from "lucide-react";
 import SupplierCategoriesPanel from "./SupplierCategoriesPanel";
 import AISmartSearch, { matchesSmartFilters } from "./AISmartSearch";
@@ -10,17 +10,17 @@ const copy = {
   ar: {
     save:"حفظ", new:"جديد", del:"حذف", tabs:["المورد","المشتريات","الفاتورة","عام","خيارات"],
     groups:[["الإجراءات",["الموردون الموقوفون","جهات الاتصال","أوامر الشراء","الفواتير","بحث الموردين"]]],
-    all:"كل الموردين",view:"عرضي",filter:"تصفية",account:"حساب المورد",name:"الاسم",org:"رقم المؤسسة",hold:"إيقاف المورد",phone:"الهاتف",email:"البريد الإلكتروني",country:"الدولة",address:"العنوان",contacts:"جهات الاتصال",loading:"جارٍ تحميل الموردين...",empty:"لا يوجد موردون.",noCode:"—",note:"بيانات الحساب البنكي لا تُعد موثقة إلا بعد مراجعتها واعتمادها.",notReady:"هذه العملية غير مفعّلة بعد.",bankUnverified:"غير موثق",bankVerified:"تم التحقق",bankRejected:"مرفوض",verifyBank:"اعتماد البيانات البنكية",rejectBank:"رفض البيانات البنكية",bankReviewReason:"سبب الرفض",bankReviewSaved:"تم تحديث حالة التحقق البنكي.",bankMakerChecker:"يجب أن يراجع البيانات شخص مختلف عن الشخص الذي أدخلها.",bankUpdatedAt:"آخر تعديل للبيانات البنكية"
+    all:"كل الموردين",view:"عرضي",filter:"تصفية",account:"حساب المورد",name:"الاسم",org:"رقم المؤسسة",hold:"إيقاف المورد",phone:"الهاتف",email:"البريد الإلكتروني",country:"الدولة",address:"العنوان",contacts:"جهات الاتصال",loading:"جارٍ تحميل الموردين...",empty:"لا يوجد موردون.",noCode:"—",note:"بيانات الحساب البنكي لا تُعد موثقة إلا بعد مراجعتها واعتمادها.",notReady:"هذه العملية غير مفعّلة بعد.",bankUnverified:"غير موثق",bankVerified:"تم التحقق",bankRejected:"مرفوض",verifyBank:"اعتماد البيانات البنكية",rejectBank:"رفض البيانات البنكية",bankReviewReason:"سبب الرفض",bankReviewSaved:"تم تحديث حالة التحقق البنكي.",bankMakerChecker:"يجب أن يراجع البيانات شخص مختلف عن الشخص الذي أدخلها.",bankUpdatedAt:"آخر تعديل للبيانات البنكية",documents:"مستندات المورد",documentType:"نوع المستند",bankEvidence:"إثبات بنكي",certificate:"شهادة",taxDocument:"مستند ضريبي",tradeLicense:"رخصة تجارية",qualityCertificate:"شهادة جودة",otherDocument:"أخرى",expiresOn:"تاريخ الانتهاء",documentNotes:"ملاحظات المستند",chooseFile:"اختر ملفاً",uploadDocument:"رفع المستند",downloadDocument:"تنزيل",deactivateDocument:"أرشفة",documentEmpty:"لا توجد مستندات مرفقة.",documentUploaded:"تم رفع المستند.",documentArchived:"تمت أرشفة المستند.",documentsLoading:"جارٍ تحميل المستندات..."
   },
   en: {
     save:"Save",new:"New",del:"Delete",tabs:["Vendor","Procurement","Invoice","General","Options"],
     groups:[["Actions",["On-hold vendors","Contacts","Purchase orders","Invoices","Search vendors"]]],
-    all:"All vendors",view:"My view",filter:"Filter",account:"Vendor account",name:"Name",org:"Organization number",hold:"Vendor hold",phone:"Phone",email:"Email",country:"Country",address:"Address",contacts:"Contacts",loading:"Loading vendors...",empty:"No vendors found.",noCode:"—",note:"Bank details are not verified until reviewed and approved.",notReady:"This operation is not enabled yet.",bankUnverified:"Unverified",bankVerified:"Verified",bankRejected:"Rejected",verifyBank:"Verify bank details",rejectBank:"Reject bank details",bankReviewReason:"Rejection reason",bankReviewSaved:"Bank verification status updated.",bankMakerChecker:"A different user must review bank details from the user who entered them.",bankUpdatedAt:"Bank details last updated"
+    all:"All vendors",view:"My view",filter:"Filter",account:"Vendor account",name:"Name",org:"Organization number",hold:"Vendor hold",phone:"Phone",email:"Email",country:"Country",address:"Address",contacts:"Contacts",loading:"Loading vendors...",empty:"No vendors found.",noCode:"—",note:"Bank details are not verified until reviewed and approved.",notReady:"This operation is not enabled yet.",bankUnverified:"Unverified",bankVerified:"Verified",bankRejected:"Rejected",verifyBank:"Verify bank details",rejectBank:"Reject bank details",bankReviewReason:"Rejection reason",bankReviewSaved:"Bank verification status updated.",bankMakerChecker:"A different user must review bank details from the user who entered them.",bankUpdatedAt:"Bank details last updated",documents:"Supplier documents",documentType:"Document type",bankEvidence:"Bank evidence",certificate:"Certificate",taxDocument:"Tax document",tradeLicense:"Trade license",qualityCertificate:"Quality certificate",otherDocument:"Other",expiresOn:"Expiry date",documentNotes:"Document notes",chooseFile:"Choose file",uploadDocument:"Upload document",downloadDocument:"Download",deactivateDocument:"Archive",documentEmpty:"No documents attached.",documentUploaded:"Document uploaded.",documentArchived:"Document archived.",documentsLoading:"Loading documents..."
   },
   fr: {
     save:"Enregistrer",new:"Nouveau",del:"Supprimer",tabs:["Fournisseur","Achats","Facture","Général","Options"],
     groups:[["Actions",["Fournisseurs bloqués","Contacts","Bons de commande","Factures","Rechercher fournisseurs"]]],
-    all:"Tous les fournisseurs",view:"Ma vue",filter:"Filtrer",account:"Compte fournisseur",name:"Nom",org:"Numéro d’organisation",hold:"Blocage fournisseur",phone:"Téléphone",email:"E-mail",country:"Pays",address:"Adresse",contacts:"Contacts",loading:"Chargement des fournisseurs...",empty:"Aucun fournisseur.",noCode:"—",note:"Les coordonnées bancaires ne sont pas vérifiées avant examen et approbation.",notReady:"Cette opération n’est pas encore activée.",bankUnverified:"Non vérifié",bankVerified:"Vérifié",bankRejected:"Rejeté",verifyBank:"Vérifier les coordonnées bancaires",rejectBank:"Rejeter les coordonnées bancaires",bankReviewReason:"Motif du rejet",bankReviewSaved:"Statut de vérification bancaire mis à jour.",bankMakerChecker:"Une autre personne doit vérifier les coordonnées saisies.",bankUpdatedAt:"Dernière modification des coordonnées bancaires"
+    all:"Tous les fournisseurs",view:"Ma vue",filter:"Filtrer",account:"Compte fournisseur",name:"Nom",org:"Numéro d’organisation",hold:"Blocage fournisseur",phone:"Téléphone",email:"E-mail",country:"Pays",address:"Adresse",contacts:"Contacts",loading:"Chargement des fournisseurs...",empty:"Aucun fournisseur.",noCode:"—",note:"Les coordonnées bancaires ne sont pas vérifiées avant examen et approbation.",notReady:"Cette opération n’est pas encore activée.",bankUnverified:"Non vérifié",bankVerified:"Vérifié",bankRejected:"Rejeté",verifyBank:"Vérifier les coordonnées bancaires",rejectBank:"Rejeter les coordonnées bancaires",bankReviewReason:"Motif du rejet",bankReviewSaved:"Statut de vérification bancaire mis à jour.",bankMakerChecker:"Une autre personne doit vérifier les coordonnées saisies.",bankUpdatedAt:"Dernière modification des coordonnées bancaires",documents:"Documents fournisseur",documentType:"Type de document",bankEvidence:"Justificatif bancaire",certificate:"Certificat",taxDocument:"Document fiscal",tradeLicense:"Licence commerciale",qualityCertificate:"Certificat qualité",otherDocument:"Autre",expiresOn:"Date d’expiration",documentNotes:"Notes du document",chooseFile:"Choisir un fichier",uploadDocument:"Téléverser le document",downloadDocument:"Télécharger",deactivateDocument:"Archiver",documentEmpty:"Aucun document joint.",documentUploaded:"Document téléversé.",documentArchived:"Document archivé.",documentsLoading:"Chargement des documents..."
   }
 };
 
@@ -47,6 +47,11 @@ export default function VendorsDirectory({ company, language = "en", currentUser
   const emptySupplierDraft = { name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "", legal_name: "", tax_registration_number: "", default_currency: "", payment_terms_days: "", bank_name: "", bank_account_holder: "", bank_iban_last4: "", bank_swift_bic: "", certification_reference: "", certification_expiry_date: "" };
   const [newDraft, setNewDraft] = useState(emptySupplierDraft);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [supplierDocuments, setSupplierDocuments] = useState([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentSaving, setDocumentSaving] = useState(false);
+  const [documentDraft, setDocumentDraft] = useState({ document_type: "bank_evidence", expires_on: "", notes: "", file: null });
   const [contacts, setContacts] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(false);
   const [contactDraft, setContactDraft] = useState({ name: "", job_title: "", email: "", phone: "", whatsapp: "", is_primary: false });
@@ -70,6 +75,21 @@ export default function VendorsDirectory({ company, language = "en", currentUser
   }
 
   useEffect(() => { load(); }, [company?.id, view]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!company?.id || !detail?.id) {
+      setSupplierDocuments([]);
+      return () => { cancelled = true; };
+    }
+    setDocumentsLoading(true);
+    getSupplierDocuments(company.id, detail.id)
+      .then(data => { if (!cancelled) setSupplierDocuments(Array.isArray(data) ? data : []); })
+      .catch(err => { if (!cancelled) setError(err.message || t.notReady); })
+      .finally(() => { if (!cancelled) setDocumentsLoading(false); });
+    return () => { cancelled = true; };
+  }, [company?.id, detail?.id]);
+
   useEffect(() => {
     try { localStorage.setItem("nova-vendor-filters", JSON.stringify(advancedFilters)); } catch {}
   }, [advancedFilters]);

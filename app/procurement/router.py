@@ -185,8 +185,8 @@ def _start_purchase_request_approval(db: Session, request: PurchaseRequest, item
 def _decide_purchase_request_step(db: Session, request: PurchaseRequest, user: User, membership: CompanyMembership, decision: str, comment: str | None = None) -> None:
     if request.status != "pending_approval":
         raise HTTPException(409, "Purchase request is not awaiting matrix approval")
-    if request.requested_by == user.id:
-        raise HTTPException(403, "The requester cannot approve or reject their own purchase request")
+    if request.requested_by == user.id and membership.role != "company_admin":
+        raise HTTPException(403, "Only a company administrator may override the self-approval restriction")
     steps = list(db.scalars(select(PurchaseRequestApprovalStep).where(
         PurchaseRequestApprovalStep.company_id == request.company_id,
         PurchaseRequestApprovalStep.purchase_request_id == request.id,
@@ -1030,8 +1030,8 @@ def approve_purchase_request(company_id: str, request_id: str, db: Session = Dep
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
-    if request.requested_by == user.id:
-        raise HTTPException(status_code=403, detail="The requester cannot approve their own purchase request")
+    if request.requested_by == user.id and membership.role != "company_admin":
+        raise HTTPException(status_code=403, detail="Only a company administrator may override the self-approval restriction")
     if request.status == "pending_approval":
         _decide_purchase_request_step(db, request, user, membership, "approved")
     elif request.status == "submitted":
@@ -1055,8 +1055,8 @@ def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseR
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
-    if request.requested_by == user.id:
-        raise HTTPException(status_code=403, detail="The requester cannot reject their own purchase request")
+    if request.requested_by == user.id and membership.role != "company_admin":
+        raise HTTPException(status_code=403, detail="Only a company administrator may override the self-approval restriction")
     if request.status == "pending_approval":
         _decide_purchase_request_step(db, request, user, membership, "rejected", reason)
     elif request.status == "submitted":

@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy import event
 from sqlalchemy.orm import Mapped, mapped_column
@@ -923,6 +924,21 @@ class SupplierCategoryLink(Base):
     supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     category_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
+@event.listens_for(SupplierCategoryLink, "before_insert")
+def _inherit_supplier_category_company_id(mapper, connection, target):
+    """Derive category-link tenancy from its supplier and reject mismatches."""
+    company_id = connection.execute(
+        text("SELECT company_id FROM procurement_suppliers WHERE id = :id"),
+        {"id": target.supplier_id},
+    ).scalar_one_or_none()
+    if not company_id:
+        raise ValueError("Supplier does not exist")
+    if target.company_id is None:
+        target.company_id = company_id
+    elif target.company_id != company_id:
+        raise ValueError("Supplier category link company mismatch")
 
 
 class RFQAgentRun(Base):

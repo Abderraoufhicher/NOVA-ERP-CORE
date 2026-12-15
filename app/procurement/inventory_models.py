@@ -491,6 +491,21 @@ class ManualInventoryReceiptLine(Base):
     notes: Mapped[str | None] = mapped_column(Text)
 
 
+@event.listens_for(ManualInventoryReceiptLine, "before_insert")
+def _inherit_manual_receipt_company_id(mapper, connection, target):
+    """Derive tenant ownership from the parent receipt; reject mismatches."""
+    row = connection.execute(
+        text("SELECT company_id FROM manual_inventory_receipts WHERE id = :id"),
+        {"id": target.receipt_id},
+    ).scalar_one_or_none()
+    if not row:
+        raise ValueError("Manual inventory receipt does not exist")
+    if target.company_id is None:
+        target.company_id = row
+    elif target.company_id != row:
+        raise ValueError("Manual inventory receipt line company mismatch")
+
+
 @event.listens_for(Session, "before_flush")
 def _assign_default_inventory_bins(session, flush_context, instances):
     """Attach legacy ORM inventory writes to a safe active default bin."""

@@ -25,6 +25,15 @@ from app.company_registration import router as company_registration_router
 from app.token_router import router as token_router
 from app.procurement.router import router as procurement_router
 from app.procurement.project_management import router as project_management_router
+from app.procurement.project_finance import (
+    router as project_finance_router,
+    reports_router as project_finance_reports_router,
+)
+from app.procurement.project_material_requests import (
+    router as project_material_requests_router,
+    policy_router as project_material_policy_router,
+    inbox_router as project_material_inbox_router,
+)
 from app.procurement.agent_service import router as agent_service_router
 from app.procurement.members import router as members_router
 from app.procurement.hr_workflow import router as hr_workflow_router
@@ -193,6 +202,11 @@ app.include_router(token_router)
 # Procurement
 app.include_router(procurement_router)
 app.include_router(project_management_router)
+app.include_router(project_finance_router)
+app.include_router(project_finance_reports_router)
+app.include_router(project_material_requests_router)
+app.include_router(project_material_policy_router)
+app.include_router(project_material_inbox_router)
 app.include_router(agent_service_router)
 app.include_router(members_router)
 app.include_router(hr_workflow_router)

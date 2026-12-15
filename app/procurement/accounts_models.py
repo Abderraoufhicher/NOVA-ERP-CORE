@@ -129,10 +129,7 @@ class AccountsInvoiceLine(Base):
         UniqueConstraint("invoice_id", "manual_purchase_order_item_id", name="uq_invoice_line_manual_po_line"),
         UniqueConstraint("company_id", "invoice_id", "id", name="uq_accounts_invoice_line_company_invoice_id"),
         CheckConstraint(
-            "((purchase_order_id IS NOT NULL AND purchase_order_item_id IS NOT NULL "
-            "AND manual_purchase_order_id IS NULL AND manual_purchase_order_item_id IS NULL) "
-            "OR (purchase_order_id IS NULL AND purchase_order_item_id IS NULL "
-            "AND manual_purchase_order_id IS NOT NULL AND manual_purchase_order_item_id IS NOT NULL))",
+            "NOT (purchase_order_id IS NOT NULL AND manual_purchase_order_id IS NOT NULL)",
             name="ck_accounts_invoice_line_exactly_one_po_source",
         ),
         ForeignKeyConstraint(

@@ -41,12 +41,19 @@ def upgrade():
     deferred_constraints = []
     for table in tables:
         for constraint in list(table.foreign_key_constraints):
-            missing_targets = {
-                element.column.table.name
-                for element in constraint.elements
-                if element.column.table.name not in existing_names
-                and element.column.table.name not in selected_names
-            }
+            missing_targets = set()
+            for element in constraint.elements:
+                target_table = element.column.table.name
+                target_column = element.column.name
+                if target_table not in existing_names and target_table not in selected_names:
+                    missing_targets.add(target_table)
+                    continue
+                if target_table in existing_names and target_table not in selected_names:
+                    target_columns = {
+                        column["name"] for column in inspect(bind).get_columns(target_table)
+                    }
+                    if target_column not in target_columns:
+                        missing_targets.add(f"{target_table}.{target_column}")
             if missing_targets:
                 table.constraints.remove(constraint)
                 deferred_constraints.append((table, constraint))

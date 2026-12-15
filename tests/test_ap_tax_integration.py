@@ -3667,3 +3667,14 @@ def test_cheque_execution_integrity_error_only_maps_duplicate_cheque_number():
     assert accounts._is_cheque_number_unique_violation(duplicate) is True
     assert accounts._is_cheque_number_unique_violation(unrelated) is False
 
+def test_company_full_viewer_can_read_cheque_request_history(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    monkeypatch.setattr(
+        accounts,
+        "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_full_viewer"),
+    )
+
+    result = accounts.list_cheque_requests(c["company"].id, c["db"], c["maker"])
+
+    assert result == []

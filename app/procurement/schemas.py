@@ -87,7 +87,7 @@ class SupplierCreate(BaseModel):
         value = value.strip().upper() if value else None
         return value or None
 
-    @field_validator("default_currency", "bank_swift_bic")
+    @field_validator("default_currency", "bank_swift_bic", mode="before")
     @classmethod
     def uppercase_supplier_codes(cls, value):
         value = value.strip().upper() if value else None
@@ -137,7 +137,7 @@ class SupplierUpdate(BaseModel):
         value = value.strip().upper() if value else None
         return value or None
 
-    @field_validator("default_currency", "bank_swift_bic")
+    @field_validator("default_currency", "bank_swift_bic", mode="before")
     @classmethod
     def uppercase_updated_supplier_codes(cls, value):
         value = value.strip().upper() if value else None

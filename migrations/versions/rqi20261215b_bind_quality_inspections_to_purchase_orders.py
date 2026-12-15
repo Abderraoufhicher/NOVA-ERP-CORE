@@ -5,7 +5,7 @@ import sqlalchemy as sa
 
 
 revision = "rqi20261215b"
-down_revision = "sup20261215b"
+down_revision = ("bvr20261215a", "sup20261215b")
 branch_labels = None
 depends_on = None
 

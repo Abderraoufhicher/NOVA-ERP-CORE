@@ -85,8 +85,11 @@ export default function VendorsDirectory({ company, language = "en", currentUser
     let cancelled = false;
     if (!company?.id || !detail?.id) {
       setSupplierDocuments([]);
+      setDocumentsLoading(false);
       return () => { cancelled = true; };
     }
+    setSupplierDocuments([]);
+    setDocumentDraft({ document_type: "bank_evidence", expires_on: "", notes: "", file: null });
     setDocumentsLoading(true);
     getSupplierDocuments(company.id, detail.id)
       .then(data => { if (!cancelled) setSupplierDocuments(Array.isArray(data) ? data : []); })
@@ -119,7 +122,7 @@ export default function VendorsDirectory({ company, language = "en", currentUser
 
   async function uploadDocument(event) {
     event.preventDefault();
-    if (!company?.id || !detail?.id || !documentDraft.file || documentSaving) return;
+    if (!company?.id || !detail?.id || detail.is_active === false || !documentDraft.file || documentSaving) return;
     if (documentDraft.file.size > 10 * 1024 * 1024) { setError(t.documentMaxSize); return; }
     const form = event.currentTarget;
     setDocumentSaving(true); setError(""); setNotice("");
@@ -435,7 +438,7 @@ export default function VendorsDirectory({ company, language = "en", currentUser
 
         <section className="nv-command" style={{marginTop:12,display:"block"}}>
           <strong>{t.documents}</strong>
-          <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
+          {detail.is_active !== false && <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
             <select aria-label={t.documentType} value={documentDraft.document_type} onChange={e=>setDocumentDraft(v=>({...v,document_type:e.target.value}))}>
               <option value="bank_evidence">{t.bankEvidence}</option>
               <option value="certificate">{t.certificate}</option>
@@ -448,7 +451,7 @@ export default function VendorsDirectory({ company, language = "en", currentUser
             <input type="text" maxLength={1000} aria-label={t.documentNotes} placeholder={t.documentNotes} value={documentDraft.notes} onChange={e=>setDocumentDraft(v=>({...v,notes:e.target.value}))}/>
             <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-label={t.chooseFile} onChange={e=>setDocumentDraft(v=>({...v,file:e.target.files?.[0]||null}))} required/>
             <button type="submit" disabled={documentSaving || !documentDraft.file}>{documentSaving ? "…" : t.uploadDocument}</button>
-          </form>
+          </form>}
           {documentsLoading ? <p>{t.documentsLoading}</p> : supplierDocuments.length === 0 ? <p>{t.documentEmpty}</p> : supplierDocuments.map(doc => (
             <div key={doc.id} className="nv-command" style={{justifyContent:"space-between",marginTop:6}}>
               <span>

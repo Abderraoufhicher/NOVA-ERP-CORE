@@ -29,6 +29,16 @@ request approval data; export first.
 from alembic import op
 import sqlalchemy as sa
 
+def _index_name(table, column):
+    """PostgreSQL identifiers cap at 63 chars; long table+column
+    pairs (e.g. manual PO source request) get a hash suffix."""
+    name = f"ix_{table}_{column}"
+    if len(name) <= 63:
+        return name
+    from hashlib import sha1
+    return name[:54] + "_" + sha1(name.encode()).hexdigest()[:8]
+
+
 
 revision = "pm20261215b"
 down_revision = "pm20261215a"
@@ -231,7 +241,7 @@ def _add_columns(bind):
                     *args, nullable=nullable,
                     server_default=default))
         for name, _t, _n, _d, _f in specs:
-            index = f"ix_{table}_{name}"
+            index = _index_name(table, name)
             if name.endswith("_id") and index not in \
                     _constraint_names(bind, table):
                 op.create_index(index, table, [name])
@@ -552,7 +562,7 @@ def _create_new_tables(bind):
             if column["name"].endswith("_id") or \
                     column["name"] in ("status", "is_active",
                                        "department", "created_at"):
-                index = f"ix_{table}_{column['name']}"
+                index = _index_name(table, column["name"])
                 if index not in _constraint_names(bind, table):
                     op.create_index(index, table, [column["name"]])
 

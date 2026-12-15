@@ -14,6 +14,16 @@ labour data; export first.
 from alembic import op
 import sqlalchemy as sa
 
+def _index_name(table, column):
+    """PostgreSQL identifiers cap at 63 chars; long table+column
+    pairs (e.g. manual PO source request) get a hash suffix."""
+    name = f"ix_{table}_{column}"
+    if len(name) <= 63:
+        return name
+    from hashlib import sha1
+    return name[:54] + "_" + sha1(name.encode()).hexdigest()[:8]
+
+
 revision = "pm20261215c"
 down_revision = "pm20261215b"
 branch_labels = None
@@ -261,7 +271,7 @@ def _create_tables(bind):
         for column in sa.inspect(bind).get_columns(table):
             if column["name"].endswith("_id") or column["name"] in (
                     "status", "category", "expense_date", "work_date"):
-                index = f"ix_{table}_{column['name']}"
+                index = _index_name(table, column["name"])
                 if index not in existing:
                     op.create_index(index, table, [column["name"]])
 

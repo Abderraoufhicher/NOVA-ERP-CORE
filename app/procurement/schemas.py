@@ -166,6 +166,8 @@ class SupplierOut(BaseModel):
     bank_iban_last4: str | None
     bank_swift_bic: str | None
     bank_verification_status: str
+    bank_details_updated_by: int | None
+    bank_details_updated_at: datetime | None
     bank_reviewed_at: datetime | None
     bank_reviewed_by: int | None
     bank_verification_note: str | None

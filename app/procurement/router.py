@@ -185,8 +185,8 @@ def _start_purchase_request_approval(db: Session, request: PurchaseRequest, item
 def _decide_purchase_request_step(db: Session, request: PurchaseRequest, user: User, membership: CompanyMembership, decision: str, comment: str | None = None) -> None:
     if request.status != "pending_approval":
         raise HTTPException(409, "Purchase request is not awaiting matrix approval")
-    if request.requested_by == user.id and membership.role != "company_admin":
-        raise HTTPException(403, "Only a company administrator may override the self-approval restriction")
+    if request.requested_by == user.id:
+        raise HTTPException(403, "The requester cannot approve or reject their own purchase request")
     steps = list(db.scalars(select(PurchaseRequestApprovalStep).where(
         PurchaseRequestApprovalStep.company_id == request.company_id,
         PurchaseRequestApprovalStep.purchase_request_id == request.id,

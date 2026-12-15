@@ -390,8 +390,10 @@ def downgrade():
             "procurement_suppliers",
             type_="unique",
         )
+    # Keep the invoice/installment composite key: the existing
+    # accounts_installment_payments FK still references (invoice_id, id).
+    # Dropping this key would make the rollback fail and weaken the schema.
     for table, columns, name in (
-        ("accounts_installments", ("invoice_id", "id"), "uq_accounts_installment_invoice_id"),
         ("accounts_invoices", ("company_id", "id"), "uq_accounts_invoice_company_id"),
         ("procurement_purchase_orders", ("company_id", "id"), "uq_po_company_id"),
         ("procurement_manual_purchase_orders", ("company_id", "id"), "uq_manual_po_company_id"),

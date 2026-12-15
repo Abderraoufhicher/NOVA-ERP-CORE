@@ -151,7 +151,11 @@ def _preflight_company_links(bind, tables):
 
 def _ensure_unique(bind, table, columns, name):
     if table in _tables(bind) and not _has_unique(bind, table, columns):
-        op.create_unique_constraint(name, table, list(columns))
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table(table) as batch_op:
+                batch_op.create_unique_constraint(name, list(columns))
+        else:
+            op.create_unique_constraint(name, table, list(columns))
 
 
 def _ensure_fk(bind, table, name, local_columns, remote_table, remote_columns):
@@ -160,14 +164,17 @@ def _ensure_fk(bind, table, name, local_columns, remote_table, remote_columns):
         and remote_table in _tables(bind)
         and not _has_fk(bind, table, name)
     ):
-        op.create_foreign_key(
-            name,
-            table,
-            remote_table,
-            list(local_columns),
-            list(remote_columns),
-            ondelete="RESTRICT",
-        )
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table(table) as batch_op:
+                batch_op.create_foreign_key(
+                    name, remote_table, list(local_columns),
+                    list(remote_columns), ondelete="RESTRICT"
+                )
+        else:
+            op.create_foreign_key(
+                name, table, remote_table, list(local_columns),
+                list(remote_columns), ondelete="RESTRICT"
+            )
 
 
 def upgrade():

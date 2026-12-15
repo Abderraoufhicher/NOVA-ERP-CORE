@@ -1002,50 +1002,54 @@ def submit_purchase_request(company_id: str, request_id: str, db: Session = Depe
         raise HTTPException(status_code=403, detail="You can only submit your own purchase requests")
     if request.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft purchase requests can be submitted")
-    request.status = "submitted"
+    items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
     request.reviewed_by = None
     request.reviewed_at = None
     request.rejection_reason = None
+    _start_purchase_request_approval(db, request, items)
     db.commit()
     db.refresh(request)
-    items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return _purchase_request_response(db, request)
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/approve", response_model=PurchaseRequestOut)
 def approve_purchase_request(company_id: str, request_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
+    membership = require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
-    if request.status != "submitted":
-        raise HTTPException(status_code=409, detail="Only submitted requests can be approved")
-    request.status = "approved"
-    request.reviewed_by = user.id
-    request.reviewed_at = datetime.now(timezone.utc)
-    request.rejection_reason = None
+    if request.status == "pending_approval":
+        _decide_purchase_request_step(db, request, user, membership, "approved")
+    elif request.status == "submitted":
+        request.status = "approved"
+        request.reviewed_by = user.id
+        request.reviewed_at = datetime.now(timezone.utc)
+        request.rejection_reason = None
+    else:
+        raise HTTPException(status_code=409, detail="Purchase request is not awaiting approval")
     db.commit()
     db.refresh(request)
-    items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return _purchase_request_response(db, request)
 
 
 @router.post("/companies/{company_id}/purchase-requests/{request_id}/reject", response_model=PurchaseRequestOut)
 def reject_purchase_request(company_id: str, request_id: str, payload: PurchaseRequestDecision, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
+    membership = require_membership(company_id, db, user, allowed_roles=("company_admin", "procurement_manager"))
     reason = (payload.reason or "").strip()
     if len(reason) < 3:
         raise HTTPException(status_code=422, detail="A rejection reason of at least 3 characters is required")
     request = db.scalar(select(PurchaseRequest).where(PurchaseRequest.id == request_id, PurchaseRequest.company_id == company_id).with_for_update())
     if request is None:
         raise HTTPException(status_code=404, detail="Purchase request not found")
-    if request.status != "submitted":
-        raise HTTPException(status_code=409, detail="Only submitted requests can be rejected")
-    request.status = "rejected"
-    request.reviewed_by = user.id
-    request.reviewed_at = datetime.now(timezone.utc)
-    request.rejection_reason = reason
+    if request.status == "pending_approval":
+        _decide_purchase_request_step(db, request, user, membership, "rejected", reason)
+    elif request.status == "submitted":
+        request.status = "rejected"
+        request.reviewed_by = user.id
+        request.reviewed_at = datetime.now(timezone.utc)
+        request.rejection_reason = reason
+    else:
+        raise HTTPException(status_code=409, detail="Purchase request is not awaiting approval")
     db.commit()
     db.refresh(request)
-    items = list(db.scalars(select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == request.id)).all())
-    return PurchaseRequestOut(id=request.id, company_id=request.company_id, request_number=request.request_number, requested_by=request.requested_by, department=request.department, description=request.description, priority=request.priority, status=request.status, required_date=request.required_date, created_at=request.created_at, reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at, rejection_reason=request.rejection_reason, items=[PurchaseRequestItemOut.model_validate(item) for item in items])
+    return _purchase_request_response(db, request)

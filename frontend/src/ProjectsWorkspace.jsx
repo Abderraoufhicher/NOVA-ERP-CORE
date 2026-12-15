@@ -97,8 +97,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
   }, [companyId, selectedId]);
 
   const selected = projects.find((project) => project.id === selectedId);
-  const myProjectRole = teamMembers.find((member) => member.membership_id === members.find((m) => m.user_id === window?.__novaUserId)?.id)?.project_role;
-  const canManageProject = canManage || myProjectRole === "project_manager";
+  const canManageProject = canManage;
 
   async function submitProject(event) {
     event.preventDefault();

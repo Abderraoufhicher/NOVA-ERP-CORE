@@ -343,6 +343,21 @@ class InventoryMovement(Base):
             name="fk_inventory_movement_manual_receipt_line_item",
             ondelete="RESTRICT",
         ),
+        # Batch 3: project allocation of a movement (issue/return/
+        # reservation/project transfer). Composite FKs keep it
+        # tenant-safe; legacy movements have no project.
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_inventory_movement_company_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "phase_id"],
+            ["project_phases.company_id", "project_phases.id"],
+            name="fk_inventory_movement_company_phase",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -362,6 +377,18 @@ class InventoryMovement(Base):
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False
     )
+    # Batch 3 project allocation + valuation snapshot. unit_cost /
+    # total_value mirror the WAC cost transaction for issue/return;
+    # for project-to-project transfers (no physical/valuation-pool
+    # change) they record the WAC value moved between projects.
+    # counts_toward_actual is explicit: material already invoiced to
+    # the project via AP must not be charged again on issue.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    phase_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    total_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    counts_toward_actual: Mapped[bool] = mapped_column(
+        default=False, server_default="false", nullable=False)
     reference_type: Mapped[str | None] = mapped_column(String(40))
     reference_id: Mapped[str | None] = mapped_column(String(36), index=True)
     notes: Mapped[str | None] = mapped_column(Text)

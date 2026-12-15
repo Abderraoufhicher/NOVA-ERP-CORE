@@ -29,8 +29,9 @@ from app.db import get_db
 from app.enterprise_foundation import notify
 from app.models import User
 from app.procurement.enterprise_projects import (
-    PROJECT_MANAGE_ROLES, SCOPED_ROLES, _access, _commit, _d,
-    _event, _get_project, _is_assigned, _project_out, _s,
+    NO_FINANCIALS_ROLES, PROJECT_MANAGE_ROLES, SCOPED_ROLES, _access,
+    _commit, _d, _event, _get_project, _is_assigned,
+    _notify_project, _project_out, _s,
 )
 from app.procurement.hr_workflow import EmployeeProfile
 from app.procurement.models import CompanyMembership
@@ -998,6 +999,13 @@ def update_milestone(company_id: str, project_id: str, milestone_id: str,
            f"({', '.join(sorted(fields))})",
            details={"milestone_id": row.id, "fields": sorted(fields),
                     "status": row.status})
+    if "status" in fields and row.status in ("achieved", "missed"):
+        _notify_project(
+            db, company_id, project, type="project_milestone",
+            title=f"Milestone {row.status} on {project.project_code}",
+            body=row.name,
+            dedupe_suffix=f"milestone:{row.id}:{row.status}",
+            exclude_user_id=user.id)
     _commit(db, "Milestone conflict")
     db.refresh(row)
     return _milestone_out(db, row)
@@ -1030,6 +1038,7 @@ def project_plan(company_id: str, project_id: str,
                  user: User = Depends(get_current_user),
                  db: Session = Depends(get_db)):
     _membership, project = _read_project(db, company_id, project_id, user)
+    _no_financials = _membership.role in NO_FINANCIALS_ROLES
     phases = db.scalars(select(ProjectPhase).where(
         ProjectPhase.company_id == company_id,
         ProjectPhase.project_id == project_id)
@@ -1053,8 +1062,11 @@ def project_plan(company_id: str, project_id: str,
         "milestones": [_milestone_out(db, m) for m in milestones],
         "weighted_progress_percent": weighted,
         "phase_weight_total_percent": _s(weight_total),
-        "phase_budget_total": _s(budget_total),
-        "approved_budget": _s(project.approved_budget),
+        "phase_budget_total": (None if _no_financials
+                               else _s(budget_total)),
+        "approved_budget": (None if _no_financials
+                            else _s(project.approved_budget)),
+        "financials_restricted": _no_financials,
         "currency": project.currency,
     }
 

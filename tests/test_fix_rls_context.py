@@ -227,6 +227,26 @@ def test_migration_table_list_matches_models():
         assert "FORCE ROW LEVEL SECURITY" in mfg_source
         assert "tenant_isolation" in mfg_source
         mfg_modules.append(mfg)
+    # Project Management batches 1-3 (pm20261215a/b/c) likewise.
+    pm_modules = []
+    for filename, down in (
+            ("pm20261215a_project_management_core.py", "cs20261213a"),
+            ("pm20261215b_project_material_requests.py", "pm20261215a"),
+            ("pm20261215c_project_finance.py", "pm20261215b")):
+        pm_path = (
+            Path(__file__).resolve().parents[1]
+            / "migrations" / "versions" / filename
+        )
+        spec_pm = importlib.util.spec_from_file_location(
+            f"pm_migration_{down}", pm_path)
+        pm = importlib.util.module_from_spec(spec_pm)
+        spec_pm.loader.exec_module(pm)
+        assert pm.down_revision == down
+        pm_source = pm_path.read_text()
+        assert "ENABLE ROW LEVEL SECURITY" in pm_source
+        assert "FORCE ROW LEVEL SECURITY" in pm_source
+        assert "tenant_isolation" in pm_source
+        pm_modules.append(pm)
     model_tables = {
         name for name, table in Base.metadata.tables.items()
         if "company_id" in table.c
@@ -245,6 +265,9 @@ def test_migration_table_list_matches_models():
         | set(mfg_modules[1].NEW_TABLES)
         | set(mfg_modules[2].NEW_TABLES)
         | set(mfg_modules[3].NEW_TABLES)
+        | set(pm_modules[0].NEW_TABLES)
+        | set(pm_modules[1].RLS_TABLES)
+        | set(pm_modules[2].NEW_TABLES)
     )
     assert covered == model_tables
     # No table is double-covered or listed twice.

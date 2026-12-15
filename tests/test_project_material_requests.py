@@ -710,11 +710,11 @@ def test_migration_and_diagnostics_shape():
         .read_text()
     for name in PMR_TABLES + ("purchase_request_items",):
         assert diagnostics.count(f"('{name}')") == 5, name
-    assert "expect 190 ENABLED_FORCED" in diagnostics
-    assert "pm20261215b" in diagnostics
+    assert "expect 195 ENABLED_FORCED" in diagnostics
+    assert "pm20261215c" in diagnostics
     from alembic.config import Config
     from alembic.script import ScriptDirectory
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "pm20261215b"]
+        "pm20261215c"]

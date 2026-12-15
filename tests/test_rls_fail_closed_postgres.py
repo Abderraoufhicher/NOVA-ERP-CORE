@@ -161,4 +161,4 @@ def test_app_role_has_no_bypass(rls_db):
     # manufacturing (mfg20261213a/b/c) + 12 customer service
     # (cs20261213a) + 8 project management (pm20261215a) + 5
     # project material (pm20261215b) tenant tables, all forced.
-    assert forced == 190
+    assert forced == 195

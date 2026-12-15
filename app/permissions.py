@@ -97,7 +97,8 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "fixed_assets": OPERATE_APPROVE,
         "procurement": READ_APPROVE,
         "sales": READ,
-        "projects": READ,
+        # Batch 3: budget revisions, estimates, expense/labour approval.
+        "projects": OPERATE_APPROVE,
         "inventory": READ,
         "manufacturing": READ,
         "customer_service": READ,
@@ -151,11 +152,15 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         "procurement": READ,
         "sales": READ,
         "inventory": READ,
+        # Batch 3: project expense journals/payments (role-gated in
+        # the router; no project structure access).
+        "projects": OPERATE,
     },
     "accounts_clerk": {
         "finance": OPERATE,
         "fixed_assets": READ,
         "sales": READ,
+        "projects": OPERATE,
     },
     "hr_manager": {
         "hr": OPERATE_APPROVE,
@@ -262,6 +267,9 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     "warehouse_manager": {
         "inventory": OPERATE_APPROVE,
         "procurement": READ,
+        # Batch 3: project material quantities only; financials are
+        # redacted for warehouse roles in the projects routers.
+        "projects": READ,
         # Read + create draft goods-receipt inspections only; the
         # quality router restricts warehouse creation to that type
         # and completion/disposition need quality roles (batch 6).
@@ -270,6 +278,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     },
     "warehouse_user": {
         "inventory": OPERATE,
+        "projects": READ,
         "quality": frozenset({"read", "create"}),
         "manufacturing": READ,
     },

@@ -297,3 +297,83 @@ Migration `pm20261215b` on `pm20261215a`; diagnostics 185 → 190.
 - Remaining for later batches: inventory project issue/return +
   site stock, project expenses/labour, budget revisions/forecast,
   portfolio reports/exports, and all frontend screens.
+
+## 7. Batch 3 (implemented): costs, budgets, materials, expenses, reports
+
+Migration `pm20261215c` on `pm20261215b`; diagnostics 190 -> 195
+tenant tables (5 new: `project_cost_estimates`,
+`project_budget_revisions`, `project_budget_revision_lines`,
+`project_expenses`, `project_labor_entries`, all composite-FK +
+fail-closed RLS). `inventory_movements` gains project/phase
+allocation, valuation snapshot and an explicit
+`counts_toward_actual` flag. No parallel ledger.
+
+- **Cost stages** (never added together): estimated by category
+  (material/labor/subcontract/equipment/other; estimate total syncs
+  `estimated_cost`), budget by category/phase (latest approved
+  revision), committed (open POs, split by PO-line category,
+  subcontract POs included), received (posted receipts at PO
+  prices), invoiced (approved AP, net of withholding), paid
+  (AP payments + expense/labour payments), outstanding,
+  committed_remaining, forecast at completion
+  (actual + committed_remaining), variance, utilization, alerts
+  (80% / over-budget forecast / actual over budget).
+- **Actual, no double counting:** non-overlapping components —
+  approved supplier invoices + approved project expenses *not*
+  linked to an AP invoice + approved labour + net inventory
+  consumption flagged `counts_toward_actual`. Receipts and issues
+  of already-invoiced material are physical stages only (flag off).
+  When posted project-tagged GL expense lines exist they replace
+  the invoiced component and only unposted components are added
+  (`actual_source` labels the basis: `gl_project_tagged` /
+  `components` / `ap_invoiced`). Expense journals are draft GL
+  entries with a project-tagged debit line (posting stays in GL
+  maker-checker); inventory issue journals now tag the expense
+  line with the project. Voiding an expense/labour entry removes
+  it from actuals; posted journals/payments block voiding.
+  Reversed AP payments are excluded from paid; cancelled-remaining
+  PO value is excluded from committed.
+- **Budgets:** initial/increase/decrease/reallocation revisions are
+  full category x phase snapshots with reason, submit, approval by
+  admin/GM/finance (no self-approval except admin), stale-base
+  guard, superseded history, phase budget sync, notifications.
+  Expense/labour approval is gated against remaining budget
+  (budget - actual - committed_remaining); over-remaining needs a
+  GM/finance approver with a recorded override reason. Budget
+  threshold alerts notify manager/team + GM/finance.
+- **Materials:** project reserve/release/partial issue/return via
+  existing stock balances, reservation and quality-hold checks,
+  lot/serial tracking and WAC valuation (`issue_cost`/
+  `return_cost`); project-to-project transfer of unissued site
+  stock at current WAC with both sides recorded (physical stock
+  and valuation pool unchanged). Materials view distinguishes
+  purchased / received / reserved / issued / returned /
+  transferred / site balance / consumed value, with movement
+  history. Engineers/warehouse see quantities only.
+- **Expenses/labour:** category/subcategory/department/phase,
+  date, amount+tax=total, employee-or-supplier payee, project
+  document link + reference, draft->submitted->approved/rejected,
+  journal preparation, payment recording with payment status,
+  void/reversal. Labour is hours x rate with optional payroll-run
+  traceability (allocation, not a second payroll).
+- **Dashboard/reports:** portfolio totals by currency, status
+  counts, over-budget list, upcoming/overdue milestones; project
+  financials with source documents; timeline (events + milestones,
+  milestone achieved/missed notifications). Ten reports
+  (budget_vs_actual, budget_vs_committed, procurement,
+  material_consumption, supplier_invoices, expenses,
+  payments_outstanding, cost_by_category, cost_by_phase,
+  profitability senior-only) with project/status/date/supplier/
+  category/phase/department filters and CSV export.
+- **Permissions:** financial endpoints are role-gated
+  (admin/GM/finance/ops/PM/procurement-manager/accounts/board/
+  auditor); engineers, employees and warehouse roles get
+  quantities/progress with money redacted in dashboard, detail,
+  plan, materials and timeline. Finance/accounts gained projects
+  operate/approve in the matrix for revisions/expense journals but
+  cannot create or directly edit projects.
+- **Gaps:** multi-project AP invoice allocation remains unsupported
+  (single-project lines, Batch 2); expense GL posting requires
+  base currency and a mapped payable system account; labour has no
+  GL journal of its own (payroll allocation); frontend screens are
+  a later batch.

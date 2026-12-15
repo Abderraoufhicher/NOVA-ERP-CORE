@@ -73,8 +73,13 @@ from app.procurement.general_ledger_models import (
     JournalEntry, JournalLine, LedgerAccount,
 )
 from app.procurement.inventory_models import (
-    InventoryReceipt, InventoryReceiptLine, ManualInventoryReceipt,
+    InventoryCostTransaction, InventoryMovement, InventoryReceipt,
+    InventoryReceiptLine, ManualInventoryReceipt,
     ManualInventoryReceiptLine,
+)
+from app.procurement.project_finance_models import (
+    COST_CATEGORIES, ProjectBudgetRevision, ProjectBudgetRevisionLine,
+    ProjectCostEstimate, ProjectExpense, ProjectLaborEntry,
 )
 from app.procurement.manual_purchase_orders import (
     ManualPurchaseOrder, ManualPurchaseOrderItem,
@@ -115,6 +120,36 @@ COST_CENTER_WRITE_ROLES = (
     "operations_manager",
 )
 OPEN_PO_STATUSES = ("issued", "received")
+#: Roles that may see project money. Assigned engineers/employees see
+#: quantities and progress, never financials (Batch 3).
+FINANCIAL_ROLES = (
+    "company_admin", "company_admin_limited", "general_manager",
+    "finance_manager", "operations_manager", "project_manager",
+    "procurement_manager", "accounts_manager", "accounts_clerk",
+    "board_member", "internal_auditor",
+)
+NO_FINANCIALS_ROLES = (
+    "project_engineer", "employee", "warehouse_manager",
+    "warehouse_user")
+
+
+def _cost_category(value):
+    v = str(value or "").strip().lower()
+    if v in COST_CATEGORIES:
+        return v
+    if any(k in v for k in ("subcontract", "contractor")):
+        return "subcontract"
+    if any(k in v for k in ("labour", "labor", "salary", "wage")):
+        return "labor"
+    if any(k in v for k in ("equipment", "rental", "machinery", "plant")):
+        return "equipment"
+    if v:
+        return "material"
+    return "material"
+
+
+def _by_category():
+    return {c: Decimal(0) for c in COST_CATEGORIES}
 
 STAGE_DEFINITIONS = {
     "requested": "Approved purchase requests at estimated line value",
@@ -124,8 +159,14 @@ STAGE_DEFINITIONS = {
     "invoiced": "Approved AP invoices linked directly or via their PO",
     "paid": "AP installment payments excluding reversed (cheque "
             "settlements are payment rows, counted once)",
-    "actual": "Posted project-tagged GL expense lines when any exist, "
-              "otherwise the invoiced stage (see actual_source)",
+    "actual": "Non-overlapping components: approved AP invoices + "
+              "approved project expenses not on an AP invoice + "
+              "approved labour + net inventory consumption charged "
+              "to the project; when posted project-tagged GL expense "
+              "lines exist they replace the invoiced component and "
+              "only unposted components are added (see actual_source). "
+              "Receipts and issues of already-invoiced material are "
+              "physical stages, never added again",
     "committed_remaining": "Open PO value not yet invoiced; budget "
                            "remaining subtracts actual + this, so "
                            "invoiced POs are never double-counted",
@@ -508,6 +549,8 @@ def project_costs(db, company_id, project):
     # Committed / received from both PO tables.
     pos = _project_pos(db, company_id, project.id)
     committed = Decimal(0)
+    committed_by_category = _by_category()
+    po_category = {}
     po_documents = []
     open_po_ids = set()
     for kind, order, items in pos:
@@ -518,6 +561,20 @@ def project_costs(db, company_id, project):
         elif is_open:
             committed += net
             open_po_ids.add(order.id)
+            allocated = Decimal(0)
+            for item in items:
+                value = max(Decimal(0), _d(item.quantity)
+                            - _d(item.cancelled_quantity)) \
+                    * _d(item.unit_price)
+                cat = _cost_category(getattr(item, "category", None))
+                committed_by_category[cat] += value
+                allocated += value
+            # Tax/discount difference lands on material so the
+            # category split always sums to committed.
+            committed_by_category["material"] += net - allocated
+        if items:
+            po_category[order.id] = _cost_category(
+                getattr(items[0], "category", None))
         po_documents.append({
             "id": order.id, "kind": kind, "po_number": order.po_number,
             "supplier_id": order.supplier_id, "status": order.status,
@@ -534,6 +591,7 @@ def project_costs(db, company_id, project):
     # Invoiced / paid from AP.
     invoices = _project_ap_invoices(db, company_id, project.id, pos)
     invoiced = Decimal(0)
+    invoiced_by_category = _by_category()
     invoiced_on_open_pos = Decimal(0)
     invoice_documents = []
     for invoice in invoices:
@@ -541,6 +599,10 @@ def project_costs(db, company_id, project):
             mismatch += 1
         else:
             invoiced += _d(invoice.total_amount)
+            invoiced_by_category[po_category.get(
+                invoice.purchase_order_id
+                or invoice.manual_purchase_order_id, "other")] += \
+                _d(invoice.total_amount)
             if (invoice.purchase_order_id in open_po_ids
                     or invoice.manual_purchase_order_id in open_po_ids):
                 invoiced_on_open_pos += _d(invoice.total_amount)
@@ -581,10 +643,161 @@ def project_costs(db, company_id, project):
             gl_counted += 1
         else:
             mismatch += 1
+    # --- Batch 3 additive components (never double-counted) ---
+    def _journal_posted(entry_id):
+        if not entry_id:
+            return False
+        return db.scalar(select(JournalEntry.status).where(
+            JournalEntry.company_id == company_id,
+            JournalEntry.id == entry_id)) == "posted"
+
+    expenses = db.scalars(select(ProjectExpense).where(
+        ProjectExpense.company_id == company_id,
+        ProjectExpense.project_id == project.id,
+        ProjectExpense.status.in_(
+            ("approved", "pending_post", "posted")))
+        .order_by(ProjectExpense.expense_date)).all()
+    expense_total = Decimal(0)
+    expense_paid = Decimal(0)
+    expense_by_category = _by_category()
+    expense_documents = []
+    for e in expenses:
+        counted = (e.currency == currency and not e.ap_invoice_id
+                   and not _journal_posted(e.journal_entry_id))
+        if e.currency != currency:
+            mismatch += 1
+        elif counted:
+            expense_total += _d(e.total_amount)
+            expense_by_category[e.category] += _d(e.total_amount)
+        if e.currency == currency and not e.ap_invoice_id:
+            expense_paid += _d(e.paid_amount)
+        expense_documents.append({
+            "id": e.id, "expense_number": e.expense_number,
+            "category": e.category, "phase_id": e.phase_id,
+            "expense_date": e.expense_date, "status": e.status,
+            "total_amount": _s(e.total_amount), "currency": e.currency,
+            "supplier_id": e.supplier_id,
+            "employee_membership_id": e.employee_membership_id,
+            "ap_invoice_id": e.ap_invoice_id,
+            "journal_entry_id": e.journal_entry_id,
+            "paid_amount": _s(e.paid_amount),
+            "payment_status": e.payment_status,
+            "counted_in_actual": bool(counted),
+        })
+
+    labor_rows = db.scalars(select(ProjectLaborEntry).where(
+        ProjectLaborEntry.company_id == company_id,
+        ProjectLaborEntry.project_id == project.id,
+        ProjectLaborEntry.status == "approved")
+        .order_by(ProjectLaborEntry.work_date)).all()
+    labor_total = Decimal(0)
+    labor_paid = Decimal(0)
+    labor_documents = []
+    for row in labor_rows:
+        if row.currency != currency:
+            mismatch += 1
+        else:
+            labor_total += _d(row.amount)
+            labor_paid += _d(row.paid_amount)
+        labor_documents.append({
+            "id": row.id, "membership_id": row.membership_id,
+            "phase_id": row.phase_id, "work_date": row.work_date,
+            "hours": _s(row.hours), "amount": _s(row.amount),
+            "currency": row.currency, "status": row.status,
+            "payroll_run_id": row.payroll_run_id,
+        })
+
+    movements = db.scalars(select(InventoryMovement).where(
+        InventoryMovement.company_id == company_id,
+        InventoryMovement.project_id == project.id)
+        .order_by(InventoryMovement.created_at)).all()
+    inventory_consumption = Decimal(0)
+    issued_value = Decimal(0)
+    movement_documents = []
+    for m in movements:
+        value = _d(m.total_value)
+        if not value:
+            tx = db.scalar(select(InventoryCostTransaction).where(
+                InventoryCostTransaction.company_id == company_id,
+                InventoryCostTransaction.movement_id == m.id))
+            value = _d(tx.total_cost) if tx else Decimal(0)
+        sign = {"issue": 1, "project_transfer_in": 1,
+                "stock_return": -1, "project_transfer_out": -1}.get(
+                    m.movement_type, 0)
+        if sign:
+            issued_value += sign * value
+        counted = bool(sign and m.counts_toward_actual)
+        if counted:
+            tx = db.scalar(select(InventoryCostTransaction).where(
+                InventoryCostTransaction.company_id == company_id,
+                InventoryCostTransaction.movement_id == m.id))
+            if tx and _journal_posted(tx.journal_entry_id):
+                counted = False  # already in the GL basis
+            else:
+                inventory_consumption += sign * value
+        movement_documents.append({
+            "id": m.id, "movement_type": m.movement_type,
+            "item_id": m.item_id, "warehouse_id": m.warehouse_id,
+            "phase_id": m.phase_id, "quantity": _s(m.quantity),
+            "unit_cost": _s(m.unit_cost) if m.unit_cost is not None
+            else None,
+            "total_value": _s(value),
+            "counts_toward_actual": bool(m.counts_toward_actual),
+            "counted_in_actual": counted,
+            "reference_type": m.reference_type,
+            "reference_id": m.reference_id,
+            "created_at": m.created_at,
+        })
+    # May be negative: transferring invoiced material out credits
+    # the source project (destination is charged the same value).
+
+    components = expense_total + labor_total + inventory_consumption
     if gl_counted:
-        actual, actual_source = gl_actual, "gl_project_tagged"
+        # GL replaces the invoiced component; only components not yet
+        # in posted GL are added on top.
+        actual, actual_source = gl_actual + components, "gl_project_tagged"
+    elif components:
+        actual, actual_source = invoiced + components, "components"
     else:
         actual, actual_source = invoiced, "ap_invoiced"
+
+    actual_by_category = _by_category()
+    for cat in COST_CATEGORIES:
+        actual_by_category[cat] = (
+            invoiced_by_category[cat] + expense_by_category[cat])
+    actual_by_category["labor"] += labor_total
+    actual_by_category["material"] += inventory_consumption
+
+    # Estimates + approved budget split (latest approved revision).
+    estimate_rows = db.scalars(select(ProjectCostEstimate).where(
+        ProjectCostEstimate.company_id == company_id,
+        ProjectCostEstimate.project_id == project.id)).all()
+    estimated_by_category = _by_category()
+    for row in estimate_rows:
+        estimated_by_category[row.category] += _d(row.amount)
+    estimated_total = sum(estimated_by_category.values(), Decimal(0))
+    if not estimate_rows:
+        estimated_total = _d(project.estimated_cost)
+        estimated_by_category["other"] = estimated_total
+    revision = db.scalar(select(ProjectBudgetRevision).where(
+        ProjectBudgetRevision.company_id == company_id,
+        ProjectBudgetRevision.project_id == project.id,
+        ProjectBudgetRevision.status == "approved")
+        .order_by(ProjectBudgetRevision.revision_number.desc()))
+    budget_by_category = _by_category()
+    budget_by_phase = {}
+    if revision is not None:
+        for line in db.scalars(select(ProjectBudgetRevisionLine).where(
+                ProjectBudgetRevisionLine.company_id == company_id,
+                ProjectBudgetRevisionLine.revision_id == revision.id)
+                ).all():
+            budget_by_category[line.category] += _d(line.amount)
+            key = line.phase_id or "unallocated"
+            budget_by_phase[key] = budget_by_phase.get(
+                key, Decimal(0)) + _d(line.amount)
+    budget_total = _d(project.approved_budget)
+    budget_unallocated = budget_total - sum(
+        budget_by_category.values(), Decimal(0))
 
     committed_remaining = max(Decimal(0), committed - invoiced_on_open_pos)
 
@@ -633,6 +846,23 @@ def project_costs(db, company_id, project):
                 "invoice_date": invoice.invoice_date,
             })
     revenue_net = revenue - credited
+    paid_total = paid + expense_paid + labor_paid
+    outstanding = max(Decimal(0), invoiced - paid) + max(
+        Decimal(0),
+        sum((_d(e.total_amount) - _d(e.paid_amount) for e in expenses
+             if e.currency == currency and not e.ap_invoice_id),
+            Decimal(0))) + max(Decimal(0), labor_total - labor_paid)
+    forecast_at_completion = actual + committed_remaining
+    budget_utilization = (
+        _q4(forecast_at_completion / budget_total * 100)
+        if budget_total > 0 else None)
+    alerts = []
+    if budget_total > 0 and forecast_at_completion > budget_total:
+        alerts.append("over_budget_forecast")
+    elif budget_utilization is not None and budget_utilization >= 80:
+        alerts.append("budget_80_percent")
+    if budget_total > 0 and actual > budget_total:
+        alerts.append("actual_over_budget")
 
     return {
         "currency": currency,
@@ -650,6 +880,34 @@ def project_costs(db, company_id, project):
         "credit_notes": _q4(credited),
         "currency_mismatch_documents": mismatch,
         "missing_estimate_lines": missing_estimates,
+        "estimated_total": _q4(estimated_total),
+        "estimated_by_category": {
+            k: _s(v) for k, v in estimated_by_category.items()},
+        "budget_by_category": {
+            k: _s(v) for k, v in budget_by_category.items()},
+        "budget_by_phase": {k: _s(v) for k, v in budget_by_phase.items()},
+        "budget_unallocated": _q4(budget_unallocated),
+        "budget_revision_id": revision.id if revision else None,
+        "committed_by_category": {
+            k: _s(v) for k, v in committed_by_category.items()},
+        "actual_by_category": {
+            k: _s(v) for k, v in actual_by_category.items()},
+        "actual_components": {
+            "supplier_invoices": _s(invoiced),
+            "project_expenses": _s(expense_total),
+            "labor": _s(labor_total),
+            "inventory_consumption": _s(inventory_consumption),
+            "gl_tagged": _s(gl_actual),
+        },
+        "inventory_issued_value": _q4(issued_value),
+        "paid_total": _q4(paid_total),
+        "outstanding": _q4(outstanding),
+        "forecast_at_completion": _q4(forecast_at_completion),
+        "budget_variance": _q4(budget_total - forecast_at_completion),
+        "budget_utilization_percent": (
+            str(budget_utilization)
+            if budget_utilization is not None else None),
+        "alerts": alerts,
         "documents": {
             "purchase_requests": pr_documents,
             "purchase_orders": po_documents,
@@ -658,6 +916,9 @@ def project_costs(db, company_id, project):
             "ap_payments": payment_documents,
             "sales_orders": sales_documents,
             "sales_invoices": ar_documents,
+            "project_expenses": expense_documents,
+            "labor_entries": labor_documents,
+            "inventory_movements": movement_documents,
         },
     }
 
@@ -673,12 +934,13 @@ def _dashboard_row(db, project, membership):
         _q4((actual + committed_remaining) / budget * 100)
         if budget > 0 else None)
     can_profit = membership.role in PROFIT_ROLES
+    no_financials = membership.role in NO_FINANCIALS_ROLES
     revenue = costs["revenue"]
     profit = revenue - actual if can_profit else None
     margin = (
         _q4(profit / revenue * 100)
         if can_profit and revenue > 0 else None)
-    return {
+    row = {
         "id": project.id, "project_code": project.project_code,
         "name": project.name, "status": project.status,
         "project_type": project.project_type,
@@ -713,9 +975,29 @@ def _dashboard_row(db, project, membership):
         "margin_percent": str(margin) if margin is not None else None,
         "profit_restricted": not can_profit,
         "currency_mismatch_documents": costs["currency_mismatch_documents"],
+        "estimated_total": _s(costs["estimated_total"]),
+        "outstanding": _s(costs["outstanding"]),
+        "paid_total": _s(costs["paid_total"]),
+        "forecast_at_completion": _s(costs["forecast_at_completion"]),
+        "budget_variance": _s(costs["budget_variance"]),
+        "budget_utilization_percent": costs["budget_utilization_percent"],
+        "alerts": costs["alerts"],
+        "financials_restricted": membership.role in NO_FINANCIALS_ROLES,
         "cost_centers": _cost_center_links(
             db, project.company_id, project.id),
     }
+    if no_financials:
+        for key in ("contract_value", "approved_budget", "estimated_cost",
+                    "estimated_total", "budget_consumption_percent",
+                    "requested", "committed", "committed_remaining",
+                    "received", "invoiced", "paid", "paid_total",
+                    "outstanding", "actual", "remaining_budget",
+                    "forecast_at_completion", "budget_variance",
+                    "budget_utilization_percent"):
+            row[key] = None
+        row["over_budget"] = None
+        row["alerts"] = []
+    return row
 
 
 def _apply_transition(db, company_id, project, membership, user,
@@ -989,9 +1271,11 @@ def create_project(company_id: str, payload: ProjectCreate,
                    user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     membership = _access(db, company_id, user, "create")
-    if membership.role in ("project_engineer", "employee"):
+    if membership.role in (
+            "project_engineer", "employee", "finance_manager",
+            "accounts_manager", "accounts_clerk"):
         raise HTTPException(
-            403, "Engineers/employees work on assigned projects and "
+            403, "This role works on existing projects and "
                  "may not create projects")
     if payload.status in ("completed", "cancelled", "archived"):
         raise HTTPException(
@@ -1121,6 +1405,17 @@ def get_project(company_id: str, project_id: str,
     membership = _access(db, company_id, user, "read")
     project = _get_project(db, company_id, project_id, membership, user)
     costs = project_costs(db, company_id, project)
+    if membership.role in NO_FINANCIALS_ROLES:
+        out = _project_out(db, project)
+        for key in ("contract_value", "approved_budget", "estimated_cost"):
+            out[key] = None
+        return {
+            **out,
+            "dashboard": _dashboard_row(db, project, membership),
+            "costs": None, "documents": {},
+            "financials_restricted": True,
+            "stage_definitions": STAGE_DEFINITIONS,
+        }
     return {
         **_project_out(db, project),
         "dashboard": _dashboard_row(db, project, membership),
@@ -1170,6 +1465,11 @@ def update_project(company_id: str, project_id: str, payload: ProjectUpdate,
                    user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     membership = _access(db, company_id, user, "update")
+    if membership.role in (
+            "finance_manager", "accounts_manager", "accounts_clerk"):
+        raise HTTPException(
+            403, "Finance/accounts act through budget revisions and "
+                 "expense approvals, not direct project edits")
     project = _get_project(
         db, company_id, project_id, membership, user, lock=True)
     fields = payload.model_fields_set - {"status_reason"}

@@ -372,7 +372,13 @@ def test_phases_milestones_dependencies_and_plan(ctx):
     plan = client.get(f"{base}/{pid}/plan")
     assert plan.status_code == 200, plan.text
     assert plan.json()["weighted_progress_percent"] == "20.0000"
-    assert plan.json()["phase_budget_total"] == "100000.0000"
+    # Batch 3: engineers see progress, never financials.
+    assert plan.json()["phase_budget_total"] is None
+    assert plan.json()["financials_restricted"] is True
+    _auth(ctx, "pm")
+    assert client.get(f"{base}/{pid}/plan").json()[
+        "phase_budget_total"] == "100000.0000"
+    _auth(ctx, "engineer")
     # Milestones: predecessor must be achieved first.
     _auth(ctx, "pm")
     m1 = client.post(f"{base}/{pid}/milestones", json={
@@ -499,7 +505,7 @@ def test_matrix_and_migration_shape():
                    ).read_text()
     for name in PM_TABLES:
         assert diagnostics.count(f"('{name}')") == 5, name
-    assert "expect 190 ENABLED_FORCED" in diagnostics
+    assert "expect 195 ENABLED_FORCED" in diagnostics
     assert "pm20261215a" in diagnostics
     # Single migration head.
     from alembic.config import Config
@@ -507,4 +513,4 @@ def test_matrix_and_migration_shape():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "pm20261215b"]
+        "pm20261215c"]

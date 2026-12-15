@@ -322,11 +322,19 @@ def _create_inventory_draft_journal(db: Session, tx: InventoryCostTransaction,
     db.add_all([
         JournalLine(
             company_id=tx.company_id, entry_id=entry.id, account_id=debit_account.id,
+            # Batch 3: tag the expense side with the project so a
+            # posted issue journal lands in project GL actuals once.
+            project_id=(getattr(movement, "project_id", None)
+                        if debit_account.account_type == "expense"
+                        else None),
             description=f"Inventory {tx.movement_type}", debit=amount, credit=Decimal("0"),
             base_debit=amount, base_credit=Decimal("0"),
         ),
         JournalLine(
             company_id=tx.company_id, entry_id=entry.id, account_id=credit_account.id,
+            project_id=(getattr(movement, "project_id", None)
+                        if credit_account.account_type == "expense"
+                        else None),
             description=f"Inventory {tx.movement_type}", debit=Decimal("0"), credit=amount,
             base_debit=Decimal("0"), base_credit=amount,
         ),

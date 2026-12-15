@@ -30,6 +30,7 @@ def mock_supplier_rfq_delivery(monkeypatch):
 from app.models import User
 from app.procurement.models import CompanyMembership, ProcurementSupplier
 from app.procurement.purchase_orders import PurchaseOrderAudit, PurchaseOrderItem
+from app.procurement.inventory_models import InventoryBalance, InventoryMovement
 from app.security import get_current_user
 
 
@@ -740,6 +741,22 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
     assert first.status_code == 201, first.text
     assert Decimal(str(first.json()["lines"][0]["quantity_received"])) == Decimal("9.75")
     assert Decimal(str(first.json()["lines"][0]["quantity_rejected"])) == Decimal("0.25")
+    # RFQ receipts must post only accepted quantities to stock and movements.
+    rfq_item_id = first.json()["lines"][0]["item_id"]
+    with active_user["session_factory"]() as db:
+        balances = db.scalars(select(InventoryBalance).where(
+            InventoryBalance.company_id == data["company_id"],
+            InventoryBalance.item_id == rfq_item_id,
+        )).all()
+        movements = db.scalars(select(InventoryMovement).where(
+            InventoryMovement.company_id == data["company_id"],
+            InventoryMovement.item_id == rfq_item_id,
+            InventoryMovement.movement_type == "receipt",
+            InventoryMovement.reference_type == "purchase_order",
+            InventoryMovement.reference_id == order["id"],
+        )).all()
+        assert sum((Decimal(str(row.quantity)) for row in balances), Decimal("0")) == Decimal("9.75")
+        assert sum((Decimal(str(row.quantity)) for row in movements), Decimal("0")) == Decimal("9.75")
 
     over_receipt = client.post(
         f"/procurement/companies/{data['company_id']}/inventory/receipts",
@@ -772,6 +789,20 @@ def test_rfq_purchase_order_partial_receipt_rejects_overreceipt_and_closes(
     assert final.status_code == 201
     assert Decimal(str(final.json()["lines"][0]["remaining_after_receipt"])) == Decimal("0")
 
+    with active_user["session_factory"]() as db:
+        balances = db.scalars(select(InventoryBalance).where(
+            InventoryBalance.company_id == data["company_id"],
+            InventoryBalance.item_id == rfq_item_id,
+        )).all()
+        movements = db.scalars(select(InventoryMovement).where(
+            InventoryMovement.company_id == data["company_id"],
+            InventoryMovement.item_id == rfq_item_id,
+            InventoryMovement.movement_type == "receipt",
+            InventoryMovement.reference_type == "purchase_order",
+            InventoryMovement.reference_id == order["id"],
+        )).all()
+        assert sum((Decimal(str(row.quantity)) for row in balances), Decimal("0")) == Decimal("10.00")
+        assert sum((Decimal(str(row.quantity)) for row in movements), Decimal("0")) == Decimal("10.00")
     detail = client.get(f"{purchase_orders_list_url(data)}/{order['id']}")
     assert detail.status_code == 200
     assert detail.json()["status"] == "received"

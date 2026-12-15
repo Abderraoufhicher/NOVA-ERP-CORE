@@ -1,7 +1,7 @@
 
 """Core procurement database models for NOVA."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 

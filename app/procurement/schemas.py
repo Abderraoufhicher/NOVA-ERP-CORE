@@ -294,6 +294,7 @@ class PurchaseRequestItemCreate(BaseModel):
 
 class PurchaseRequestCreate(BaseModel):
     department: str | None = Field(default=None, max_length=120)
+    project_name: str | None = Field(default=None, max_length=250)
     description: str | None = None
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
     required_date: datetime | None = None
@@ -305,6 +306,12 @@ class PurchaseRequestCreate(BaseModel):
     @field_validator("department")
     @classmethod
     def clean_department(cls, value):
+        value = value.strip() if value else None
+        return value or None
+
+    @field_validator("project_name")
+    @classmethod
+    def clean_project_name(cls, value):
         value = value.strip() if value else None
         return value or None
 
@@ -330,6 +337,7 @@ class PurchaseRequestOut(BaseModel):
     request_number: str
     requested_by: int
     department: str | None
+    project_name: str | None = None
     description: str | None
     priority: str
     status: str
@@ -338,7 +346,72 @@ class PurchaseRequestOut(BaseModel):
     reviewed_by: int | None = None
     reviewed_at: datetime | None = None
     rejection_reason: str | None = None
+    approval_steps: list["PurchaseRequestApprovalStepOut"] = Field(default_factory=list)
     items: list[PurchaseRequestItemOut]
+
+
+class PurchaseRequestApprovalStepOut(BaseModel):
+    id: str
+    step_order: int
+    approver_role: Literal["company_admin", "procurement_manager"]
+    status: Literal["queued", "pending", "approved", "rejected"]
+    decided_by: int | None = None
+    decided_at: datetime | None = None
+    comment: str | None = None
+
+
+class PurchaseApprovalPolicyCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    department: str | None = Field(default=None, max_length=120)
+    project_name: str | None = Field(default=None, max_length=250)
+    currency: str = Field(min_length=3, max_length=3)
+    min_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=18, decimal_places=4)
+    max_amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=4)
+    approval_roles: list[Literal["procurement_manager", "company_admin"]] = Field(min_length=1, max_length=2)
+    priority: int = Field(default=0, ge=0, le=1000)
+
+    @field_validator("name", "department", "project_name")
+    @classmethod
+    def clean_policy_text(cls, value):
+        value = value.strip() if value else None
+        if value is not None and len(value) < 2:
+            raise ValueError("Text must contain at least two characters")
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def uppercase_policy_currency(cls, value):
+        return value.strip().upper()
+
+    @field_validator("approval_roles")
+    @classmethod
+    def unique_approval_roles(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("Approval roles must be unique and ordered")
+        return value
+
+    @model_validator(mode="after")
+    def validate_amount_range(self):
+        if self.max_amount is not None and self.max_amount < self.min_amount:
+            raise ValueError("Maximum amount must be greater than or equal to minimum amount")
+        return self
+
+
+class PurchaseApprovalPolicyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company_id: str
+    name: str
+    department: str | None
+    project_name: str | None
+    currency: str
+    min_amount: Decimal
+    max_amount: Decimal | None
+    approval_roles: list[str]
+    priority: int
+    is_active: bool
+    created_at: datetime
 
 
 MembershipRole = Literal[

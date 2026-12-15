@@ -1072,13 +1072,14 @@ def _invoice_withholding_total(db: Session, invoice_id: str) -> Decimal:
 
 
 def _invoice_net_payable_amount(db: Session, invoice: AccountsInvoice) -> Decimal:
-    """Return the supplier cash obligation after withholding retained by the buyer."""
-    gross_payable = Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
-    withholding = _invoice_withholding_total(db, invoice.id)
-    net_payable = (gross_payable - withholding).quantize(Decimal("0.0001"))
-    if net_payable < 0:
-        raise HTTPException(409, "Invoice withholding exceeds the recorded supplier invoice total")
-    return net_payable
+    """Return the recorded supplier cash obligation.
+
+    For tax-coded invoice lines, amount_due already deducts withholding
+    before the line total is persisted and reconciled to invoice.total_amount.
+    Withholding is posted separately to its liability account; subtracting it
+    here again would double-deduct it from installments, payments and AP.
+    """
+    return Decimal(str(invoice.total_amount)).quantize(Decimal("0.0001"))
 
 
 def _invoice_reverse_charge_total(db: Session, invoice_id: str) -> Decimal:

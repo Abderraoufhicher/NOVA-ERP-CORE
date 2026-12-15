@@ -549,6 +549,7 @@ export async function createRFQ(companyId, data) {
       purchase_request_id: data.purchase_request_id,
       title: data.title.trim(),
       description: data.description?.trim() || null,
+      project_name: data.project_name?.trim() || null,
       currency: data.currency || "AED",
       delivery_location: data.delivery_location?.trim() || null,
       delivery_terms: data.delivery_terms?.trim() || null,

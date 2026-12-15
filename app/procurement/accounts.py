@@ -61,6 +61,15 @@ def _attachment_content_disposition(value: str | None) -> str:
     fallback = re.sub(r"[^A-Za-z0-9._ -]", "_", fallback).strip(" .") or "attachment"
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
 
+def _is_cheque_number_unique_violation(exc: IntegrityError) -> bool:
+    constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+    sqlite_duplicate = (
+        "unique constraint failed: accounts_cheque_requests.company_id, accounts_cheque_requests.cheque_number"
+        in str(exc.orig).lower()
+    )
+    return constraint_name == "uq_cheque_request_company_cheque_number" or sqlite_duplicate
+
+
 MAX_FILE_SIZE = 10 * 1024 * 1024
 CLERK_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
 MANAGER_ROLES = ("company_admin", "accounts_manager")
@@ -4125,12 +4134,7 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-        sqlite_duplicate = (
-            "unique constraint failed: accounts_cheque_requests.company_id, accounts_cheque_requests.cheque_number"
-            in str(exc.orig).lower()
-        )
-        if constraint_name == "uq_cheque_request_company_cheque_number" or sqlite_duplicate:
+        if _is_cheque_number_unique_violation(exc):
             raise HTTPException(409, "This cheque number has already been used by another request in this company")
         raise
     db.refresh(row)

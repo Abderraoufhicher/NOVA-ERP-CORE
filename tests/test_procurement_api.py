@@ -2316,10 +2316,17 @@ def test_supplier_evidence_documents_are_company_scoped_validated_and_archivable
 
     invalid_type = client.post(
         base,
-        data={"document_type": "unknown"},
+        data={"document_type": "other"},
         files={"file": ("file.txt", b"text", "text/plain")},
     )
     assert invalid_type.status_code == 415
+
+    unsupported_document_type = client.post(
+        base,
+        data={"document_type": "unknown"},
+        files={"file": ("unknown.pdf", payload, "application/pdf")},
+    )
+    assert unsupported_document_type.status_code == 422
 
     other_company = create_company(client)
     other_supplier = create_supplier(client, other_company["id"])

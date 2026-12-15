@@ -1,10 +1,11 @@
 import { NOVA_COMMON_TRANSLATIONS, NOVA_MODULE_TITLES } from "./i18n/common.js";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Download, Printer, LoaderCircle } from "lucide-react";
-import { getSuppliers } from "./services/api";
+import { getSuppliers, getAccountsInvoices } from "./services/api";
 import { getPurchaseOrders } from "./services/awards";
 import { getManualPurchaseOrders } from "./services/manualPurchaseOrders";
 import { loadSharedMaterialCatalog } from "./services/materialCatalog";
+import { getInventoryReceipts } from "./services/inventory";
 
 const copy = {
   ar: {
@@ -17,6 +18,7 @@ const copy = {
     barTitle: "حجم المشتريات حسب الصنف (بالكمية)", pieTitle: "توزيع الكميات حسب الصنف",
     export: "تصدير CSV", print: "طباعة التقرير", currencyNote: "تُعرض القيم منفصلة حسب العملة ولا يتم جمع عملات مختلفة.",
     uncategorized: "غير مصنف",
+    receipts: "استلامات البضائع المرحلة", receivedQuantity: "الكمية المستلمة", approvedInvoices: "فواتير الموردين المعتمدة", invoiceValue: "قيمة الفواتير المعتمدة", reconciliationNote: "تُعرض التزامات أوامر الشراء واستلامات البضائع وفواتير الموردين المعتمدة كلٌ على حدة، ولا تُجمع معاً.",
   },
   en: {
     title: "Procurement Reports", subtitle: "Issued purchase order quantities and commitments by material category and item",
@@ -28,6 +30,7 @@ const copy = {
     barTitle: "Purchase volume by category (quantity)", pieTitle: "Quantity distribution by category",
     export: "Export CSV", print: "Print report", currencyNote: "Values remain separated by currency; different currencies are never added together.",
     uncategorized: "Uncategorized",
+    receipts: "Posted goods receipts", receivedQuantity: "Received quantity", approvedInvoices: "Approved supplier invoices", invoiceValue: "Approved invoice value", reconciliationNote: "Purchase order values, posted goods receipts, and approved supplier invoices are shown separately and are never added together.",
   },
   fr: {
     title: "Rapports des achats", subtitle: "Quantités et engagements des bons émis par catégorie et article",
@@ -37,7 +40,7 @@ const copy = {
     empty: "Aucun bon émis ne correspond aux filtres.", noData: "Données insuffisantes pour ce graphique.",
     error: "Impossible de charger le rapport.", barTitle: "Volume par catégorie (quantité)",
     pieTitle: "Répartition des quantités", export: "Exporter CSV", print: "Imprimer",
-    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé",
+    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé", receipts: "Réceptions de marchandises validées", receivedQuantity: "Quantité reçue", approvedInvoices: "Factures fournisseurs approuvées", invoiceValue: "Valeur des factures approuvées", reconciliationNote: "Les commandes, les réceptions validées et les factures approuvées sont présentées séparément et ne sont jamais additionnées.",
   },
 };
 
@@ -71,6 +74,8 @@ export default function ProcurementReports({ company, language = "ar" }) {
   const t = { ...copy.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(copy[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
   const [orders, setOrders] = useState([]);
+  const [receipts, setReceipts] = useState([]);
+  const [invoices, setInvoices] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [catalogItems, setCatalogItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -82,7 +87,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
   useEffect(() => {
     let active = true;
     async function load() {
-      if (!company?.id) { setOrders([]); setSuppliers([]); setLoading(false); return; }
+      if (!company?.id) { setOrders([]); setReceipts([]); setInvoices([]); setSuppliers([]); setLoading(false); return; }
       setLoading(true);
       setError("");
       try {
@@ -90,6 +95,8 @@ export default function ProcurementReports({ company, language = "ar" }) {
           loadAll(getPurchaseOrders, company.id),
           loadAll(getManualPurchaseOrders, company.id),
           getSuppliers(company.id, true),
+          getInventoryReceipts(company.id),
+          getAccountsInvoices(company.id),
           loadSharedMaterialCatalog(company.id),
         ]);
         if (!active) return;
@@ -98,6 +105,8 @@ export default function ProcurementReports({ company, language = "ar" }) {
           ...results[1].map(order => ({ ...order, report_source: "manual" })),
         ]);
         setSuppliers(asList(results[2]));
+        setReceipts(asList(results[4]));
+        setInvoices(asList(results[5]));
         setCatalogItems(Array.isArray(results[3]?.items) ? results[3].items : []);
       } catch (err) {
         if (active) setError(err?.message || t.error);
@@ -110,6 +119,38 @@ export default function ProcurementReports({ company, language = "ar" }) {
     window.addEventListener("nova:items-updated", refresh);
     return () => { active = false; window.removeEventListener("nova:items-updated", refresh); };
   }, [company?.id, t.error]);
+
+  const orderByTypeAndId = useMemo(() => new Map(orders.map(order => [`${order.report_source || "rfq"}:${String(order.id)}`, order])), [orders]);
+  const filteredReceipts = useMemo(() => receipts.filter(receipt => {
+    if (String(receipt.status || "").toLowerCase() !== "posted") return false;
+    const date = String(receipt.received_at || "").slice(0, 10);
+    if (fromDate && (!date || date < fromDate)) return false;
+    if (toDate && (!date || date > toDate)) return false;
+    const type = receipt.purchase_order_type || "rfq";
+    const order = orderByTypeAndId.get(`${type}:${String(receipt.purchase_order_id)}`);
+    if (supplierId && String(order?.supplier_id || "") !== String(supplierId)) return false;
+    return true;
+  }), [receipts, orderByTypeAndId, fromDate, toDate, supplierId]);
+  const filteredApprovedInvoices = useMemo(() => invoices.filter(invoice => {
+    if (String(invoice.status || "").toLowerCase() !== "approved") return false;
+    const date = String(invoice.invoice_date || invoice.created_at || "").slice(0, 10);
+    if (fromDate && (!date || date < fromDate)) return false;
+    if (toDate && (!date || date > toDate)) return false;
+    if (supplierId && String(invoice.supplier_id || "") !== String(supplierId)) return false;
+    return true;
+  }), [invoices, fromDate, toDate, supplierId]);
+  const receiptSummary = useMemo(() => ({
+    count: filteredReceipts.length,
+    quantity: filteredReceipts.reduce((sum, receipt) => sum + (receipt.lines || []).reduce((lineSum, line) => lineSum + (Number(line.quantity) || 0), 0), 0),
+  }), [filteredReceipts]);
+  const invoiceSummary = useMemo(() => ({
+    count: filteredApprovedInvoices.length,
+    amounts: filteredApprovedInvoices.reduce((totals, invoice) => {
+      const currency = String(invoice.currency || company?.currency || "AED").toUpperCase();
+      totals[currency] = (totals[currency] || 0) + (Number(invoice.total_amount) || 0);
+      return totals;
+    }, {}),
+  }), [filteredApprovedInvoices, company?.currency]);
 
   const catalogById = useMemo(() => new Map(catalogItems.map(item => [String(item.id), item])), [catalogItems]);
   const catalogByNo = useMemo(() => new Map(catalogItems.map(item => [String(item.item_no || "").toLowerCase(), item])), [catalogItems]);
@@ -191,7 +232,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
     ".nova-proc-report-field{display:flex;flex-direction:column;gap:5px;min-width:155px;flex:1}",
     ".nova-proc-report-field label{font-size:11px;font-weight:700}",
     ".nova-proc-report-field input,.nova-proc-report-field select{height:36px;padding:0 9px;border:1px solid var(--border-color,rgba(130,130,150,.25));border-radius:6px;background:var(--input-bg,transparent);color:inherit;font:inherit}",
-    ".nova-proc-report-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}",
+    ".nova-proc-report-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin:12px 0}",
     ".nova-proc-report-card{padding:14px;border:1px solid var(--border-color,rgba(130,130,150,.18));border-radius:9px;background:var(--card-bg,transparent);min-width:0}",
     ".nova-proc-report-card span{display:block;color:var(--muted,#888);font-size:11px;margin-bottom:7px}",
     ".nova-proc-report-card strong{font-size:18px;font-weight:800;overflow-wrap:anywhere}",
@@ -259,6 +300,13 @@ export default function ProcurementReports({ company, language = "ar" }) {
             <tfoot><tr><td>{t.total}</td><td>{report.orderCount.toLocaleString()}</td><td>{report.totalQuantity.toLocaleString(undefined,{maximumFractionDigits:3})}</td><td>{moneyByCurrency(report.totalAmounts) || "—"}</td></tr></tfoot>
           </table></div>
           <p className="nova-proc-report-note">{t.currencyNote}</p>
+          <div className="nova-proc-report-summary">
+            <div className="nova-proc-report-card"><span>{t.receipts}</span><strong>{receiptSummary.count.toLocaleString()}</strong></div>
+            <div className="nova-proc-report-card"><span>{t.receivedQuantity}</span><strong>{receiptSummary.quantity.toLocaleString(undefined,{maximumFractionDigits:3})}</strong></div>
+            <div className="nova-proc-report-card"><span>{t.approvedInvoices}</span><strong>{invoiceSummary.count.toLocaleString()}</strong></div>
+            <div className="nova-proc-report-card"><span>{t.invoiceValue}</span><strong style={{fontSize:14}}>{moneyByCurrency(invoiceSummary.amounts) || "—"}</strong></div>
+          </div>
+          <p className="nova-proc-report-note">{t.reconciliationNote}</p>
         </>}
       </section>
     </>

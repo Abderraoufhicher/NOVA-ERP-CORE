@@ -105,13 +105,15 @@ class ProjectMembership(Base):
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import User
 from app.procurement.models import CompanyMembership
+from app.procurement.purchase_orders import PurchaseOrder, PurchaseOrderItem
+from app.procurement.inventory_models import InventoryReceipt, InventoryReceiptLine
 from app.procurement.router import require_membership
 from app.security import get_current_user
 
@@ -328,3 +330,81 @@ def list_project_members(
             ProjectMembership.is_active.is_(True),
         ).order_by(ProjectMembership.assigned_at.asc())
     ).all())
+
+
+@router.get("/{project_id}/cost-summary")
+def project_cost_summary(
+    company_id: str,
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    _project_or_404(db, company_id, project_id)
+    if actor.role not in PROJECT_ADMIN_ROLES:
+        access = db.scalar(
+            select(ProjectMembership.id).where(
+                ProjectMembership.company_id == company_id,
+                ProjectMembership.project_id == project_id,
+                ProjectMembership.membership_id == actor.id,
+                ProjectMembership.is_active.is_(True),
+            )
+        )
+        if access is None:
+            raise HTTPException(status_code=403, detail="Project membership is required")
+
+    committed_rows = db.execute(
+        select(PurchaseOrder.currency, func.sum(PurchaseOrder.total_amount))
+        .where(
+            PurchaseOrder.company_id == company_id,
+            PurchaseOrder.project_id == project_id,
+            PurchaseOrder.status.in_(("issued", "received")),
+        )
+        .group_by(PurchaseOrder.currency)
+        .order_by(PurchaseOrder.currency)
+    ).all()
+
+    received_rows = db.execute(
+        select(
+            PurchaseOrder.currency,
+            func.sum(InventoryReceiptLine.quantity * PurchaseOrderItem.unit_price),
+        )
+        .join(
+            PurchaseOrderItem,
+            (PurchaseOrderItem.company_id == PurchaseOrder.company_id)
+            & (PurchaseOrderItem.purchase_order_id == PurchaseOrder.id),
+        )
+        .join(
+            InventoryReceipt,
+            (InventoryReceipt.company_id == PurchaseOrder.company_id)
+            & (InventoryReceipt.purchase_order_id == PurchaseOrder.id),
+        )
+        .join(
+            InventoryReceiptLine,
+            (InventoryReceiptLine.company_id == InventoryReceipt.company_id)
+            & (InventoryReceiptLine.receipt_id == InventoryReceipt.id)
+            & (InventoryReceiptLine.purchase_order_id == PurchaseOrder.id)
+            & (InventoryReceiptLine.purchase_order_item_id == PurchaseOrderItem.id),
+        )
+        .where(
+            PurchaseOrder.company_id == company_id,
+            PurchaseOrder.project_id == project_id,
+            PurchaseOrder.status.in_(("issued", "received")),
+            InventoryReceipt.status == "posted",
+        )
+        .group_by(PurchaseOrder.currency)
+        .order_by(PurchaseOrder.currency)
+    ).all()
+
+    return {
+        "project_id": project_id,
+        "committed_purchase_orders": [
+            {"currency": currency, "amount": str(amount or 0)}
+            for currency, amount in committed_rows
+        ],
+        "received_merchandise_value": [
+            {"currency": currency, "amount": str(amount or 0)}
+            for currency, amount in received_rows
+        ],
+        "received_value_basis": "accepted posted receipt quantities multiplied by purchase-order item unit prices; excludes order-level tax, discounts, freight and posted supplier-invoice adjustments",
+    }

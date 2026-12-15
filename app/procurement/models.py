@@ -243,6 +243,7 @@ class PurchaseRequest(Base):
         ForeignKey("users.id"), nullable=False
     )
     department: Mapped[str | None] = mapped_column(String(120))
+    project_name: Mapped[str | None] = mapped_column(String(250))
     description: Mapped[str | None] = mapped_column(Text)
     priority: Mapped[str] = mapped_column(
         String(20), default="normal", nullable=False
@@ -671,3 +672,60 @@ class AgentInstructionProfile(Base):
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ProcurementApprovalPolicy(Base):
+    """Company-scoped, ordered approval rules for purchase requests."""
+
+    __tablename__ = "procurement_approval_policies"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_proc_approval_policy_company_id"),
+        UniqueConstraint("company_id", "name", name="uq_proc_approval_policy_company_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    department: Mapped[str | None] = mapped_column(String(120))
+    project_name: Mapped[str | None] = mapped_column(String(250))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    min_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    max_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    approval_roles: Mapped[list] = mapped_column(JSON, nullable=False)
+    priority: Mapped[int] = mapped_column(default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class PurchaseRequestApprovalStep(Base):
+    """Immutable per-request approval route and its decision audit."""
+
+    __tablename__ = "purchase_request_approval_steps"
+    __table_args__ = (
+        UniqueConstraint("company_id", "purchase_request_id", "step_order", name="uq_pr_approval_company_request_step"),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_request_id"],
+            ["purchase_requests.company_id", "purchase_requests.id"],
+            name="fk_pr_approval_company_request",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "policy_id"],
+            ["procurement_approval_policies.company_id", "procurement_approval_policies.id"],
+            name="fk_pr_approval_company_policy",
+            ondelete="RESTRICT",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    purchase_request_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    policy_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    step_order: Mapped[int] = mapped_column(nullable=False)
+    approver_role: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

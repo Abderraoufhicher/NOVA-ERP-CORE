@@ -47,8 +47,10 @@ from app.procurement.purchase_order_audit import (
 )
 from app.procurement.inventory import (
     ReceiptCreate,
+    ReceiptInspectionStatusUpdate,
     get_purchase_order_received_quantities,
     receive_purchase_order,
+    update_supplier_return_status,
 )
 from app.procurement.general_ledger_models import (
     FiscalPeriod, LedgerAccount, JournalEntry, JournalLine,
@@ -56,7 +58,9 @@ from app.procurement.general_ledger_models import (
 from app.procurement.general_ledger import post_entry
 from app.procurement.inventory_models import (
     InventoryItem,
+    InventoryBalance,
     InventoryWarehouse,
+    ProcurementReceiptInspection,
     InventoryCostTransaction,
     InventoryInvoiceCostSettlement,
     ManualInventoryReceipt,
@@ -1481,3 +1485,98 @@ def test_manual_purchase_order_issue_rejects_supplier_deactivated_after_creation
     assert "inactive" in str(error.value.detail).lower()
     assert context["db"].get(ManualPurchaseOrder, created["id"]).status == "draft"
 
+
+
+def test_manual_po_quality_rejection_only_posts_accepted_quantity_and_tracks_collection(
+    procurement_db,
+):
+    context = procurement_db
+    db = context["db"]
+    created = create_order(context)
+    issued = issue_manual_purchase_order(
+        company_id=context["company"].id,
+        order_id=created["id"],
+        payload=IssueManualPurchaseOrderRequest(
+            comment="Approved for quality-controlled delivery"
+        ),
+        user=context["manager"],
+        db=db,
+    )
+    po_line = issued["items"][0]
+    warehouse = InventoryWarehouse(
+        company_id=context["company"].id,
+        warehouse_code="QUALITY",
+        name="Quality inspection warehouse",
+        created_by=context["manager"].id,
+        is_active=True,
+    )
+    db.add(warehouse)
+    db.commit()
+
+    receipt = receive_purchase_order(
+        company_id=context["company"].id,
+        data=ReceiptCreate(
+            warehouse_id=warehouse.id,
+            purchase_order_id=issued["id"],
+            purchase_order_type="manual",
+            receipt_number="GRN-QUALITY-001",
+            lines=[{
+                "purchase_order_item_id": po_line["id"],
+                "quantity": "1.50",
+                "accepted_quantity": "0.75",
+                "rejection_reason": "Damaged packaging",
+            }],
+        ),
+        user=context["manager"],
+        db=db,
+    )
+
+    line = receipt["lines"][0]
+    assert Decimal(line["quantity_delivered"]) == Decimal("1.50")
+    assert Decimal(line["quantity_received"]) == Decimal("0.75")
+    assert Decimal(line["quantity_rejected"]) == Decimal("0.75")
+    assert line["return_status"] == "awaiting_supplier_collection"
+
+    inspection = db.scalar(select(ProcurementReceiptInspection).where(
+        ProcurementReceiptInspection.company_id == context["company"].id,
+        ProcurementReceiptInspection.manual_receipt_id == receipt["receipt_id"],
+        ProcurementReceiptInspection.manual_purchase_order_item_id == po_line["id"],
+    ))
+    assert inspection is not None
+    assert inspection.return_status == "awaiting_supplier_collection"
+    assert inspection.rejection_reason == "Damaged packaging"
+
+    stock_quantity = db.scalar(select(func.coalesce(func.sum(InventoryBalance.quantity), 0)).where(
+        InventoryBalance.company_id == context["company"].id,
+        InventoryBalance.warehouse_id == warehouse.id,
+        InventoryBalance.item_id == line["item_id"],
+    ))
+    assert Decimal(str(stock_quantity)) == Decimal("0.75")
+
+    progress = get_purchase_order_received_quantities(
+        company_id=context["company"].id,
+        purchase_order_id=issued["id"],
+        purchase_order_type="manual",
+        user=context["manager"],
+        db=db,
+    )
+    tracked = next(
+        row for row in progress["lines"]
+        if row["purchase_order_item_id"] == po_line["id"]
+    )
+    assert Decimal(tracked["received_quantity"]) == Decimal("0.75")
+    assert Decimal(tracked["remaining_quantity"]) == (
+        Decimal(str(po_line["quantity"])) - Decimal("0.75")
+    )
+    assert db.get(ManualPurchaseOrder, issued["id"]).status == "issued"
+
+    collected = update_supplier_return_status(
+        company_id=context["company"].id,
+        inspection_id=inspection.id,
+        payload=ReceiptInspectionStatusUpdate(status="collected"),
+        user=context["manager"],
+        db=db,
+    )
+    assert collected["return_status"] == "collected"
+    assert collected["status_updated_by"] == context["manager"].id
+    assert db.get(ProcurementReceiptInspection, inspection.id).return_status == "collected"

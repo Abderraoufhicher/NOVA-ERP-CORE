@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#7EC8F5">
+  <title>نوفا | Nova ERP</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --sky-a:#7EC8F5; --sky-b:#B8E4FB; --cream:#FDFBF7; --header:#FDF8F0;
+      --purple:#8B7FE8; --icon-a:#A5B4FC; --icon-b:#6366F1; --glow:#C7D2FE;
+      --sand:#FAF3E8; --ink:#1F2937; --muted:#4B5563; --icon-muted:#6B7280;
+      --line:#F3F4F6;
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; color:var(--ink); font-family:"Cairo",sans-serif;
+      background:linear-gradient(135deg,var(--sky-a),var(--sky-b)); overflow-x:hidden; }
+    body:before,body:after { content:"";position:fixed;z-index:0;pointer-events:none;background:#fff;opacity:.76;filter:blur(2px); }
+    body:before { width:380px;height:115px;top:4%;left:4%;border-radius:100px;
+      box-shadow:38px -24px 0 10px #fff,90px 2px 0 3px #fff,180px -15px 0 -2px #fff; }
+    body:after { width:300px;height:92px;right:2%;bottom:4%;border-radius:100px;
+      box-shadow:40px -20px 0 8px #fff,100px 2px 0 0 #fff;opacity:.56; }
+    .stage { position:relative;z-index:1;min-height:100vh;padding:clamp(12px,2.4vw,32px);display:grid;place-items:center; }
+    .app-frame { width:min(1500px,100%);min-height:min(900px,calc(100vh - 48px));background:#fff;border-radius:24px;
+      box-shadow:0 24px 80px rgba(48,94,130,.19),0 3px 12px rgba(48,94,130,.08);overflow:hidden;
+      display:grid;grid-template-columns:270px minmax(0,1fr); }
+    .sidebar { background:var(--cream);border-inline-end:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;min-width:0;transition:width .22s ease,padding .22s ease; }
+    .brand { display:flex;align-items:center;gap:12px;padding:7px 9px 22px;border-bottom:1px solid #eee9e1;margin-bottom:15px; }
+    .brand-mark { width:43px;height:43px;border-radius:14px;background:linear-gradient(145deg,#A5B4FC,#6366F1);display:grid;place-items:center;color:white;font:800 23px "Playfair Display",serif;box-shadow:0 7px 18px #C7D2FE; }
+    .brand-name { font:800 25px "Playfair Display","Cairo",serif;letter-spacing:.2px;color:#31334b; }
+    .brand-sub { font-size:10px;color:#96918a;letter-spacing:1.7px;margin-top:-3px;direction:ltr;text-align:right; }
+    .nav-scroll { overflow:auto;scrollbar-width:thin;flex:1; }
+    .group-label { padding:13px 12px 6px;font-size:10px;font-weight:800;color:#a39c91;letter-spacing:.5px; }
+    .nav-item { width:100%;display:flex;align-items:center;gap:11px;padding:10px 12px;margin:3px 0;border:0;border-radius:11px;background:transparent;color:var(--muted);font:600 12px "Cairo",sans-serif;text-align:start;cursor:pointer;transition:.18s ease;white-space:nowrap; }
+    .nav-item svg { width:17px;height:17px;color:var(--icon-muted);flex:none; }
+    .nav-item:hover { background:#f4efe7;transform:translateX(-2px); }
+    .nav-item.active { color:white;background:var(--purple);box-shadow:0 7px 16px rgba(139,127,232,.25); }
+    .nav-item.active svg { color:white; }
+    .nav-arrow { margin-inline-start:auto;font-size:17px;opacity:.55; }
+    .side-bottom { border-top:1px solid #eee9e1;padding-top:13px;margin-top:12px; }
+    .collapse-btn { width:100%;border:1px solid #eee9e1;background:white;color:#77716a;border-radius:10px;padding:9px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font:600 11px "Cairo"; }
+    .main { min-width:0;background:#fff;display:flex;flex-direction:column; }
+    .topbar { min-height:88px;background:var(--header);border-bottom:1px solid #f1ece4;padding:17px clamp(16px,2.6vw,36px);display:flex;align-items:center;justify-content:space-between;gap:14px; }
+    .heading h1 { margin:0;font-size:23px;font-weight:900;line-height:1.35;color:#262b38; }
+    .heading p { margin:3px 0 0;color:#6B7280;font-size:11px;font-weight:500; }
+    .top-actions { display:flex;align-items:center;gap:8px; }
+    .company-select,.lang-select,.icon-btn { background:white;border:1px solid #eee9e1;border-radius:10px;min-height:38px;color:#555;font:600 11px "Cairo";padding:0 11px; }
+    .icon-btn { width:39px;display:grid;place-items:center;cursor:pointer; }
+    .icon-btn svg { width:17px;height:17px; }
+    .mobile-menu { display:none; }
+    .content { padding:clamp(17px,2.5vw,34px);flex:1;background:#fff; }
+    .section-top { display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px; }
+    .section-top h2 { margin:0;font-size:15px;font-weight:800;color:#303747; }
+    .section-top p { margin:3px 0 0;font-size:10px;color:#969da8; }
+    .module-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:19px; }
+    .module-card { border:1px solid var(--line);border-radius:16px;background:#fff;padding:17px 15px 14px;min-height:178px;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px;cursor:pointer;
+      box-shadow:0 4px 13px rgba(31,41,55,.035);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease; }
+    .module-card:hover { transform:translateY(-5px);box-shadow:0 13px 27px rgba(99,102,241,.13);border-color:#e4e5fb; }
+    .icon-orb { width:78px;height:78px;border-radius:50%;display:grid;place-items:center;color:#fff;
+      background:linear-gradient(160deg,var(--icon-a),var(--icon-b));box-shadow:0 0 0 9px rgba(199,210,254,.20),0 0 28px 8px rgba(199,210,254,.52),inset 0 2px 4px rgba(255,255,255,.35); }
+    .icon-orb svg { width:30px;height:30px;stroke-width:1.8; }
+    .card-label { width:100%;min-height:37px;border-radius:12px;background:var(--sand);display:flex;align-items:center;justify-content:center;text-align:center;
+      padding:7px 9px;color:var(--ink);font-size:11px;font-weight:800; }
+    .detail-panel { display:none;border:1px solid var(--line);border-radius:16px;padding:24px;background:#fff;min-height:290px;box-shadow:0 5px 18px rgba(31,41,55,.035); }
+    .detail-panel.show { display:block; }
+    .detail-panel .detail-icon { width:58px;height:58px;border-radius:18px;display:grid;place-items:center;color:white;background:linear-gradient(150deg,var(--icon-a),var(--icon-b));box-shadow:0 0 25px #C7D2FE;margin-bottom:15px; }
+    .detail-panel h2 { margin:0 0 7px;font-size:20px;font-weight:900; }
+    .detail-panel p { color:#6B7280;font-size:12px;line-height:1.9;margin:0; }
+    .back-btn { margin-top:20px;border:0;border-radius:10px;background:var(--purple);color:white;padding:9px 16px;font:700 11px "Cairo";cursor:pointer; }
+    .footer-note { color:#a4aab3;font-size:10px;text-align:center;padding:16px;border-top:1px solid #f5f2ed;background:#fff; }
+    .app-frame.collapsed { grid-template-columns:78px minmax(0,1fr); }
+    .app-frame.collapsed .sidebar { padding-inline:10px; }
+    .app-frame.collapsed .brand { justify-content:center;padding-inline:0; }
+    .app-frame.collapsed .brand-copy,.app-frame.collapsed .nav-item span,.app-frame.collapsed .group-label,.app-frame.collapsed .collapse-label { display:none; }
+    .app-frame.collapsed .nav-item { justify-content:center;padding:12px 8px; }
+    .app-frame.collapsed .nav-arrow { display:none; }
+    .app-frame.collapsed .collapse-btn { padding:10px 3px; }
+    @media(max-width:900px) { .app-frame{grid-template-columns:230px minmax(0,1fr)} .module-grid{gap:14px} .module-card{min-height:165px} }
+    @media(max-width:680px) {
+      .stage{padding:0;display:block;background:#fff}
+      .app-frame{width:100%;min-height:100vh;border-radius:0;display:block;overflow:visible;box-shadow:none}
+      .sidebar{position:fixed;z-index:20;top:0;bottom:0;right:0;width:min(290px,86vw);transform:translateX(105%);transition:transform .22s ease;box-shadow:-18px 0 45px rgba(31,41,55,.13)}
+      body.sidebar-open .sidebar{transform:translateX(0)}
+      body.sidebar-open:before{content:"";position:fixed;inset:0;background:rgba(31,41,55,.3);z-index:19;filter:none;opacity:1;width:auto;height:auto;border-radius:0;box-shadow:none}
+      .main{min-height:100vh}
+      .topbar{min-height:78px;padding:12px 14px}
+      .heading h1{font-size:18px}
+      .heading p{font-size:10px}
+      .mobile-menu{display:grid}
+      .company-select{max-width:110px}
+      .lang-select{max-width:67px;padding:0 5px}
+      .content{padding:18px 14px 28px}
+      .module-grid{grid-template-columns:1fr;gap:12px}
+      .module-card{min-height:120px;flex-direction:row;justify-content:flex-start;padding:14px 17px;gap:18px}
+      .icon-orb{width:64px;height:64px;flex:none;box-shadow:0 0 0 6px rgba(199,210,254,.2),0 0 22px 5px rgba(199,210,254,.48)}
+      .icon-orb svg{width:25px;height:25px}
+      .card-label{width:auto;flex:1;justify-content:flex-start;text-align:start;padding:11px 14px;font-size:12px}
+      .section-top{align-items:flex-start}
+      .app-frame.collapsed{display:block}
+    }
+    @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+  </style>
+</head>
+<body>
+<div class="stage">
+  <div class="app-frame" id="appFrame">
+    <aside class="sidebar" aria-label="القائمة الرئيسية">
+      <div class="brand">
+        <div class="brand-mark">N</div>
+        <div class="brand-copy"><div class="brand-name">نوفا</div><div class="brand-sub">NOVA ERP</div></div>
+      </div>
+      <nav class="nav-scroll" id="sideNav"></nav>
+      <div class="side-bottom">
+        <button class="collapse-btn" id="collapseBtn" type="button"><i data-lucide="panel-right-close"></i><span class="collapse-label">طي القائمة</span></button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="flex items-center gap-3 min-w-0">
+          <button class="icon-btn mobile-menu" id="mobileMenu" aria-label="فتح القائمة"><i data-lucide="menu"></i></button>
+          <div class="heading"><h1 id="pageTitle">لوحة التحكم</h1><p id="pageSubtitle">إدارة عمليات الشركة من مكان واحد</p></div>
+        </div>
+        <div class="top-actions">
+          <select class="company-select" aria-label="الشركة"><option>الشركة الحالية</option></select>
+          <select class="lang-select" id="language" aria-label="اللغة"><option value="ar">العربية</option><option value="en">English</option><option value="fr">Français</option></select>
+          <button class="icon-btn" title="الإشعارات" aria-label="الإشعارات"><i data-lucide="bell"></i></button>
+          <button class="icon-btn" title="الملف الشخصي" aria-label="الملف الشخصي"><i data-lucide="user-round"></i></button>
+        </div>
+      </header>
+      <section class="content">
+        <div class="section-top" id="sectionTop">
+          <div><h2 id="gridTitle">وحدات النظام</h2><p id="gridSubtitle">اختر القسم الذي تريد العمل عليه</p></div>
+        </div>
+        <div class="module-grid" id="moduleGrid"></div>
+        <div class="detail-panel" id="detailPanel">
+          <div class="detail-icon"><i data-lucide="layers"></i></div>
+          <h2 id="detailTitle"></h2>
+          <p id="detailText">تم اختيار هذا القسم. في التطبيق الفعلي، اربط هذا الموضع بمكوّن الوحدة الحالي وواجهات API الخاصة بها دون تغيير البيانات أو الصلاحيات.</p>
+          <button class="back-btn" id="backBtn">العودة إلى الوحدات</button>
+        </div>
+      </section>
+      <footer class="footer-note">NOVA ERP · واجهة العرض — حافظ على ربط وحدات النظام الحالية عند الدمج</footer>
+    </main>
+  </div>
+</div>
+<script>
+  const modules = [
+    ["dashboard","لوحة التحكم","LayoutDashboard","workspace"],
+    ["copilot","مساعد الشركة الذكي","Bot","workspace"],
+    ["vendors","الموردون","Users","operations"],
+    ["supplierQuotations","عروض أسعار الموردين","FileSpreadsheet","operations"],
+    ["purchaseOrders","أوامر الشراء","FileCheck","operations"],
+    ["inventory","المخزون","Boxes","operations"],
+    ["items","المواد","Package","operations"],
+    ["procurementReports","تقارير المشتريات","ChartNoAxesCombined","operations"],
+    ["paymentTerms","شروط الدفع","FileText","operations"],
+    ["accounts","الحسابات","Calculator","finance"],
+    ["generalLedger","دفتر الأستاذ العام","BookOpen","finance"],
+    ["receivables","العملاء والذمم المدينة","UsersRound","finance"],
+    ["banking","الحسابات البنكية والتسوية","Landmark","finance"],
+    ["payrollExpenses","الرواتب ومصروفات الموظفين","Wallet","finance"],
+    ["openingBalances","الأرصدة الافتتاحية","Scale","finance"],
+    ["financialClose","إقفال السنة والضرائب","CalendarCheck","finance"],
+    ["taxConfiguration","إعدادات الضرائب","ReceiptText","finance"],
+    ["chequeRequests","طلبات الشيكات","Banknote","finance"],
+    ["employees","الموظفون","UserRound","people"],
+    ["humanResources","الموارد البشرية","Users","people"],
+    ["agents","مركز التحكم بالوكلاء","Bot","intelligence"],
+    ["agentReports","تقارير الوكلاء","ChartColumn","intelligence"],
+    ["email","إعدادات البريد الإلكتروني","Mail","platform"],
+    ["developer","مطور الشركة الذكي","Code2","platform"],
+    ["companyAdministration","إدارة الشركة","ShieldCheck","platform"]
+  ];
+  const groupNames = {ar:{workspace:"مساحة العمل",operations:"العمليات",finance:"المالية",people:"الأفراد",intelligence:"الذكاء والتحليلات",platform:"المنصة والإدارة"},
+    en:{workspace:"Workspace",operations:"Operations",finance:"Finance",people:"People",intelligence:"Intelligence & analytics",platform:"Platform & administration"},
+    fr:{workspace:"Espace de travail",operations:"Opérations",finance:"Finance",people:"Personnel",intelligence:"Intelligence et analyses",platform:"Plateforme et administration"}};
+  const names = {
+    ar:Object.fromEntries(modules.map(m=>[m[0],m[1]])),
+    en:{dashboard:"Dashboard",copilot:"Company Copilot",vendors:"Vendors",supplierQuotations:"Supplier Quotations",purchaseOrders:"Purchase Orders",inventory:"Inventory",items:"Items",procurementReports:"Procurement Reports",paymentTerms:"Payment Terms",accounts:"Accounts",generalLedger:"General Ledger",receivables:"Customers & Receivables",banking:"Banking & Reconciliation",payrollExpenses:"Payroll & Employee Expenses",openingBalances:"Opening Balances",financialClose:"Year-End Close & Tax",taxConfiguration:"Tax Configuration",chequeRequests:"Cheque Requests",employees:"Employees",humanResources:"Human Resources",agents:"Agent Control Center",agentReports:"Agent Reports",email:"Email Settings",developer:"Company AI Developer",companyAdministration:"Company Administration"},
+    fr:{dashboard:"Tableau de bord",copilot:"Copilote de l’entreprise",vendors:"Fournisseurs",supplierQuotations:"Offres des fournisseurs",purchaseOrders:"Bons de commande",inventory:"Stocks",items:"Articles",procurementReports:"Rapports des achats",paymentTerms:"Conditions de paiement",accounts:"Comptes",generalLedger:"Grand livre général",receivables:"Clients et comptes clients",banking:"Banques et rapprochement",payrollExpenses:"Paie et frais des employés",openingBalances:"Soldes d’ouverture",financialClose:"Clôture annuelle et taxes",taxConfiguration:"Configuration fiscale",chequeRequests:"Demandes de chèques",employees:"Employés",humanResources:"Ressources humaines",agents:"Centre de contrôle des agents",agentReports:"Rapports des agents",email:"Paramètres e-mail",developer:"Développeur IA de l’entreprise",companyAdministration:"Administration de l’entreprise"}
+  };
+  const descriptions = {
+    ar:"تم تحديد هذا القسم. عند دمج الواجهة في منصة NOVA الحالية، يُعرض هنا مكوّن القسم نفسه مع بياناته وصلاحياته وسير عمله دون تغيير.",
+    en:"This module is selected. When integrated into the existing NOVA platform, render its current workspace component here with its existing data, permissions and workflows unchanged.",
+    fr:"Ce module est sélectionné. Lors de l’intégration à NOVA, affichez ici le composant existant avec ses données, autorisations et processus inchangés."
+  };
+  let lang="ar",active="dashboard",collapsed=false;
+  const $=id=>document.getElementById(id);
+  function icon(name){return `<i data-lucide="${name}"></i>`}
+  function renderNav(){
+    const groups=[...new Set(modules.map(m=>m[3]))];
+    $("sideNav").innerHTML=groups.map(g=>`<div class="group-label">${groupNames[lang][g]||g}</div>`+
+      modules.filter(m=>m[3]===g).map(m=>`<button class="nav-item ${active===m[0]?"active":""}" data-id="${m[0]}">${icon(m[2])}<span>${names[lang][m[0]]}</span><b class="nav-arrow">${lang==="ar"?"‹":"›"}</b></button>`).join("")).join("");
+    $("sideNav").querySelectorAll("[data-id]").forEach(b=>b.addEventListener("click",()=>selectModule(b.dataset.id)));
+    lucide.createIcons();
+  }
+  function renderGrid(){
+    $("moduleGrid").innerHTML=modules.map(m=>`<button class="module-card" data-id="${m[0]}"><span class="icon-orb">${icon(m[2])}</span><span class="card-label">${names[lang][m[0]]}</span></button>`).join("");
+    $("moduleGrid").querySelectorAll("[data-id]").forEach(b=>b.addEventListener("click",()=>selectModule(b.dataset.id)));
+    lucide.createIcons();
+  }
+  function selectModule(id){
+    active=id;const label=names[lang][id];
+    $("pageTitle").textContent=label;$("gridTitle").textContent=label;
+    $("pageSubtitle").textContent=lang==="ar"?"إدارة عمليات الشركة من مكان واحد":lang==="fr"?"Gérez les opérations de votre entreprise au même endroit":"Manage your company operations in one place";
+    $("gridSubtitle").textContent=descriptions[lang];
+    $("moduleGrid").style.display="none";$("sectionTop").style.display="none";$("detailPanel").classList.add("show");
+    $("detailTitle").textContent=label;$("detailText").textContent=descriptions[lang];
+    renderNav();document.body.classList.remove("sidebar-open");
+    $("detailPanel").querySelector(".detail-icon").innerHTML=icon(modules.find(m=>m[0]===id)[2]);lucide.createIcons();
+  }
+  function showGrid(){
+    $("moduleGrid").style.display="grid";$("sectionTop").style.display="flex";$("detailPanel").classList.remove("show");
+    $("pageTitle").textContent=lang==="ar"?"لوحة التحكم":lang==="fr"?"Tableau de bord":"Dashboard";
+    $("gridTitle").textContent=lang==="ar"?"وحدات النظام":lang==="fr"?"Modules du système":"System modules";
+    $("gridSubtitle").textContent=lang==="ar"?"اختر القسم الذي تريد العمل عليه":lang==="fr"?"Sélectionnez un module":"Choose a module";
+    $("pageSubtitle").textContent=lang==="ar"?"إدارة عمليات الشركة من مكان واحد":lang==="fr"?"Gérez les opérations de votre entreprise au même endroit":"Manage your company operations in one place";
+    active="dashboard";renderNav();
+  }
+  $("backBtn").addEventListener("click",showGrid);
+  $("collapseBtn").addEventListener("click",()=>{if(innerWidth<=680){document.body.classList.remove("sidebar-open");return;}collapsed=!collapsed;$("appFrame").classList.toggle("collapsed",collapsed);$("collapseBtn").innerHTML=icon(collapsed?"panel-right-open":"panel-right-close")+`<span class="collapse-label">${collapsed?"توسيع القائمة":"طي القائمة"}</span>`;lucide.createIcons();});
+  $("mobileMenu").addEventListener("click",()=>document.body.classList.toggle("sidebar-open"));
+  document.addEventListener("click",e=>{if(document.body.classList.contains("sidebar-open")&&!e.target.closest(".sidebar")&&!e.target.closest("#mobileMenu"))document.body.classList.remove("sidebar-open");});
+  $("language").addEventListener("change",e=>{lang=e.target.value;document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";renderNav();renderGrid();showGrid();});
+  renderNav();renderGrid();lucide.createIcons();
+</script>
+</body>
+</html>

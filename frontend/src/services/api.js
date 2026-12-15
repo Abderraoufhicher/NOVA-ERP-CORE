@@ -371,13 +371,15 @@ export async function getSuppliers(companyId, includeInactive = false) {
 
 export async function updateSupplier(companyId, supplierId, data) {
   const body = {};
-  const fields = ['organization_number', 'supplier_code', 'name', 'email', 'phone', 'whatsapp', 'country', 'address', 'notes'];
+  const fields = ['organization_number', 'supplier_code', 'name', 'email', 'phone', 'whatsapp', 'country', 'address', 'legal_name', 'tax_registration_number', 'default_currency', 'payment_terms_days', 'bank_name', 'bank_account_holder', 'bank_iban_last4', 'bank_swift_bic', 'certification_reference', 'certification_expiry_date', 'notes'];
   for (const field of fields) {
     if (!Object.prototype.hasOwnProperty.call(data, field)) continue;
     const value = data[field];
     body[field] = typeof value === 'string' ? (value.trim() || null) : value;
   }
   if (typeof body.country === 'string') body.country = body.country.toUpperCase();
+  if (typeof body.default_currency === 'string') body.default_currency = body.default_currency.toUpperCase();
+  if (typeof body.bank_swift_bic === 'string') body.bank_swift_bic = body.bank_swift_bic.toUpperCase();
   return patchJson(
     `/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}`,
     body
@@ -394,6 +396,16 @@ export async function updateSupplier(companyId, supplierId, data) {
       phone: data.phone?.trim() || null,
       whatsapp: data.whatsapp?.trim() || null,
       address: data.address?.trim() || null,
+      legal_name: data.legal_name?.trim() || null,
+      tax_registration_number: data.tax_registration_number?.trim() || null,
+      default_currency: data.default_currency?.trim().toUpperCase() || null,
+      payment_terms_days: data.payment_terms_days === "" || data.payment_terms_days == null ? null : Number(data.payment_terms_days),
+      bank_name: data.bank_name?.trim() || null,
+      bank_account_holder: data.bank_account_holder?.trim() || null,
+      bank_iban_last4: data.bank_iban_last4?.trim() || null,
+      bank_swift_bic: data.bank_swift_bic?.trim().toUpperCase() || null,
+      certification_reference: data.certification_reference?.trim() || null,
+      certification_expiry_date: data.certification_expiry_date || null,
       notes: data.notes?.trim() || null,
     }
   );

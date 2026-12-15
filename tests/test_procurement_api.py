@@ -2103,3 +2103,129 @@ def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
     assert rejected.status_code == 200, rejected.text
     assert rejected.json()["bank_verification_status"] == "rejected"
     assert rejected.json()["bank_verification_note"] == "Bank evidence does not match"
+
+
+def test_purchase_request_approval_matrix_routes_sequentially_by_department_project_and_amount(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+
+    user_three = User(
+        phone="+971500000099",
+        full_name="NOVA Requester",
+        hashed_password="test-hash",
+        role="client",
+    )
+    with active_user["session_factory"]() as db:
+        db.add(user_three)
+        db.commit()
+        db.refresh(user_three)
+
+    add_membership(active_user, company_id, user_two.id, "procurement_manager")
+    add_membership(active_user, company_id, user_three.id, "requester")
+
+    policy = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Construction high-value approvals",
+            "department": "Construction",
+            "project_name": "Site Alpha",
+            "currency": "AED",
+            "min_amount": 1000,
+            "max_amount": 10000,
+            "approval_roles": ["procurement_manager", "company_admin"],
+            "priority": 10,
+        },
+    )
+    assert policy.status_code == 201, policy.text
+
+    payload = purchase_request_payload("High-value project materials")
+    payload["department"] = "Construction"
+    payload["project_name"] = "Site Alpha"
+    payload["items"][0]["quantity"] = 100
+
+    active_user["user"] = user_three
+    created = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    request_data = created.json()
+    request_id = request_data["id"]
+    assert request_data["status"] == "pending_approval"
+    assert request_data["project_name"] == "Site Alpha"
+    assert [step["status"] for step in request_data["approval_steps"]] == ["pending", "queued"]
+
+    # The request creator cannot approve their own request.
+    self_approval = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert self_approval.status_code == 403
+
+    # Stage one belongs to the procurement manager.
+    active_user["user"] = user_two
+    first_approval = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert first_approval.status_code == 200, first_approval.text
+    first_data = first_approval.json()
+    assert first_data["status"] == "pending_approval"
+    assert [step["status"] for step in first_data["approval_steps"]] == ["approved", "pending"]
+
+    # The same role cannot skip the next company-administrator stage.
+    wrong_stage = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert wrong_stage.status_code == 403
+
+    active_user["user"] = user_one
+    final_approval = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert final_approval.status_code == 200, final_approval.text
+    assert final_approval.json()["status"] == "approved"
+    assert [step["status"] for step in final_approval.json()["approval_steps"]] == ["approved", "approved"]
+
+
+def test_purchase_approval_policy_rejects_non_admin_configuration_and_unmatched_requests(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+    add_membership(active_user, company_id, user_two.id, "procurement_manager")
+
+    active_user["user"] = user_two
+    forbidden = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Unauthorized policy",
+            "currency": "AED",
+            "min_amount": 0,
+            "approval_roles": ["company_admin"],
+        },
+    )
+    assert forbidden.status_code == 403
+
+    active_user["user"] = user_one
+    created_policy = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Only civil works",
+            "department": "Civil",
+            "currency": "AED",
+            "min_amount": 0,
+            "approval_roles": ["procurement_manager"],
+        },
+    )
+    assert created_policy.status_code == 201, created_policy.text
+
+    unmatched_payload = purchase_request_payload("Unmatched department")
+    unmatched_payload["department"] = "Electrical"
+    unmatched = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=unmatched_payload,
+    )
+    assert unmatched.status_code == 422

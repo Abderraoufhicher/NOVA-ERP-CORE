@@ -121,7 +121,7 @@ def _purchase_request_response(db: Session, request: PurchaseRequest) -> Purchas
     return PurchaseRequestOut(
         id=request.id, company_id=request.company_id, request_number=request.request_number,
         requested_by=request.requested_by, department=request.department, project_name=request.project_name,
-        description=request.description, priority=request.priority, status=request.status,
+        project_id=request.project_id, description=request.description, priority=request.priority, status=request.status,
         required_date=request.required_date, created_at=request.created_at,
         reviewed_by=request.reviewed_by, reviewed_at=request.reviewed_at,
         rejection_reason=request.rejection_reason,

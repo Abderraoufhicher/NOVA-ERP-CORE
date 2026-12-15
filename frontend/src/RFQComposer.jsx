@@ -63,6 +63,7 @@ export default function RFQComposer({ company, request, language = "en" }) {
         purchase_request_id: request.id,
         title: "RFQ - " + request.request_number,
         description: request.description || (request.items || []).map(x => x.item_description).join(", "),
+        project_name: request.project_name || null,
         currency: company.currency || "AED",
         supplier_category_id: categoryId,
         excluded_supplier_ids: suppliers.filter(item => !supplierIds.includes(item.id)).map(item => item.id),

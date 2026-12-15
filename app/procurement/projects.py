@@ -101,3 +101,230 @@ class ProjectMembership(Base):
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True)
     assigned_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_project_now)
+
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import User
+from app.procurement.models import CompanyMembership
+from app.procurement.router import require_membership
+from app.security import get_current_user
+
+
+router = APIRouter(
+    prefix="/procurement/companies/{company_id}/projects",
+    tags=["Projects"],
+)
+
+PROJECT_ADMIN_ROLES = ("company_admin", "procurement_manager")
+PROJECT_ASSIGNMENT_ROLES = ("company_admin", "procurement_manager")
+
+
+class ProjectCreate(BaseModel):
+    code: str | None = Field(default=None, max_length=60)
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    status: str = "planned"
+    start_date: date | None = None
+    end_date: date | None = None
+    budget_amount: Decimal | None = Field(default=None, ge=0)
+    currency: str = Field(default="AED", min_length=3, max_length=3)
+
+
+class ProjectOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company_id: str
+    code: str | None
+    name: str
+    description: str | None
+    status: str
+    start_date: date | None
+    end_date: date | None
+    budget_amount: Decimal | None
+    currency: str
+    created_by: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectMemberCreate(BaseModel):
+    membership_id: str = Field(min_length=1, max_length=36)
+    project_role: str = "project_member"
+
+
+class ProjectMemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company_id: str
+    project_id: str
+    membership_id: str
+    project_role: str
+    is_active: bool
+    assigned_by: int
+    assigned_at: datetime
+
+
+def _project_or_404(db: Session, company_id: str, project_id: str) -> Project:
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.company_id == company_id,
+        )
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+def _require_project_manager(
+    db: Session,
+    company_id: str,
+    project_id: str,
+    actor_membership: CompanyMembership,
+) -> None:
+    if actor_membership.role in PROJECT_ASSIGNMENT_ROLES:
+        return
+    assignment = db.scalar(
+        select(ProjectMembership).where(
+            ProjectMembership.company_id == company_id,
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.membership_id == actor_membership.id,
+            ProjectMembership.project_role == "project_manager",
+            ProjectMembership.is_active.is_(True),
+        )
+    )
+    if assignment is None:
+        raise HTTPException(status_code=403, detail="Project manager permission is required")
+
+
+@router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
+def create_project(
+    company_id: str,
+    payload: ProjectCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_membership(company_id, db, user, allowed_roles=PROJECT_ADMIN_ROLES)
+    if payload.status not in ("planned", "active", "on_hold", "completed", "cancelled"):
+        raise HTTPException(status_code=422, detail="Invalid project status")
+    if payload.end_date and payload.start_date and payload.end_date < payload.start_date:
+        raise HTTPException(status_code=422, detail="Project end date cannot precede start date")
+    project = Project(
+        company_id=company_id,
+        code=payload.code.strip() if payload.code else None,
+        name=payload.name.strip(),
+        description=payload.description,
+        status=payload.status,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        budget_amount=payload.budget_amount,
+        currency=payload.currency.upper(),
+        created_by=user.id,
+    )
+    if not project.name:
+        raise HTTPException(status_code=422, detail="Project name is required")
+    db.add(project)
+    try:
+        db.commit()
+        db.refresh(project)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A project with this code already exists in this company")
+    return project
+
+
+@router.get("", response_model=list[ProjectOut])
+def list_projects(
+    company_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    statement = select(Project).where(Project.company_id == company_id)
+    if actor.role not in PROJECT_ADMIN_ROLES:
+        statement = statement.join(
+            ProjectMembership,
+            (ProjectMembership.project_id == Project.id)
+            & (ProjectMembership.company_id == Project.company_id),
+        ).where(
+            ProjectMembership.membership_id == actor.id,
+            ProjectMembership.is_active.is_(True),
+        )
+    return list(db.scalars(statement.order_by(Project.created_at.desc())).unique().all())
+
+
+@router.post(
+    "/{project_id}/members",
+    response_model=ProjectMemberOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def assign_project_member(
+    company_id: str,
+    project_id: str,
+    payload: ProjectMemberCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    _project_or_404(db, company_id, project_id)
+    _require_project_manager(db, company_id, project_id, actor)
+
+    target = db.scalar(
+        select(CompanyMembership).where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.id == payload.membership_id,
+            CompanyMembership.is_active.is_(True),
+        )
+    )
+    if target is None:
+        raise HTTPException(status_code=404, detail="Active company membership not found")
+    if payload.project_role not in (
+        "project_manager", "project_engineer", "site_supervisor",
+        "project_member", "project_viewer",
+    ):
+        raise HTTPException(status_code=422, detail="Invalid project role")
+    if payload.project_role == "project_manager" and actor.role not in PROJECT_ASSIGNMENT_ROLES:
+        raise HTTPException(status_code=403, detail="Only company administrators or procurement managers may appoint project managers")
+
+    assignment = ProjectMembership(
+        company_id=company_id,
+        project_id=project_id,
+        membership_id=target.id,
+        project_role=payload.project_role,
+        assigned_by=user.id,
+    )
+    db.add(assignment)
+    try:
+        db.commit()
+        db.refresh(assignment)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This employee is already assigned to the project")
+    return assignment
+
+
+@router.get("/{project_id}/members", response_model=list[ProjectMemberOut])
+def list_project_members(
+    company_id: str,
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    _project_or_404(db, company_id, project_id)
+    _require_project_manager(db, company_id, project_id, actor)
+    return list(db.scalars(
+        select(ProjectMembership).where(
+            ProjectMembership.company_id == company_id,
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.is_active.is_(True),
+        ).order_by(ProjectMembership.assigned_at.asc())
+    ).all())

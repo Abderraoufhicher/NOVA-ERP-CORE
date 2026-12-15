@@ -6,6 +6,11 @@ os.environ["SECRET_KEY"] = (
 )
 os.environ["DATABASE_URL"] = "sqlite:///./nova-test-app.db"
 
+# Explicitly enable direct company creation only inside the isolated test suite.
+# Production remains fail-closed and uses the platform approval workflow.
+os.environ["ALLOW_DIRECT_COMPANY_CREATION"] = "true"
+os.environ.pop("NOVA_PLATFORM_OWNER_EMAIL", None)
+
 # PostgreSQL integration tests require an explicit opt-in.
 # Without it, a previously exported database URL is ignored.
 if os.environ.get("NOVA_ENABLE_POSTGRES_TESTS") != "1":

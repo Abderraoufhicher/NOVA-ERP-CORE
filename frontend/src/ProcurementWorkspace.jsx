@@ -720,6 +720,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                 <Plus size={15} />
                 {t.newRequest}
               </button>
+              <button type="button" className="nova-proc-btn" onClick={() => setPolicyFormOpen((value) => !value)}>{t.approvalMatrix}</button>
             </div>
 
             <div className="nova-proc-searchbar">
@@ -738,6 +739,33 @@ export default function ProcurementWorkspace({ company, language = "ar", request
               <button type="button" className="nova-proc-btn" aria-expanded={requestFiltersOpen} onClick={() => setRequestFiltersOpen(v=>!v)}>{rtl?"الفلاتر":language==="fr"?"Filtres":"Filters"}</button>
               <span className="nova-proc-count">{rtl?"النتائج":language==="fr"?"Résultats":"Results"}: {filteredRequests.length}</span>
             </div>
+            {policyFormOpen && (
+              <section className="nova-proc-panel" dir={rtl ? "rtl" : "ltr"}>
+                <div className="nova-proc-bar"><h3>{t.approvalMatrix}</h3><button type="button" className="nova-proc-btn" onClick={() => setPolicyFormOpen(false)}>{t.close}</button></div>
+                <p className="nova-proc-muted">{t.policyHint}</p>
+                <form onSubmit={submitApprovalPolicy}>
+                  <div className="nova-proc-grid">
+                    <label className="nova-proc-field"><span>{t.policyName} *</span><input required minLength={2} maxLength={120} value={policyForm.name} onChange={e=>setPolicyForm(v=>({...v,name:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.department}</span><input maxLength={120} value={policyForm.department} onChange={e=>setPolicyForm(v=>({...v,department:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.projectName}</span><input maxLength={250} value={policyForm.project_name} onChange={e=>setPolicyForm(v=>({...v,project_name:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.currency} *</span><input required minLength={3} maxLength={3} value={policyForm.currency} onChange={e=>setPolicyForm(v=>({...v,currency:e.target.value.toUpperCase()}))}/></label>
+                    <label className="nova-proc-field"><span>{t.minAmount} *</span><input type="number" min="0" step="0.0001" required value={policyForm.min_amount} onChange={e=>setPolicyForm(v=>({...v,min_amount:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.maxAmount}</span><input type="number" min="0" step="0.0001" value={policyForm.max_amount} onChange={e=>setPolicyForm(v=>({...v,max_amount:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.firstApprover} *</span><select value={policyForm.first_role} onChange={e=>setPolicyForm(v=>({...v,first_role:e.target.value,second_role:v.second_role===e.target.value?"":v.second_role}))}><option value="procurement_manager">{t.managerRole}</option><option value="company_admin">{t.adminRole}</option></select></label>
+                    <label className="nova-proc-field"><span>{t.secondApprover}</span><select value={policyForm.second_role} onChange={e=>setPolicyForm(v=>({...v,second_role:e.target.value}))}><option value="">{rtl?"بدون مرحلة ثانية":language==="fr"?"Aucune deuxième étape":"No second step"}</option><option value="procurement_manager" disabled={policyForm.first_role==="procurement_manager"}>{t.managerRole}</option><option value="company_admin" disabled={policyForm.first_role==="company_admin"}>{t.adminRole}</option></select></label>
+                    <label className="nova-proc-field"><span>{rtl?"أولوية القاعدة":language==="fr"?"Priorité de la règle":"Rule priority"}</span><input type="number" min="0" max="1000" value={policyForm.priority} onChange={e=>setPolicyForm(v=>({...v,priority:e.target.value}))}/></label>
+                  </div>
+                  <div className="nova-proc-bar"><button type="submit" className="nova-proc-btn primary" disabled={saving}>{saving?t.saving:t.savePolicy}</button></div>
+                </form>
+                <div className="nova-proc-list">
+                  {approvalPolicies.map(policy=><article className="nova-proc-card" key={policy.id}>
+                    <div className="nova-proc-card-top"><strong>{policy.name}</strong><span className={"nova-proc-tag "+(policy.is_active?"approved":"cancelled")}>{policy.is_active?t.active:t.cancelled}</span></div>
+                    <div className="nova-proc-meta"><span>{policy.department || t.noDepartment}</span><span>{policy.project_name || "—"}</span><span>{policy.min_amount} – {policy.max_amount ?? "∞"} {policy.currency}</span><span>{(policy.approval_roles || []).map(role=>role==="company_admin"?t.adminRole:t.managerRole).join(" → ")}</span></div>
+                    {policy.is_active && <div className="nova-proc-bar"><button type="button" className="nova-proc-btn" disabled={saving} onClick={()=>disableApprovalPolicy(policy.id)}>{t.deactivate}</button></div>}
+                  </article>)}
+                </div>
+              </section>
+            )}
             <AISmartSearch rows={requests} kind="requests" language={language} onFiltersChange={setSmartFilters}/>
             {requestFiltersOpen && <div className="nova-proc-request-filters" dir={rtl?"rtl":"ltr"}>
               {[
@@ -756,6 +784,10 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                   <div className="nova-proc-field">
                     <label>{t.department}</label>
                     <input value={request.department} onChange={(e) => setRequestField("department", e.target.value)} maxLength={120} />
+                  </div>
+                  <div className="nova-proc-field">
+                    <label>{t.projectName}</label>
+                    <input value={request.project_name} onChange={(e) => setRequestField("project_name", e.target.value)} maxLength={250} />
                   </div>
                   <div className="nova-proc-field">
                     <label>{t.priority}</label>
@@ -881,14 +913,16 @@ export default function ProcurementWorkspace({ company, language = "ar", request
 
                     <div className="nova-proc-meta">
                       <span>{t.department}: {item.department || t.noDepartment}</span>
+                      {item.project_name && <span>{t.projectName}: {item.project_name}</span>}
                       <span>{t.priority}: <strong className={`nova-proc-priority ${priorityClass(item.priority)}`}>{t[item.priority] || item.priority || "—"}</strong></span>
                       <span><Package size={13} style={{ verticalAlign: "middle" }} /> {t.itemCount}: {item.items?.length || 0}</span>
                     </div>
+                    {item.approval_steps?.length > 0 && <div className="nova-proc-meta"><span>{t.approvalStep}: {item.approval_steps.filter(step=>step.status==="approved").length + 1} {t.stepOf} {item.approval_steps.length}</span><span>{(() => { const step=item.approval_steps.find(value=>value.status==="pending"); return step?.approver_role==="company_admin"?t.adminRole:step?.approver_role==="procurement_manager"?t.managerRole:"—"; })()}</span></div>}
                     <div className="nova-proc-bar">
                       <span className="nova-proc-muted">{t.created}: {formatDate(item.created_at, language)}</span>
                       
-                      {item.status === "submitted" && <button type="button" className="nova-proc-btn primary" disabled={saving} onClick={async () => { setSaving(true); setError(""); try { await approvePurchaseRequest(company.id, item.id); await loadCurrentTab(); setNotice(rtl ? "تمت الموافقة على الطلب." : language === "fr" ? "Demande approuvée." : "Purchase request approved."); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "موافقة المدير" : language === "fr" ? "Approuver" : "Manager approve"}</button>}
-                      {item.status === "submitted" && <button type="button" className="nova-proc-btn" disabled={saving} onClick={async () => { const reason = window.prompt(rtl ? "سبب الرفض (إلزامي)" : language === "fr" ? "Motif du rejet (obligatoire)" : "Rejection reason (required)"); if (!reason || reason.trim().length < 3) return; setSaving(true); setError(""); try { await rejectPurchaseRequest(company.id, item.id, reason); await loadCurrentTab(); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "رفض" : language === "fr" ? "Rejeter" : "Reject"}</button>}
+                      {["submitted","pending_approval"].includes(item.status) && <button type="button" className="nova-proc-btn primary" disabled={saving} onClick={async () => { setSaving(true); setError(""); try { await approvePurchaseRequest(company.id, item.id); await loadCurrentTab(); setNotice(rtl ? "تمت الموافقة على الطلب." : language === "fr" ? "Demande approuvée." : "Purchase request approved."); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "اعتماد المرحلة الحالية" : language === "fr" ? "Approuver l’étape" : "Approve current step"}</button>}
+                      {["submitted","pending_approval"].includes(item.status) && <button type="button" className="nova-proc-btn" disabled={saving} onClick={async () => { const reason = window.prompt(rtl ? "سبب الرفض (إلزامي)" : language === "fr" ? "Motif du rejet (obligatoire)" : "Rejection reason (required)"); if (!reason || reason.trim().length < 3) return; setSaving(true); setError(""); try { await rejectPurchaseRequest(company.id, item.id, reason); await loadCurrentTab(); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "رفض" : language === "fr" ? "Rejeter" : "Reject"}</button>}
                     </div>
                     {item.status === "approved" && <RFQComposer company={company} request={item} language={language} />}
                   </article>
@@ -919,7 +953,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                   <div className="nova-proc-preview-section">
                     <h4>{t.requestDetails}</h4>
                     <div className="nova-proc-preview-grid">
-                      {[[t.requestNumber,previewRecord.data.request_number || previewRecord.data.id],[t.status,t[previewRecord.data.status] || previewRecord.data.status],[t.department,previewRecord.data.department],[t.description,previewRecord.data.description],[t.priority,t[previewRecord.data.priority] || previewRecord.data.priority],[t.created,formatDate(previewRecord.data.created_at,language)],[t.requiredBy,formatDate(previewRecord.data.required_date,language)]].map(([label,value]) => (
+                      {[[t.requestNumber,previewRecord.data.request_number || previewRecord.data.id],[t.projectName,previewRecord.data.project_name],[t.status,t[previewRecord.data.status] || previewRecord.data.status],[t.department,previewRecord.data.department],[t.description,previewRecord.data.description],[t.priority,t[previewRecord.data.priority] || previewRecord.data.priority],[t.created,formatDate(previewRecord.data.created_at,language)],[t.requiredBy,formatDate(previewRecord.data.required_date,language)]].map(([label,value]) => (
                         <div className="nova-proc-preview-field" key={label}><div className="nova-proc-preview-label">{label}</div><div className="nova-proc-preview-value">{value || "—"}</div></div>
                       ))}
                     </div>

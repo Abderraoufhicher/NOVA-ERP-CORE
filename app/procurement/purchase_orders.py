@@ -79,6 +79,12 @@ class PurchaseOrder(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["procurement_projects.company_id", "procurement_projects.id"],
+            name="fk_po_company_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["company_id", "supplier_id"],
             ["procurement_suppliers.company_id", "procurement_suppliers.id"],
             name="fk_po_company_supplier",
@@ -100,6 +106,7 @@ class PurchaseOrder(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
 
     project_name: Mapped[str | None] = mapped_column(String(250))
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     cost_center: Mapped[str | None] = mapped_column(String(120))
 
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -249,6 +256,7 @@ class PurchaseOrderOut(BaseModel):
     currency: str
 
     project_name: str | None
+    project_id: str | None
     cost_center: str | None
 
     subtotal: Decimal
@@ -471,6 +479,7 @@ def create_purchase_order(
         status="draft",
         currency=decision.currency,
         project_name=rfq.project_name,
+        project_id=rfq.project_id,
         cost_center=rfq.cost_center,
         subtotal=subtotal,
         tax_amount=tax,

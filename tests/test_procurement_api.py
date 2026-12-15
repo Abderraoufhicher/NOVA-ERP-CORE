@@ -1811,3 +1811,51 @@ def test_rfq_item_source_is_bound_to_the_same_purchase_request():
         for constraint in table.constraints
     )
 
+
+
+
+def test_supplier_master_profile_is_persisted_and_masked(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    response = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={
+            "name": "Profile Supplier",
+            "legal_name": "Profile Supplier LLC",
+            "tax_registration_number": "TRN-12345",
+            "default_currency": "aed",
+            "payment_terms_days": 30,
+            "bank_name": "Example Bank",
+            "bank_account_holder": "Profile Supplier LLC",
+            "bank_iban_last4": "4321",
+            "bank_swift_bic": "EXAMPLED",
+            "certification_reference": "ISO-9001-2026",
+        },
+    )
+    assert response.status_code == 201
+    created = response.json()
+    assert created["legal_name"] == "Profile Supplier LLC"
+    assert created["tax_registration_number"] == "TRN-12345"
+    assert created["default_currency"] == "aed"
+    assert created["payment_terms_days"] == 30
+    assert created["bank_iban_last4"] == "4321"
+    assert created["bank_verification_status"] == "unverified"
+    assert "iban" not in created or created.get("iban") is None
+
+    updated = client.patch(
+        supplier_url(company["id"], created["id"]),
+        json={"payment_terms_days": 45, "certification_reference": "ISO-9001-2027"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["payment_terms_days"] == 45
+    assert updated.json()["certification_reference"] == "ISO-9001-2027"
+
+
+def test_supplier_master_profile_rejects_invalid_masked_iban_suffix(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    response = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Invalid Bank Supplier", "bank_iban_last4": "12AB"},
+    )
+    assert response.status_code == 422

@@ -13,6 +13,7 @@ depends_on = None
 
 
 def upgrade():
+    bind = op.get_bind()
     op.create_table(
         "procurement_scoring_profiles",
         sa.Column("id", sa.String(length=36), primary_key=True),

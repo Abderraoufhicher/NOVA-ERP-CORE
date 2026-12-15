@@ -711,7 +711,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
       case "openingBalances": return <OpeningBalancesWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "financialClose": return <FinanceControlsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
       case "taxConfiguration": return <TaxConfigurationWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
-      case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} />;
+      case "chequeRequests": return <ChequeRequestsWorkspace company={selectedCompany} language={language} userRole={currentMembershipRole} currentUserId={user?.id} />;
       case "email": return <EmailSendersWorkspace company={selectedCompany} language={language} />;
       case "agents": return <AgentControlCenter company={selectedCompany} language={language} onNavigate={selectSection} />;
       case "developer": return <DeveloperWorkspace company={selectedCompany} language={language} />;

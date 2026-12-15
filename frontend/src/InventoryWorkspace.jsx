@@ -1364,11 +1364,23 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
       .filter((line) => Number(line.quantity) > 0)
       .map((line) => {
         const selectedItem = items.find((item) => item.id === line.item_id);
+        const deliveredQuantity = Number(line.quantity);
+        const acceptedQuantity = line.accepted_quantity === "" || line.accepted_quantity == null
+          ? deliveredQuantity
+          : Number(line.accepted_quantity);
+        const rejectedQuantity = deliveredQuantity - acceptedQuantity;
+        if (!Number.isFinite(acceptedQuantity) || acceptedQuantity < 0 || acceptedQuantity > deliveredQuantity) {
+          trackingInputError = t.invalidAcceptedQuantity;
+        } else if (rejectedQuantity > 0 && String(line.rejection_reason || "").trim().length < 3) {
+          trackingInputError = t.rejectionReasonRequired;
+        }
         const payload = {
           purchase_order_item_id: line.purchase_order_item_id,
           item_id: line.item_id || null,
           bin_id: line.bin_id || null,
           quantity: String(line.quantity).trim(),
+          accepted_quantity: String(acceptedQuantity),
+          rejection_reason: rejectedQuantity > 0 ? String(line.rejection_reason || "").trim() : null,
           notes: line.notes || null,
         };
         if (selectedItem?.tracking_mode === "lot") {
@@ -1409,14 +1421,16 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
               expiry_date: parts[3] || null,
             };
           }).filter(Boolean);
-          const receivedUnits = quantityUnits(line.quantity);
-          if (!payload.lot_allocations.length && !trackingInputError) trackingInputError = t.lotAllocationRequired;
-          if (!trackingInputError && (receivedUnits === null || allocatedUnits !== receivedUnits)) trackingInputError = t.lotAllocationSum;
+          const receivedUnits = quantityUnits(acceptedQuantity);
+          if (acceptedQuantity > 0 && !payload.lot_allocations.length && !trackingInputError) trackingInputError = t.lotAllocationRequired;
+          if (acceptedQuantity > 0 && !trackingInputError && (receivedUnits === null || allocatedUnits !== receivedUnits)) trackingInputError = t.lotAllocationSum;
+          if (acceptedQuantity === 0) payload.lot_allocations = [];
         } else if (selectedItem?.tracking_mode === "serial") {
           payload.serial_numbers = String(line.serial_numbers_text || "").split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean);
-          const receivedQuantity = Number(line.quantity);
-          if (!payload.serial_numbers.length) trackingInputError = t.serialNumbersRequired;
-          else if (!Number.isInteger(receivedQuantity) || payload.serial_numbers.length !== receivedQuantity) trackingInputError = t.serialCountMismatch;
+          const receivedQuantity = acceptedQuantity;
+          if (receivedQuantity > 0 && !payload.serial_numbers.length) trackingInputError = t.serialNumbersRequired;
+          else if (receivedQuantity > 0 && (!Number.isInteger(receivedQuantity) || payload.serial_numbers.length !== receivedQuantity)) trackingInputError = t.serialCountMismatch;
+          else if (receivedQuantity === 0) payload.serial_numbers = [];
           else {
             const normalizedSerials = payload.serial_numbers.map((value) => value.toLocaleUpperCase());
             if (normalizedSerials.some((value) => value.length > 120) ||

@@ -190,6 +190,82 @@ function patchJson(path, body = {}) {
   });
 }
 
+function readPersonalStandardViews(companyId, moduleName) {
+  const key = `nova:standard-views:${String(companyId)}:${String(moduleName)}`;
+  try {
+    const value = window.localStorage.getItem(key);
+    const parsed = value ? JSON.parse(value) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePersonalStandardViews(companyId, moduleName, views) {
+  const key = `nova:standard-views:${String(companyId)}:${String(moduleName)}`;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(views));
+  } catch {
+    throw new Error("Unable to save this personal view in this browser.");
+  }
+}
+
+// Saved views are personal browser preferences; they are intentionally not
+// presented as shared server-side views.
+export async function getStandardViews(companyId, moduleName) {
+  return readPersonalStandardViews(companyId, moduleName);
+}
+
+export async function getDefaultStandardView(_companyId, _moduleName) {
+  return {
+    name: "Default",
+    filters: { filter: "all", searchText: "", advancedFilters: {} },
+    sort: { column: "po_number", direction: "asc" },
+  };
+}
+
+export async function createStandardView(companyId, view) {
+  const views = readPersonalStandardViews(companyId, view.module);
+  const created = {
+    ...view,
+    id: `personal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    scope: "personal",
+    created_at: new Date().toISOString(),
+  };
+  writePersonalStandardViews(companyId, view.module, [...views, created]);
+  return created;
+}
+
+export async function downloadExport(companyId, resource, _format, rows = []) {
+  if (typeof window === "undefined" || typeof Blob === "undefined") {
+    throw new Error("Export is available only in a browser.");
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error("There are no rows to export.");
+  }
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row || {})))];
+  const escapeCell = (value) => {
+    const normalized = value && typeof value === "object"
+      ? JSON.stringify(value)
+      : String(value ?? "");
+    return `"${normalized.replace(/"/g, '""')}"`;
+  };
+  const csv = [
+    columns.map(escapeCell).join(","),
+    ...rows.map((row) => columns.map((column) => escapeCell(row?.[column])).join(",")),
+  ].join("\r\n");
+  const blob = new Blob(["\\ufeff", csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${String(resource || "nova-export").replace(/[^a-z0-9_-]/gi, "-")}-${String(companyId)}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+  return true;
+}
+
 // AUTHENTICATION
 
 export async function requestCompanyRegistration(data) {

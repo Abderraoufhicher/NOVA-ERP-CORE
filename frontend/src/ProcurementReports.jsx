@@ -18,7 +18,7 @@ const copy = {
     barTitle: "حجم المشتريات حسب الصنف (بالكمية)", pieTitle: "توزيع الكميات حسب الصنف",
     export: "تصدير CSV", print: "طباعة التقرير", currencyNote: "تُعرض القيم منفصلة حسب العملة ولا يتم جمع عملات مختلفة.",
     uncategorized: "غير مصنف",
-    apOutstanding: "الرصيد المستحق للموردين", apPendingLedger: "دفعات بانتظار الترحيل", apAging: "أعمار الذمم الدائنة", apAsOf: "كما في تاريخ",
+    apOutstanding: "الرصيد المستحق للموردين", apPendingLedger: "دفعات بانتظار الترحيل", apAging: "أعمار الذمم الدائنة", apAsOf: "كما في تاريخ", apCurrency: "العملة", apBucket: "فترة الاستحقاق", apCount: "عدد الاستحقاقات", bucketCurrent: "غير مستحق", bucket1_30: "1–30 يوماً", bucket31_60: "31–60 يوماً", bucket61_90: "61–90 يوماً", bucketOver90: "أكثر من 90 يوماً", bucketUnscheduled: "دون جدول سداد",
     receipts: "استلامات البضائع المرحلة", receivedQuantity: "الكمية المستلمة", approvedInvoices: "فواتير الموردين المعتمدة", invoiceValue: "قيمة الفواتير المعتمدة", reconciliationNote: "تُعرض التزامات أوامر الشراء واستلامات البضائع وفواتير الموردين المعتمدة كلٌ على حدة، ولا تُجمع معاً.",
   },
   en: {
@@ -31,7 +31,7 @@ const copy = {
     barTitle: "Purchase volume by category (quantity)", pieTitle: "Quantity distribution by category",
     export: "Export CSV", print: "Print report", currencyNote: "Values remain separated by currency; different currencies are never added together.",
     uncategorized: "Uncategorized",
-    apOutstanding: "Supplier AP outstanding", apPendingLedger: "Payments awaiting ledger posting", apAging: "Accounts payable aging", apAsOf: "As of",
+    apOutstanding: "Supplier AP outstanding", apPendingLedger: "Payments awaiting ledger posting", apAging: "Accounts payable aging", apAsOf: "As of", apCurrency: "Currency", apBucket: "Aging bucket", apCount: "Due items", bucketCurrent: "Current", bucket1_30: "1–30 days", bucket31_60: "31–60 days", bucket61_90: "61–90 days", bucketOver90: "Over 90 days", bucketUnscheduled: "Unscheduled",
     receipts: "Posted goods receipts", receivedQuantity: "Received quantity", approvedInvoices: "Approved supplier invoices", invoiceValue: "Approved invoice value", reconciliationNote: "Purchase order values, posted goods receipts, and approved supplier invoices are shown separately and are never added together.",
   },
   fr: {
@@ -42,7 +42,7 @@ const copy = {
     empty: "Aucun bon émis ne correspond aux filtres.", noData: "Données insuffisantes pour ce graphique.",
     error: "Impossible de charger le rapport.", barTitle: "Volume par catégorie (quantité)",
     pieTitle: "Répartition des quantités", export: "Exporter CSV", print: "Imprimer",
-    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé", apOutstanding: "Dettes fournisseurs restantes", apPendingLedger: "Paiements en attente de comptabilisation", apAging: "Ancienneté des dettes fournisseurs", apAsOf: "Au", receipts: "Réceptions de marchandises validées", receivedQuantity: "Quantité reçue", approvedInvoices: "Factures fournisseurs approuvées", invoiceValue: "Valeur des factures approuvées", reconciliationNote: "Les commandes, les réceptions validées et les factures approuvées sont présentées séparément et ne sont jamais additionnées.",
+    currencyNote: "Les valeurs restent séparées par devise.", uncategorized: "Non classé", apOutstanding: "Dettes fournisseurs restantes", apPendingLedger: "Paiements en attente de comptabilisation", apAging: "Ancienneté des dettes fournisseurs", apAsOf: "Au", apCurrency: "Devise", apBucket: "Échéance", apCount: "Échéances", bucketCurrent: "Non échue", bucket1_30: "1–30 jours", bucket31_60: "31–60 jours", bucket61_90: "61–90 jours", bucketOver90: "Plus de 90 jours", bucketUnscheduled: "Non planifiée", receipts: "Réceptions de marchandises validées", receivedQuantity: "Quantité reçue", approvedInvoices: "Factures fournisseurs approuvées", invoiceValue: "Valeur des factures approuvées", reconciliationNote: "Les commandes, les réceptions validées et les factures approuvées sont présentées séparément et ne sont jamais additionnées.",
   },
 };
 
@@ -344,8 +344,8 @@ export default function ProcurementReports({ company, language = "ar" }) {
               <div className="nova-proc-report-card"><span>{t.apOutstanding}</span><strong style={{fontSize:14}}>{moneyByCurrency(payableAgingSummary.outstanding) || "—"}</strong></div>
               <div className="nova-proc-report-card"><span>{t.apPendingLedger}</span><strong style={{fontSize:14}}>{moneyByCurrency(payableAgingSummary.pendingLedger) || "—"}</strong></div>
             </div>
-            <div className="nova-proc-table-wrap"><table><thead><tr><th>{t.currencyNote}</th><th>{t.category}</th><th>{t.value}</th><th>{t.orders}</th></tr></thead>
-              <tbody>{payableAgingSummary.buckets.length ? payableAgingSummary.buckets.map(row=><tr key={row.currency+":"+row.bucket}><td>{row.currency}</td><td>{row.bucket}</td><td>{row.amount.toLocaleString(undefined,{maximumFractionDigits:2})} {row.currency}</td><td>{row.count.toLocaleString()}</td></tr>) : <tr><td colSpan="4" className="nova-proc-report-empty">{t.empty}</td></tr>}</tbody>
+            <div className="nova-proc-table-wrap"><table><thead><tr><th>{t.apCurrency}</th><th>{t.apBucket}</th><th>{t.value}</th><th>{t.apCount}</th></tr></thead>
+              <tbody>{payableAgingSummary.buckets.length ? payableAgingSummary.buckets.map(row=><tr key={row.currency+":"+row.bucket}><td>{row.currency}</td><td>{t["bucket" + (row.bucket === "1_30" ? "1_30" : row.bucket === "31_60" ? "31_60" : row.bucket === "61_90" ? "61_90" : row.bucket === "over_90" ? "Over90" : row.bucket === "unscheduled" ? "Unscheduled" : "Current")] || row.bucket}</td><td>{row.amount.toLocaleString(undefined,{maximumFractionDigits:2})} {row.currency}</td><td>{row.count.toLocaleString()}</td></tr>) : <tr><td colSpan="4" className="nova-proc-report-empty">{t.empty}</td></tr>}</tbody>
             </table></div>
             <p className="nova-proc-report-note">{t.reconciliationNote}</p>
           </section>

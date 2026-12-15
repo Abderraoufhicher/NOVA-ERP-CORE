@@ -2037,3 +2037,69 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
     active_user["user"] = user_two
     forbidden = client.post(endpoint, json={"status": "verified"})
     assert forbidden.status_code == 403
+
+
+def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
+    procurement_client,
+):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier_response = create_supplier(client, company["id"])
+    assert supplier_response.status_code == 201, supplier_response.text
+    supplier = supplier_response.json()
+
+    bank_details = client.patch(
+        supplier_url(company["id"], supplier["id"]),
+        json={
+            "bank_name": "Example Bank",
+            "bank_account_holder": "Test Supplier LLC",
+            "bank_iban_last4": "4821",
+            "bank_swift_bic": "EXAMPRA1",
+        },
+    )
+    assert bank_details.status_code == 200, bank_details.text
+    assert bank_details.json()["bank_verification_status"] == "unverified"
+
+    add_membership(active_user, company["id"], user_two.id, "procurement_user")
+    active_user["user"] = user_two
+    forbidden = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "verified"},
+    )
+    assert forbidden.status_code == 403
+
+    active_user["user"] = user_one
+    verified = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "verified"},
+    )
+    assert verified.status_code == 200, verified.text
+    verified_data = verified.json()
+    assert verified_data["bank_verification_status"] == "verified"
+    assert verified_data["bank_reviewed_by"] == user_one.id
+    assert verified_data["bank_reviewed_at"] is not None
+
+    changed = client.patch(
+        supplier_url(company["id"], supplier["id"]),
+        json={"bank_name": "Replacement Bank"},
+    )
+    assert changed.status_code == 200, changed.text
+    changed_data = changed.json()
+    assert changed_data["bank_verification_status"] == "unverified"
+    assert changed_data["bank_reviewed_by"] is None
+    assert changed_data["bank_reviewed_at"] is None
+    assert changed_data["bank_verification_note"] is None
+
+    missing_reason = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "rejected", "note": "   "},
+    )
+    assert missing_reason.status_code == 422
+
+    rejected = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "rejected", "note": "Bank evidence does not match"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["bank_verification_status"] == "rejected"
+    assert rejected.json()["bank_verification_note"] == "Bank evidence does not match"

@@ -2017,6 +2017,7 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
     assert verified["bank_reviewed_at"] is not None
     assert verified["bank_reviewed_by"] == user_two.id
 
+    active_user["user"] = user_one
     changed = client.patch(
         supplier_url(company["id"], supplier["id"]),
         json={"bank_iban_last4": "9876"},
@@ -2026,6 +2027,7 @@ def test_supplier_bank_verification_requires_authorized_review_and_resets_on_cha
     assert changed.json()["bank_reviewed_at"] is None
     assert changed.json()["bank_reviewed_by"] is None
 
+    active_user["user"] = user_two
     missing_reason = client.post(endpoint, json={"status": "rejected"})
     assert missing_reason.status_code == 422
 
@@ -2086,6 +2088,7 @@ def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
     assert verified_data["bank_reviewed_by"] == user_two.id
     assert verified_data["bank_reviewed_at"] is not None
 
+    active_user["user"] = user_one
     changed = client.patch(
         supplier_url(company["id"], supplier["id"]),
         json={"bank_name": "Replacement Bank"},

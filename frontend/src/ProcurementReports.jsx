@@ -105,9 +105,9 @@ export default function ProcurementReports({ company, language = "ar" }) {
           ...results[1].map(order => ({ ...order, report_source: "manual" })),
         ]);
         setSuppliers(asList(results[2]));
-        setReceipts(asList(results[4]));
-        setInvoices(asList(results[5]));
-        setCatalogItems(Array.isArray(results[3]?.items) ? results[3].items : []);
+        setReceipts(asList(results[3]));
+        setInvoices(asList(results[4]));
+        setCatalogItems(Array.isArray(results[5]?.items) ? results[5].items : []);
       } catch (err) {
         if (active) setError(err?.message || t.error);
       } finally {
@@ -141,7 +141,13 @@ export default function ProcurementReports({ company, language = "ar" }) {
   }), [invoices, fromDate, toDate, supplierId]);
   const receiptSummary = useMemo(() => ({
     count: filteredReceipts.length,
-    quantity: filteredReceipts.reduce((sum, receipt) => sum + (receipt.lines || []).reduce((lineSum, line) => lineSum + (Number(line.quantity) || 0), 0), 0),
+    quantitiesByUnit: filteredReceipts.reduce((totals, receipt) => {
+      (receipt.lines || []).forEach((line) => {
+        const unit = String(line.unit || "—").trim() || "—";
+        totals[unit] = (totals[unit] || 0) + (Number(line.quantity) || 0);
+      });
+      return totals;
+    }, {}),
   }), [filteredReceipts]);
   const invoiceSummary = useMemo(() => ({
     count: filteredApprovedInvoices.length,
@@ -302,7 +308,7 @@ export default function ProcurementReports({ company, language = "ar" }) {
           <p className="nova-proc-report-note">{t.currencyNote}</p>
           <div className="nova-proc-report-summary">
             <div className="nova-proc-report-card"><span>{t.receipts}</span><strong>{receiptSummary.count.toLocaleString()}</strong></div>
-            <div className="nova-proc-report-card"><span>{t.receivedQuantity}</span><strong>{receiptSummary.quantity.toLocaleString(undefined,{maximumFractionDigits:3})}</strong></div>
+            <div className="nova-proc-report-card"><span>{t.receivedQuantity}</span><strong>{Object.entries(receiptSummary.quantitiesByUnit).sort(([a],[b]) => a.localeCompare(b)).map(([unit, quantity]) => `${quantity.toLocaleString(undefined,{maximumFractionDigits:3})} ${unit}`).join(" · ") || "—"}</strong></div>
             <div className="nova-proc-report-card"><span>{t.approvedInvoices}</span><strong>{invoiceSummary.count.toLocaleString()}</strong></div>
             <div className="nova-proc-report-card"><span>{t.invoiceValue}</span><strong style={{fontSize:14}}>{moneyByCurrency(invoiceSummary.amounts) || "—"}</strong></div>
           </div>

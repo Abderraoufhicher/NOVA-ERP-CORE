@@ -12,6 +12,7 @@ from app.main import app
 from app.models import User
 from app.procurement.models import (
     CompanyMembership,
+    ProcurementSupplierDocument,
     SupplierContact,
     SupplierCategoryLink,
     ProcurementRFQItem,
@@ -2126,6 +2127,71 @@ def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
     assert rejected.json()["bank_verification_status"] == "rejected"
     assert rejected.json()["bank_verification_note"] == "Bank evidence does not match"
 
+
+def test_supplier_evidence_documents_are_tenant_scoped_integrity_checked_and_archivable(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier_response = create_supplier(client, company["id"])
+    assert supplier_response.status_code == 201, supplier_response.text
+    supplier = supplier_response.json()
+    endpoint = f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/documents"
+
+    invalid_file = client.post(endpoint, data={"document_type": "certificate"}, files={"file": ("spoofed.pdf", b"not-a-pdf", "application/pdf")})
+    assert invalid_file.status_code == 415
+
+    payload = b"%PDF-1.7\\nNOVA TEST"
+    uploaded = client.post(endpoint, data={"document_type": "CERTIFICATE", "expires_on": "2027-12-31", "notes": "Supplier quality certificate"}, files={"file": ("quality-certificate.pdf", payload, "application/pdf")})
+    assert uploaded.status_code == 201, uploaded.text
+    document = uploaded.json()
+    assert document["document_type"] == "certificate"
+    assert document["file_size"] == len(payload)
+    assert len(document["sha256"]) == 64
+    assert document["expires_on"] == "2027-12-31"
+    assert document["is_active"] is True
+
+    listed = client.get(endpoint)
+    assert listed.status_code == 200
+    assert [row["id"] for row in listed.json()] == [document["id"]]
+    download_url = endpoint + f"/{document['id']}/file"
+    downloaded = client.get(download_url)
+    assert downloaded.status_code == 200
+    assert downloaded.content == payload
+    assert downloaded.headers["x-content-type-options"] == "nosniff"
+    assert downloaded.headers["cache-control"] == "private, no-store"
+
+    other_company = create_company(client)
+    cross_tenant = client.get(f"/procurement/companies/{other_company['id']}/suppliers/{supplier['id']}/documents")
+    assert cross_tenant.status_code == 404
+
+    add_membership(active_user, company["id"], user_two.id, "procurement_user")
+    active_user["user"] = user_two
+    forbidden_archive = client.post(download_url.replace("/file", "/deactivate"), json={})
+    assert forbidden_archive.status_code == 403
+    active_user["user"] = user_one
+    archived = client.post(download_url.replace("/file", "/deactivate"), json={})
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["is_active"] is False
+    assert archived.json()["deactivated_by"] == user_one.id
+    assert archived.json()["deactivated_at"] is not None
+    assert client.get(endpoint).json() == []
+    assert client.get(download_url).status_code == 404
+
+
+def test_supplier_evidence_document_download_detects_corrupted_file(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier = create_supplier(client, company["id"]).json()
+    endpoint = f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/documents"
+    payload = b"%PDF-1.7\\nORIGINAL"
+    uploaded = client.post(endpoint, data={"document_type": "bank_evidence"}, files={"file": ("bank-proof.pdf", payload, "application/pdf")})
+    assert uploaded.status_code == 201, uploaded.text
+    document = uploaded.json()
+    with active_user["session_factory"]() as db:
+        stored = db.query(ProcurementSupplierDocument).filter_by(id=document["id"]).one()
+        stored.file_data = b"%PDF-1.7\\nALTERED"
+        db.commit()
+    response = client.get(endpoint + f"/{document['id']}/file")
+    assert response.status_code == 409
 
 def test_purchase_request_approval_matrix_routes_sequentially_by_department_project_and_amount(procurement_client):
     client, active_user, user_one, user_two = procurement_client

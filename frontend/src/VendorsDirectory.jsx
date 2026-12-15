@@ -1,7 +1,7 @@
 import { NOVA_MODULE_TITLES } from "./i18n/common.js";
 import { NOVA_COMMON_TRANSLATIONS } from "./i18n/common.js";
 import { useEffect, useMemo, useState } from "react";
-import { getSuppliers, updateSupplier, createSupplier, deactivateSupplier, reactivateSupplier, getSupplierContacts, createSupplierContact, updateSupplierContact } from "./services/api";
+import { getSuppliers, updateSupplier, createSupplier, deactivateSupplier, reactivateSupplier, getSupplierContacts, createSupplierContact, updateSupplierContact, reviewSupplierBankDetails } from "./services/api";
 import { RefreshCw, Search, Plus, Trash2, ChevronDown } from "lucide-react";
 import SupplierCategoriesPanel from "./SupplierCategoriesPanel";
 import AISmartSearch, { matchesSmartFilters } from "./AISmartSearch";
@@ -10,17 +10,17 @@ const copy = {
   ar: {
     save:"حفظ", new:"جديد", del:"حذف", tabs:["المورد","المشتريات","الفاتورة","عام","خيارات"],
     groups:[["الإجراءات",["الموردون الموقوفون","جهات الاتصال","أوامر الشراء","الفواتير","بحث الموردين"]]],
-    all:"كل الموردين",view:"عرضي",filter:"تصفية",account:"حساب المورد",name:"الاسم",org:"رقم المؤسسة",hold:"إيقاف المورد",phone:"الهاتف",email:"البريد الإلكتروني",country:"الدولة",address:"العنوان",contacts:"جهات الاتصال",loading:"جارٍ تحميل الموردين...",empty:"لا يوجد موردون.",noCode:"—",note:"إدارة الحسابات البنكية والشهادات والإجراءات المتقدمة غير متاحة للحفظ حالياً.",notReady:"هذه العملية غير مفعّلة بعد."
+    all:"كل الموردين",view:"عرضي",filter:"تصفية",account:"حساب المورد",name:"الاسم",org:"رقم المؤسسة",hold:"إيقاف المورد",phone:"الهاتف",email:"البريد الإلكتروني",country:"الدولة",address:"العنوان",contacts:"جهات الاتصال",loading:"جارٍ تحميل الموردين...",empty:"لا يوجد موردون.",noCode:"—",note:"بيانات الحساب البنكي لا تُعد موثقة إلا بعد مراجعتها واعتمادها.",notReady:"هذه العملية غير مفعّلة بعد.",bankUnverified:"غير موثق",bankVerified:"تم التحقق",bankRejected:"مرفوض",verifyBank:"اعتماد البيانات البنكية",rejectBank:"رفض البيانات البنكية",bankReviewReason:"سبب الرفض",bankReviewSaved:"تم تحديث حالة التحقق البنكي."
   },
   en: {
     save:"Save",new:"New",del:"Delete",tabs:["Vendor","Procurement","Invoice","General","Options"],
     groups:[["Actions",["On-hold vendors","Contacts","Purchase orders","Invoices","Search vendors"]]],
-    all:"All vendors",view:"My view",filter:"Filter",account:"Vendor account",name:"Name",org:"Organization number",hold:"Vendor hold",phone:"Phone",email:"Email",country:"Country",address:"Address",contacts:"Contacts",loading:"Loading vendors...",empty:"No vendors found.",noCode:"—",note:"Bank accounts, certifications and advanced actions are not yet persistently supported.",notReady:"This operation is not enabled yet."
+    all:"All vendors",view:"My view",filter:"Filter",account:"Vendor account",name:"Name",org:"Organization number",hold:"Vendor hold",phone:"Phone",email:"Email",country:"Country",address:"Address",contacts:"Contacts",loading:"Loading vendors...",empty:"No vendors found.",noCode:"—",note:"Bank details are not verified until reviewed and approved.",notReady:"This operation is not enabled yet.",bankUnverified:"Unverified",bankVerified:"Verified",bankRejected:"Rejected",verifyBank:"Verify bank details",rejectBank:"Reject bank details",bankReviewReason:"Rejection reason",bankReviewSaved:"Bank verification status updated."
   },
   fr: {
     save:"Enregistrer",new:"Nouveau",del:"Supprimer",tabs:["Fournisseur","Achats","Facture","Général","Options"],
     groups:[["Actions",["Fournisseurs bloqués","Contacts","Bons de commande","Factures","Rechercher fournisseurs"]]],
-    all:"Tous les fournisseurs",view:"Ma vue",filter:"Filtrer",account:"Compte fournisseur",name:"Nom",org:"Numéro d’organisation",hold:"Blocage fournisseur",phone:"Téléphone",email:"E-mail",country:"Pays",address:"Adresse",contacts:"Contacts",loading:"Chargement des fournisseurs...",empty:"Aucun fournisseur.",noCode:"—",note:"Les comptes bancaires, certifications et actions avancées ne sont pas encore enregistrés.",notReady:"Cette opération n’est pas encore activée."
+    all:"Tous les fournisseurs",view:"Ma vue",filter:"Filtrer",account:"Compte fournisseur",name:"Nom",org:"Numéro d’organisation",hold:"Blocage fournisseur",phone:"Téléphone",email:"E-mail",country:"Pays",address:"Adresse",contacts:"Contacts",loading:"Chargement des fournisseurs...",empty:"Aucun fournisseur.",noCode:"—",note:"Les coordonnées bancaires ne sont pas vérifiées avant examen et approbation.",notReady:"Cette opération n’est pas encore activée.",bankUnverified:"Non vérifié",bankVerified:"Vérifié",bankRejected:"Rejeté",verifyBank:"Vérifier les coordonnées bancaires",rejectBank:"Rejeter les coordonnées bancaires",bankReviewReason:"Motif du rejet",bankReviewSaved:"Statut de vérification bancaire mis à jour."
   }
 };
 
@@ -358,8 +358,10 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
         <input placeholder="SWIFT/BIC" value={supplierEdit?.bank_swift_bic ?? detail.bank_swift_bic ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_swift_bic:e.target.value.toUpperCase()}))}/>
         <input placeholder={rtl ? "مرجع الشهادة" : language === "fr" ? "Référence du certificat" : "Certification reference"} value={supplierEdit?.certification_reference ?? detail.certification_reference ?? ""} onChange={e=>setSupplierEdit(v=>({...v,certification_reference:e.target.value}))}/>
         <input type="date" aria-label={rtl ? "انتهاء الشهادة" : language === "fr" ? "Expiration du certificat" : "Certification expiry"} value={(supplierEdit?.certification_expiry_date ?? detail.certification_expiry_date ?? "").slice(0,10)} onChange={e=>setSupplierEdit(v=>({...v,certification_expiry_date:e.target.value ? new Date(e.target.value+"T00:00:00Z").toISOString() : null}))}/>
-        <span>{rtl ? "حالة التحقق البنكي: غير موثق" : language === "fr" ? "Vérification bancaire : non vérifiée" : "Bank verification: unverified"}</span>
+        <span>{rtl ? "حالة التحقق البنكي: " : language === "fr" ? "Vérification bancaire : " : "Bank verification: "}{t[detail.bank_verification_status === "verified" ? "bankVerified" : detail.bank_verification_status === "rejected" ? "bankRejected" : "bankUnverified"]}{detail.bank_reviewed_at ? ` · ${new Date(detail.bank_reviewed_at).toLocaleString()}` : ""}{detail.bank_verification_note ? ` · ${detail.bank_verification_note}` : ""}</span>
         <button type="button" disabled={savingOrg || !supplierEdit} onClick={async()=>{setSavingOrg(true);try{const saved=await updateSupplier(company.id,detail.id,{...detail,...supplierEdit});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));setSupplierEdit(null);}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{rtl ? "حفظ بيانات المورد" : language === "fr" ? "Enregistrer" : "Save supplier details"}</button>
+        <button type="button" disabled={savingOrg || Boolean(supplierEdit) || detail.bank_verification_status === "verified"} onClick={async()=>{setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"verified"});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.verifyBank}</button>
+        <button type="button" disabled={savingOrg || Boolean(supplierEdit)} onClick={async()=>{const reason=window.prompt(t.bankReviewReason);if(!reason?.trim())return;setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"rejected",note:reason.trim()});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.rejectBank}</button>
       </div>}
       {detail.id && <>
         <div className="nv-command">

@@ -183,6 +183,21 @@ export default function ProcurementReports({ company, language = "ar" }) {
     return { outstanding, pendingLedger, buckets: Object.values(buckets).sort((a,b) => a.currency.localeCompare(b.currency) || a.bucket.localeCompare(b.bucket)) };
   }, [payableAging, supplierId, company?.currency]);
 
+
+
+  const catalogById = useMemo(() => new Map(catalogItems.map(item => [String(item.id), item])), [catalogItems]);
+  const catalogByNo = useMemo(() => new Map(catalogItems.map(item => [String(item.item_no || "").toLowerCase(), item])), [catalogItems]);
+
+  const filteredOrders = useMemo(() => orders.filter(order => {
+    const status = getStatus(order);
+    if (status.includes("cancel") || status.includes("void") || status.includes("draft") || status.includes("deleted")) return false;
+    const date = getOrderDate(order).slice(0, 10);
+    if (fromDate && (!date || date < fromDate)) return false;
+    if (toDate && (!date || date > toDate)) return false;
+    if (supplierId && String(order.supplier_id || order.vendor_id || "") !== String(supplierId)) return false;
+    return true;
+  }), [orders, fromDate, toDate, supplierId]);
+
   const supplierPerformance = useMemo(() => {
     const receiptGroups = new Map();
     filteredReceipts.filter(row => String(row.status || "").toLowerCase() === "posted").forEach(row => {
@@ -236,19 +251,6 @@ export default function ProcurementReports({ company, language = "ar" }) {
     });
     return [...metrics.values()].sort((a,b) => b.evaluated - a.evaluated || b.issued - a.issued || a.name.localeCompare(b.name));
   }, [filteredReceipts, filteredOrders, filteredApprovedInvoices, suppliers]);
-
-  const catalogById = useMemo(() => new Map(catalogItems.map(item => [String(item.id), item])), [catalogItems]);
-  const catalogByNo = useMemo(() => new Map(catalogItems.map(item => [String(item.item_no || "").toLowerCase(), item])), [catalogItems]);
-
-  const filteredOrders = useMemo(() => orders.filter(order => {
-    const status = getStatus(order);
-    if (status.includes("cancel") || status.includes("void") || status.includes("draft") || status.includes("deleted")) return false;
-    const date = getOrderDate(order).slice(0, 10);
-    if (fromDate && (!date || date < fromDate)) return false;
-    if (toDate && (!date || date > toDate)) return false;
-    if (supplierId && String(order.supplier_id || order.vendor_id || "") !== String(supplierId)) return false;
-    return true;
-  }), [orders, fromDate, toDate, supplierId]);
 
   const report = useMemo(() => {
     const groups = new Map();

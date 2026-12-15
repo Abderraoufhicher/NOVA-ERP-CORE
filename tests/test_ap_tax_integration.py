@@ -3520,6 +3520,32 @@ def test_invoice_upload_rejects_whitespace_only_invoice_number(ap_tax_context, m
     )) is None
 
 
+
+def test_invoice_upload_checks_cumulative_po_total_without_line_details(ap_tax_context):
+    c = ap_tax_context
+    # Existing pending invoice consumes 40 of the 100 PO total.
+    c["invoice"].subtotal = Decimal("40.0000")
+    c["invoice"].tax_amount = Decimal("0.0000")
+    c["invoice"].total_amount = Decimal("40.0000")
+    c["db"].commit()
+
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    created = asyncio.run(accounts.upload_invoice(
+        c["company"].id, "SUP-CUMULATIVE-NO-LINES-001", c["supplier"].id, "AED",
+        Decimal("70.0000"), Decimal("0.0000"), Decimal("70.0000"),
+        c["po"].id, "manual", None, None, PDFUpload(), c["db"], c["maker"],
+    ))
+
+    assert created["status"] == "pending_review"
+    assert created["match_status"] == "exception"
+    assert "Cumulative supplier invoices exceed" in created["match_notes"]
+
 def test_cheque_number_is_unique_within_company(ap_tax_context):
     c = ap_tax_context
     db = c["db"]

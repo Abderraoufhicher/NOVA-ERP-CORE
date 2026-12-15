@@ -1951,6 +1951,56 @@ def test_cheque_request_requires_installment_link(ap_tax_context, monkeypatch):
     assert created["status"] == "pending_procurement_approval"
 
 
+
+@pytest.mark.asyncio
+async def test_cheque_attachment_upload_requires_request_still_pending(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal("105.0000"),
+        due_date=date.today() + timedelta(days=30),
+        status="planned",
+    )
+    db.add(installment)
+    db.flush()
+    request = ChequeRequest(
+        company_id=c["company"].id,
+        invoice_id=invoice.id,
+        installment_id=installment.id,
+        request_number="CHQ-ATTACHMENT-STATE",
+        supplier_name_snapshot=c["supplier"].name,
+        invoice_number_snapshot=invoice.invoice_number,
+        amount=Decimal("105.0000"),
+        currency="AED",
+        reason="Supplier payment by cheque",
+        status="approved",
+        created_by=c["maker"].id,
+    )
+    db.add(request)
+    db.commit()
+    monkeypatch.setattr(
+        accounts,
+        "require_company_access",
+        lambda *args, **kwargs: type("Member", (), {"role": "company_admin"})(),
+    )
+
+    class PdfUpload:
+        filename = "support.pdf"
+        content_type = "application/pdf"
+
+        async def read(self, size):
+            return b"%PDF-1.4\\nvalid test fixture"
+
+    with pytest.raises(HTTPException) as conflict:
+        await accounts.upload_cheque_request_attachment(
+            c["company"].id, request.id, PdfUpload(), db, c["maker"],
+        )
+    assert conflict.value.status_code == 403
+    assert db.scalar(select(func.count()).select_from(accounts.ChequeRequestAttachment)) == 0
+
 def test_cheque_request_rejects_installment_with_active_external_payment(ap_tax_context, monkeypatch):
     c = ap_tax_context
     db = c["db"]

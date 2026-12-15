@@ -2183,7 +2183,7 @@ def test_legacy_payment_journal_preparation_rejects_pending_invoice_reversal(ap_
     db.add(pending_reversal)
     cash_account = LedgerAccount(
         company_id=c["company"].id, code="1010", name="Cash at Bank",
-        account_type="asset", normal_balance="debit", is_active=True,
+        account_type="asset", normal_balance="debit", system_key="cash", is_active=True,
     )
     db.add(cash_account)
     db.commit()

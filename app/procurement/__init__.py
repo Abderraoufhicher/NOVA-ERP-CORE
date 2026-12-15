@@ -1,1 +1,0 @@
-"""NOVA procurement domain package."""

@@ -37,6 +37,7 @@ from app.procurement.inventory_models import (
     InventoryReceiptLine,
     ManualInventoryReceipt,
     ManualInventoryReceiptLine,
+    ProcurementReceiptInspection,
 )
 from app.procurement.inventory_costing import (
     receive_cost,
@@ -56,6 +57,16 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
             "fk_accounts_invoice_line_company_invoice_manual_po": ("company_id", "invoice_id", "manual_purchase_order_id"),
             "fk_accounts_invoice_line_company_po_line": ("company_id", "purchase_order_id", "purchase_order_item_id"),
             "fk_accounts_invoice_line_company_manual_po_line": ("company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"),
+        },
+        ProcurementReceiptInspection: {
+            "fk_proc_receipt_inspection_company_supplier": ("company_id", "supplier_id"),
+            "fk_proc_receipt_inspection_company_item": ("company_id", "item_id"),
+            "fk_proc_receipt_inspection_inventory_receipt": ("company_id", "inventory_receipt_id"),
+            "fk_proc_receipt_inspection_manual_receipt": ("company_id", "manual_receipt_id"),
+            "fk_proc_receipt_inspection_company_rfq_order": ("company_id", "purchase_order_id"),
+            "fk_proc_receipt_inspection_company_rfq_order_item": ("company_id", "purchase_order_id", "purchase_order_item_id"),
+            "fk_proc_receipt_inspection_company_manual_order": ("company_id", "manual_purchase_order_id"),
+            "fk_proc_receipt_inspection_company_manual_order_item": ("company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"),
         },
         InventoryReceipt: {
             "fk_inventory_receipt_company_warehouse": ("company_id", "warehouse_id"),
@@ -146,6 +157,26 @@ def test_inventory_receipt_and_movement_links_are_company_scoped_in_schema():
         for name, columns in required.items():
             assert actual.get(name) == columns, (model.__name__, name, actual.get(name))
 
+
+
+def test_receipt_inspection_requires_exactly_one_tenant_scoped_po_source():
+    checks = {
+        constraint.name for constraint in ProcurementReceiptInspection.__table__.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    assert "ck_proc_receipt_inspection_exactly_one_po_source" in checks
+    assert ProcurementReceiptInspection.__table__.c.purchase_order_id.nullable is True
+    assert ProcurementReceiptInspection.__table__.c.purchase_order_item_id.nullable is True
+    assert ProcurementReceiptInspection.__table__.c.manual_purchase_order_id.nullable is True
+    assert ProcurementReceiptInspection.__table__.c.manual_purchase_order_item_id.nullable is True
+    unique_constraints = {
+        constraint.name: tuple(constraint.columns.keys())
+        for constraint in ProcurementReceiptInspection.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert unique_constraints["uq_proc_receipt_inspection_manual_receipt_line"] == (
+        "company_id", "manual_receipt_id", "manual_purchase_order_item_id"
+    )
 
 
 def test_receipt_headers_expose_exact_order_unique_keys():

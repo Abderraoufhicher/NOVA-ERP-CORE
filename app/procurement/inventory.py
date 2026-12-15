@@ -1199,8 +1199,10 @@ def receive_purchase_order(
             company_id=company_id,
             supplier_id=supplier.id,
             purchase_order_type=data.purchase_order_type,
-            purchase_order_id=order.id,
-            purchase_order_item_id=po_item.id,
+            purchase_order_id=order.id if data.purchase_order_type == "rfq" else None,
+            purchase_order_item_id=po_item.id if data.purchase_order_type == "rfq" else None,
+            manual_purchase_order_id=order.id if data.purchase_order_type == "manual" else None,
+            manual_purchase_order_item_id=po_item.id if data.purchase_order_type == "manual" else None,
             inventory_receipt_id=receipt.id if data.purchase_order_type == "rfq" else None,
             manual_receipt_id=receipt.id if data.purchase_order_type == "manual" else None,
             receipt_number=receipt.receipt_number,
@@ -1481,8 +1483,16 @@ def _receipt_inspection_payload(inspection, supplier, item):
         "supplier_id": inspection.supplier_id,
         "supplier_name": supplier.name,
         "purchase_order_type": inspection.purchase_order_type,
-        "purchase_order_id": inspection.purchase_order_id,
-        "purchase_order_item_id": inspection.purchase_order_item_id,
+        "purchase_order_id": (
+            inspection.purchase_order_id
+            if inspection.purchase_order_type == "rfq"
+            else inspection.manual_purchase_order_id
+        ),
+        "purchase_order_item_id": (
+            inspection.purchase_order_item_id
+            if inspection.purchase_order_type == "rfq"
+            else inspection.manual_purchase_order_item_id
+        ),
         "receipt_number": inspection.receipt_number,
         "item_id": inspection.item_id,
         "item_name": item.name,

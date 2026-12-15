@@ -1,2 +1,0 @@
-# Run daily at 02:00 UTC. Initial backup is also made on container start.
-0 2 * * * /usr/local/bin/nova-backup.sh

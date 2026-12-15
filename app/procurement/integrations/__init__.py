@@ -1,1 +1,0 @@
-"""NOVA external integrations."""

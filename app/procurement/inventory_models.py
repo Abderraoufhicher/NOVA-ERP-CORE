@@ -969,7 +969,7 @@ class ProcurementReceiptInspection(Base):
             name="uq_proc_receipt_inspection_inventory_receipt_line",
         ),
         UniqueConstraint(
-            "company_id", "manual_receipt_id", "purchase_order_item_id",
+            "company_id", "manual_receipt_id", "manual_purchase_order_item_id",
             name="uq_proc_receipt_inspection_manual_receipt_line",
         ),
         ForeignKeyConstraint(
@@ -996,6 +996,30 @@ class ProcurementReceiptInspection(Base):
             name="fk_proc_receipt_inspection_manual_receipt",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id"],
+            ["procurement_purchase_orders.company_id", "procurement_purchase_orders.id"],
+            name="fk_proc_receipt_inspection_company_rfq_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_order_id", "purchase_order_item_id"],
+            ["procurement_purchase_order_items.company_id", "procurement_purchase_order_items.purchase_order_id", "procurement_purchase_order_items.id"],
+            name="fk_proc_receipt_inspection_company_rfq_order_item",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id"],
+            ["procurement_manual_purchase_orders.company_id", "procurement_manual_purchase_orders.id"],
+            name="fk_proc_receipt_inspection_company_manual_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "manual_purchase_order_id", "manual_purchase_order_item_id"],
+            ["procurement_manual_purchase_order_items.company_id", "procurement_manual_purchase_order_items.purchase_order_id", "procurement_manual_purchase_order_items.id"],
+            name="fk_proc_receipt_inspection_company_manual_order_item",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "(inventory_receipt_id IS NOT NULL AND manual_receipt_id IS NULL) OR "
             "(inventory_receipt_id IS NULL AND manual_receipt_id IS NOT NULL)",
@@ -1013,6 +1037,15 @@ class ProcurementReceiptInspection(Base):
         ),
         CheckConstraint("purchase_order_type IN ('rfq','manual')", name="ck_proc_receipt_inspection_po_type"),
         CheckConstraint(
+            "(purchase_order_type = 'rfq' AND purchase_order_id IS NOT NULL "
+            "AND purchase_order_item_id IS NOT NULL AND manual_purchase_order_id IS NULL "
+            "AND manual_purchase_order_item_id IS NULL) OR "
+            "(purchase_order_type = 'manual' AND purchase_order_id IS NULL "
+            "AND purchase_order_item_id IS NULL AND manual_purchase_order_id IS NOT NULL "
+            "AND manual_purchase_order_item_id IS NOT NULL)",
+            name="ck_proc_receipt_inspection_exactly_one_po_source",
+        ),
+        CheckConstraint(
             "return_status IN ('not_required','awaiting_supplier_collection','collected','resolved')",
             name="ck_proc_receipt_inspection_return_status",
         ),
@@ -1029,8 +1062,10 @@ class ProcurementReceiptInspection(Base):
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     purchase_order_type: Mapped[str] = mapped_column(String(12), nullable=False)
-    purchase_order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    purchase_order_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    purchase_order_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    manual_purchase_order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    manual_purchase_order_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     inventory_receipt_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     manual_receipt_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     receipt_number: Mapped[str] = mapped_column(String(80), nullable=False)

@@ -31,6 +31,17 @@ def upgrade():
                 batch.create_unique_constraint("uq_inventory_warehouse_company_id", ["company_id", "id"])
         else:
             op.create_unique_constraint("uq_inventory_warehouse_company_id", "inventory_warehouses", ["company_id", "id"])
+
+    item_unique = {
+        tuple(item.get("column_names") or ())
+        for item in sa.inspect(bind).get_unique_constraints("inventory_items")
+    }
+    if ("company_id", "id") not in item_unique:
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table("inventory_items") as batch:
+                batch.create_unique_constraint("uq_inventory_item_company_id", ["company_id", "id"])
+        else:
+            op.create_unique_constraint("uq_inventory_item_company_id", "inventory_items", ["company_id", "id"])
     # Ensure the composite tenant key exists on older inventory schemas
     # before receipt lines add their (company_id, item_id) foreign key.
     if "inventory_items" in __import__("sqlalchemy").inspect(bind).get_table_names():

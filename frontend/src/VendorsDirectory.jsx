@@ -10,17 +10,23 @@ const copy = {
   ar: {
     save:"حفظ", new:"جديد", del:"حذف", tabs:["المورد","المشتريات","الفاتورة","عام","خيارات"],
     groups:[["الإجراءات",["الموردون الموقوفون","جهات الاتصال","أوامر الشراء","الفواتير","بحث الموردين"]]],
-    all:"كل الموردين",view:"عرضي",filter:"تصفية",account:"حساب المورد",name:"الاسم",org:"رقم المؤسسة",hold:"إيقاف المورد",phone:"الهاتف",email:"البريد الإلكتروني",country:"الدولة",address:"العنوان",contacts:"جهات الاتصال",loading:"جارٍ تحميل الموردين...",empty:"لا يوجد موردون.",noCode:"—",note:"بيانات الحساب البنكي لا تُعد موثقة إلا بعد مراجعتها واعتمادها.",notReady:"هذه العملية غير مفعّلة بعد.",bankUnverified:"غير موثق",bankVerified:"تم التحقق",bankRejected:"مرفوض",verifyBank:"اعتماد البيانات البنكية",rejectBank:"رفض البيانات البنكية",bankReviewReason:"سبب الرفض",bankReviewSaved:"تم تحديث حالة التحقق البنكي.",bankMakerChecker:"يجب أن يراجع البيانات شخص مختلف عن الشخص الذي أدخلها.",bankUpdatedAt:"آخر تعديل للبيانات البنكية", supplierDocuments:"مستندات المورد", uploadDocument:"رفع مستند", documentType:"نوع المستند", documentExpiry:"تاريخ الانتهاء", documentNotes:"ملاحظات", documentFile:"الملف", downloadDocument:"تنزيل", deactivateDocument:"تعطيل المستند", documentUploaded:"تم رفع المستند.", bankEvidence:"إثبات بنكي", certificate:"شهادة", taxDocument:"مستند ضريبي", tradeLicense:"رخصة تجارية", qualityCertificate:"شهادة جودة", otherDocument:"أخرى", noDocuments:"لا توجد مستندات مرفوعة.", documentMaxSize:"الحد الأقصى 10 ميغابايت. الملفات المقبولة PDF وJPG وPNG وWEBP.",,documents:"مستندات المورد",documentType:"نوع المستند",bankEvidence:"إثبات بنكي",certificate:"شهادة",taxDocument:"مستند ضريبي",tradeLicense:"رخصة تجارية",qualityCertificate:"شهادة جودة",otherDocument:"أخرى",expiresOn:"تاريخ الانتهاء",documentNotes:"ملاحظات المستند",chooseFile:"اختر ملفاً",uploadDocument:"رفع المستند",downloadDocument:"تنزيل",deactivateDocument:"أرشفة",documentEmpty:"لا توجد مستندات مرفقة.",documentUploaded:"تم رفع المستند.",documentArchived:"تمت أرشفة المستند.",documentsLoading:"جارٍ تحميل المستندات..."
+    all:"كل الموردين", view:"عرضي", filter:"تصفية", account:"حساب المورد", name:"الاسم", org:"رقم المؤسسة", hold:"إيقاف المورد", phone:"الهاتف", email:"البريد الإلكتروني", country:"الدولة", address:"العنوان", contacts:"جهات الاتصال", loading:"جارٍ تحميل الموردين...", empty:"لا يوجد موردون.", noCode:"—", note:"بيانات الحساب البنكي لا تُعد موثقة إلا بعد مراجعتها واعتمادها.", notReady:"هذه العملية غير مفعّلة بعد.",
+    bankUnverified:"غير موثق", bankVerified:"تم التحقق", bankRejected:"مرفوض", verifyBank:"اعتماد البيانات البنكية", rejectBank:"رفض البيانات البنكية", bankReviewReason:"سبب الرفض", bankReviewSaved:"تم تحديث حالة التحقق البنكي.", bankMakerChecker:"يجب أن يراجع البيانات شخص مختلف عن الشخص الذي أدخلها.", bankUpdatedAt:"آخر تعديل للبيانات البنكية",
+    documents:"مستندات المورد", supplierDocuments:"مستندات المورد", documentType:"نوع المستند", bankEvidence:"إثبات بنكي", certificate:"شهادة", taxDocument:"مستند ضريبي", tradeLicense:"رخصة تجارية", qualityCertificate:"شهادة جودة", otherDocument:"أخرى", expiresOn:"تاريخ الانتهاء", documentNotes:"ملاحظات المستند", chooseFile:"اختر ملفاً", uploadDocument:"رفع المستند", downloadDocument:"تنزيل", deactivateDocument:"أرشفة", documentEmpty:"لا توجد مستندات مرفقة.", documentUploaded:"تم رفع المستند.", documentArchived:"تمت أرشفة المستند.", documentsLoading:"جارٍ تحميل المستندات...", documentMaxSize:"الحد الأقصى 10 ميغابايت. الملفات المقبولة PDF وJPG وPNG وWEBP."
   },
   en: {
-    save:"Save",new:"New",del:"Delete",tabs:["Vendor","Procurement","Invoice","General","Options"],
+    save:"Save", new:"New", del:"Delete", tabs:["Vendor","Procurement","Invoice","General","Options"],
     groups:[["Actions",["On-hold vendors","Contacts","Purchase orders","Invoices","Search vendors"]]],
-    all:"All vendors",view:"My view",filter:"Filter",account:"Vendor account",name:"Name",org:"Organization number",hold:"Vendor hold",phone:"Phone",email:"Email",country:"Country",address:"Address",contacts:"Contacts",loading:"Loading vendors...",empty:"No vendors found.",noCode:"—",note:"Bank details are not verified until reviewed and approved.",notReady:"This operation is not enabled yet.",bankUnverified:"Unverified",bankVerified:"Verified",bankRejected:"Rejected",verifyBank:"Verify bank details",rejectBank:"Reject bank details",bankReviewReason:"Rejection reason",bankReviewSaved:"Bank verification status updated.",bankMakerChecker:"A different user must review bank details from the user who entered them.",bankUpdatedAt:"Bank details last updated", supplierDocuments:"Supplier documents", uploadDocument:"Upload document", documentType:"Document type", documentExpiry:"Expiry date", documentNotes:"Notes", documentFile:"File", downloadDocument:"Download", deactivateDocument:"Deactivate document", documentUploaded:"Document uploaded.", bankEvidence:"Bank evidence", certificate:"Certificate", taxDocument:"Tax document", tradeLicense:"Trade license", qualityCertificate:"Quality certificate", otherDocument:"Other", noDocuments:"No documents uploaded.", documentMaxSize:"Maximum 10 MB. Accepted files: PDF, JPG, PNG, WEBP.,documents:"Supplier documents",documentType:"Document type",bankEvidence:"Bank evidence",certificate:"Certificate",taxDocument:"Tax document",tradeLicense:"Trade license",qualityCertificate:"Quality certificate",otherDocument:"Other",expiresOn:"Expiry date",documentNotes:"Document notes",chooseFile:"Choose file",uploadDocument:"Upload document",downloadDocument:"Download",deactivateDocument:"Archive",documentEmpty:"No documents attached.",documentUploaded:"Document uploaded.",documentArchived:"Document archived.",documentsLoading:"Loading documents..."
+    all:"All vendors", view:"My view", filter:"Filter", account:"Vendor account", name:"Name", org:"Organization number", hold:"Vendor hold", phone:"Phone", email:"Email", country:"Country", address:"Address", contacts:"Contacts", loading:"Loading vendors...", empty:"No vendors found.", noCode:"—", note:"Bank details are not verified until reviewed and approved.", notReady:"This operation is not enabled yet.",
+    bankUnverified:"Unverified", bankVerified:"Verified", bankRejected:"Rejected", verifyBank:"Verify bank details", rejectBank:"Reject bank details", bankReviewReason:"Rejection reason", bankReviewSaved:"Bank verification status updated.", bankMakerChecker:"A different user must review bank details from the user who entered them.", bankUpdatedAt:"Bank details last updated",
+    documents:"Supplier documents", supplierDocuments:"Supplier documents", documentType:"Document type", bankEvidence:"Bank evidence", certificate:"Certificate", taxDocument:"Tax document", tradeLicense:"Trade license", qualityCertificate:"Quality certificate", otherDocument:"Other", expiresOn:"Expiry date", documentNotes:"Document notes", chooseFile:"Choose file", uploadDocument:"Upload document", downloadDocument:"Download", deactivateDocument:"Archive", documentEmpty:"No documents attached.", documentUploaded:"Document uploaded.", documentArchived:"Document archived.", documentsLoading:"Loading documents...", documentMaxSize:"Maximum 10 MB. Accepted files: PDF, JPG, PNG, WEBP."
   },
   fr: {
-    save:"Enregistrer",new:"Nouveau",del:"Supprimer",tabs:["Fournisseur","Achats","Facture","Général","Options"],
+    save:"Enregistrer", new:"Nouveau", del:"Supprimer", tabs:["Fournisseur","Achats","Facture","Général","Options"],
     groups:[["Actions",["Fournisseurs bloqués","Contacts","Bons de commande","Factures","Rechercher fournisseurs"]]],
-    all:"Tous les fournisseurs",view:"Ma vue",filter:"Filtrer",account:"Compte fournisseur",name:"Nom",org:"Numéro d’organisation",hold:"Blocage fournisseur",phone:"Téléphone",email:"E-mail",country:"Pays",address:"Adresse",contacts:"Contacts",loading:"Chargement des fournisseurs...",empty:"Aucun fournisseur.",noCode:"—",note:"Les coordonnées bancaires ne sont pas vérifiées avant examen et approbation.",notReady:"Cette opération n’est pas encore activée.",bankUnverified:"Non vérifié",bankVerified:"Vérifié",bankRejected:"Rejeté",verifyBank:"Vérifier les coordonnées bancaires",rejectBank:"Rejeter les coordonnées bancaires",bankReviewReason:"Motif du rejet",bankReviewSaved:"Statut de vérification bancaire mis à jour.",bankMakerChecker:"Une autre personne doit vérifier les coordonnées saisies.",bankUpdatedAt:"Dernière modification des coordonnées bancaires", supplierDocuments:"Documents fournisseur", uploadDocument:"Téléverser un document", documentType:"Type de document", documentExpiry:"Date d’expiration", documentNotes:"Notes", documentFile:"Fichier", downloadDocument:"Télécharger", deactivateDocument:"Désactiver", documentUploaded:"Document téléversé.", bankEvidence:"Justificatif bancaire", certificate:"Certificat", taxDocument:"Document fiscal", tradeLicense:"Registre de commerce", qualityCertificate:"Certificat qualité", otherDocument:"Autre", noDocuments:"Aucun document téléversé.", documentMaxSize:"Maximum 10 Mo. Fichiers acceptés : PDF, JPG, PNG, WEBP.,documents:"Documents fournisseur",documentType:"Type de document",bankEvidence:"Justificatif bancaire",certificate:"Certificat",taxDocument:"Document fiscal",tradeLicense:"Licence commerciale",qualityCertificate:"Certificat qualité",otherDocument:"Autre",expiresOn:"Date d’expiration",documentNotes:"Notes du document",chooseFile:"Choisir un fichier",uploadDocument:"Téléverser le document",downloadDocument:"Télécharger",deactivateDocument:"Archiver",documentEmpty:"Aucun document joint.",documentUploaded:"Document téléversé.",documentArchived:"Document archivé.",documentsLoading:"Chargement des documents..."
+    all:"Tous les fournisseurs", view:"Ma vue", filter:"Filtrer", account:"Compte fournisseur", name:"Nom", org:"Numéro d’organisation", hold:"Blocage fournisseur", phone:"Téléphone", email:"E-mail", country:"Pays", address:"Adresse", contacts:"Contacts", loading:"Chargement des fournisseurs...", empty:"Aucun fournisseur.", noCode:"—", note:"Les coordonnées bancaires ne sont pas vérifiées avant examen et approbation.", notReady:"Cette opération n’est pas encore activée.",
+    bankUnverified:"Non vérifié", bankVerified:"Vérifié", bankRejected:"Rejeté", verifyBank:"Vérifier les coordonnées bancaires", rejectBank:"Rejeter les coordonnées bancaires", bankReviewReason:"Motif du rejet", bankReviewSaved:"Statut de vérification bancaire mis à jour.", bankMakerChecker:"Une autre personne doit vérifier les coordonnées saisies.", bankUpdatedAt:"Dernière modification des coordonnées bancaires",
+    documents:"Documents fournisseur", supplierDocuments:"Documents fournisseur", documentType:"Type de document", bankEvidence:"Justificatif bancaire", certificate:"Certificat", taxDocument:"Document fiscal", tradeLicense:"Registre de commerce", qualityCertificate:"Certificat qualité", otherDocument:"Autre", expiresOn:"Date d’expiration", documentNotes:"Notes du document", chooseFile:"Choisir un fichier", uploadDocument:"Téléverser le document", downloadDocument:"Télécharger", deactivateDocument:"Archiver", documentEmpty:"Aucun document joint.", documentUploaded:"Document téléversé.", documentArchived:"Document archivé.", documentsLoading:"Chargement des documents...", documentMaxSize:"Maximum 10 Mo. Fichiers acceptés : PDF, JPG, PNG, WEBP."
   }
 };
 
@@ -59,10 +65,6 @@ export default function VendorsDirectory({ company, language = "en", currentUser
   const [savingContact, setSavingContact] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [supplierEdit, setSupplierEdit] = useState(null);
-  const [supplierDocuments, setSupplierDocuments] = useState([]);
-  const [documentsLoading, setDocumentsLoading] = useState(false);
-  const [savingDocument, setSavingDocument] = useState(false);
-  const [documentDraft, setDocumentDraft] = useState({ document_type: "certificate", file: null, expires_on: "", notes: "" });
 
   async function load() {
     if (!company?.id) return;
@@ -79,24 +81,6 @@ export default function VendorsDirectory({ company, language = "en", currentUser
   }
 
   useEffect(() => { load(); }, [company?.id, view]);
-  useEffect(() => {
-    let active = true;
-    async function loadDocuments() {
-      if (!company?.id || !detail?.id) { setSupplierDocuments([]); return; }
-      setDocumentsLoading(true);
-      try {
-        const result = await getSupplierDocuments(company.id, detail.id);
-        if (active) setSupplierDocuments(Array.isArray(result) ? result : []);
-      } catch (err) {
-        if (active) setError(err.message || t.notReady);
-      } finally {
-        if (active) setDocumentsLoading(false);
-      }
-    }
-    loadDocuments();
-    return () => { active = false; };
-  }, [company?.id, detail?.id]);
-
   useEffect(() => {
     let cancelled = false;
     if (!company?.id || !detail?.id) {
@@ -133,53 +117,10 @@ export default function VendorsDirectory({ company, language = "en", currentUser
     }
   }
 
-  async function saveSupplierDocument(event) {
-    event.preventDefault();
-    if (!company?.id || !detail?.id || !documentDraft.file) return;
-    if (documentDraft.file.size > 10 * 1024 * 1024) {
-      setError(t.documentMaxSize); return;
-    }
-    setSavingDocument(true); setError("");
-    try {
-      await uploadSupplierDocument(company.id, detail.id, documentDraft);
-      const refreshed = await getSupplierDocuments(company.id, detail.id);
-      setSupplierDocuments(Array.isArray(refreshed) ? refreshed : []);
-      setDocumentDraft({ document_type: "certificate", file: null, expires_on: "", notes: "" });
-      const fileInput = document.getElementById("nova-supplier-document-file");
-      if (fileInput) fileInput.value = "";
-      setError("");
-    } catch (err) { setError(err.message || t.notReady); }
-    finally { setSavingDocument(false); }
-  }
-
-  async function downloadSupplierDocument(documentRow) {
-    try {
-      const blob = await getSupplierDocumentFile(company.id, detail.id, documentRow.id);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = documentRow.original_filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) { setError(err.message || t.notReady); }
-  }
-
-  async function disableSupplierDocument(documentRow) {
-    setSavingDocument(true); setError("");
-    try {
-      await deactivateSupplierDocument(company.id, detail.id, documentRow.id);
-      const refreshed = await getSupplierDocuments(company.id, detail.id);
-      setSupplierDocuments(Array.isArray(refreshed) ? refreshed : []);
-    } catch (err) { setError(err.message || t.notReady); }
-    finally { setSavingDocument(false); }
-  }
-
-
   async function uploadDocument(event) {
     event.preventDefault();
     if (!company?.id || !detail?.id || !documentDraft.file || documentSaving) return;
+    if (documentDraft.file.size > 10 * 1024 * 1024) { setError(t.documentMaxSize); return; }
     setDocumentSaving(true); setError(""); setNotice("");
     try {
       const saved = await uploadSupplierDocument(company.id, detail.id, documentDraft);

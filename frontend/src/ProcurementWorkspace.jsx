@@ -917,7 +917,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                       <span>{t.priority}: <strong className={`nova-proc-priority ${priorityClass(item.priority)}`}>{t[item.priority] || item.priority || "—"}</strong></span>
                       <span><Package size={13} style={{ verticalAlign: "middle" }} /> {t.itemCount}: {item.items?.length || 0}</span>
                     </div>
-                    {item.approval_steps?.length > 0 && <div className="nova-proc-meta"><span>{t.approvalStep}: {item.approval_steps.filter(step=>step.status==="approved").length + 1} {t.stepOf} {item.approval_steps.length}</span><span>{(() => { const step=item.approval_steps.find(value=>value.status==="pending"); return step?.approver_role==="company_admin"?t.adminRole:step?.approver_role==="procurement_manager"?t.managerRole:"—"; })()}</span></div>}
+                    {item.approval_steps?.length > 0 && <div className="nova-proc-meta"><span>{t.approvalStep}: {Math.min(item.approval_steps.filter(step=>step.status==="approved").length + 1, item.approval_steps.length)} {t.stepOf} {item.approval_steps.length}</span><span>{(() => { const step=item.approval_steps.find(value=>value.status==="pending"); return step?.approver_role==="company_admin"?t.adminRole:step?.approver_role==="procurement_manager"?t.managerRole:"—"; })()}</span></div>}
                     <div className="nova-proc-bar">
                       <span className="nova-proc-muted">{t.created}: {formatDate(item.created_at, language)}</span>
                       

@@ -367,21 +367,21 @@ def downgrade():
                     op.drop_constraint(name, table, type_="foreignkey")
 
     for table, columns, name in (
-        ("inventory_bins", ("warehouse_id",), "fk_inventory_bins_warehouse_id_inventory_warehouses"),
-        ("inventory_receipts", ("warehouse_id",), "fk_inventory_receipts_warehouse_id_inventory_warehouses"),
-        ("inventory_receipts", ("purchase_order_id",), "fk_inventory_receipts_purchase_order_id_procurement_purchase_orders"),
-        ("inventory_receipt_lines", ("receipt_id",), "fk_inventory_receipt_lines_receipt_id_inventory_receipts"),
-        ("inventory_receipt_lines", ("purchase_order_item_id",), "fk_inventory_receipt_lines_purchase_order_item_id_procurement_purchase_order_items"),
-        ("inventory_receipt_lines", ("item_id",), "fk_inventory_receipt_lines_item_id_inventory_items"),
-        ("manual_inventory_receipts", ("warehouse_id",), "fk_manual_inventory_receipts_warehouse_id_inventory_warehouses"),
-        ("manual_inventory_receipts", ("purchase_order_id",), "fk_manual_inventory_receipts_purchase_order_id_procurement_manual_purchase_orders"),
-        ("manual_inventory_receipt_lines", ("receipt_id",), "fk_manual_inventory_receipt_lines_receipt_id_manual_inventory_receipts"),
-        ("manual_inventory_receipt_lines", ("purchase_order_item_id",), "fk_manual_inventory_receipt_lines_purchase_order_item_id_procurement_manual_purchase_order_items"),
-        ("manual_inventory_receipt_lines", ("item_id",), "fk_manual_inventory_receipt_lines_item_id_inventory_items"),
-        ("inventory_movements", ("warehouse_id",), "fk_inventory_movements_warehouse_id_inventory_warehouses"),
-        ("inventory_movements", ("item_id",), "fk_inventory_movements_item_id_inventory_items"),
-        ("inventory_movements", ("bin_id",), "fk_inventory_movements_bin_id_inventory_bins"),
-        ("inventory_movements", ("receipt_line_id",), "fk_inventory_movements_receipt_line_id_inventory_receipt_lines"),
+        ("inventory_bins", ("warehouse_id",), "fk_inv_bins_wh"),
+        ("inventory_receipts", ("warehouse_id",), "fk_inv_receipts_wh"),
+        ("inventory_receipts", ("purchase_order_id",), "fk_inv_receipts_po"),
+        ("inventory_receipt_lines", ("receipt_id",), "fk_inv_receipt_lines_receipt"),
+        ("inventory_receipt_lines", ("purchase_order_item_id",), "fk_inv_receipt_lines_po_item"),
+        ("inventory_receipt_lines", ("item_id",), "fk_inv_receipt_lines_item"),
+        ("manual_inventory_receipts", ("warehouse_id",), "fk_manual_receipts_wh"),
+        ("manual_inventory_receipts", ("purchase_order_id",), "fk_manual_receipts_po"),
+        ("manual_inventory_receipt_lines", ("receipt_id",), "fk_manual_receipt_lines_receipt"),
+        ("manual_inventory_receipt_lines", ("purchase_order_item_id",), "fk_manual_receipt_lines_po_item"),
+        ("manual_inventory_receipt_lines", ("item_id",), "fk_manual_receipt_lines_item"),
+        ("inventory_movements", ("warehouse_id",), "fk_inv_movements_wh"),
+        ("inventory_movements", ("item_id",), "fk_inv_movements_item"),
+        ("inventory_movements", ("bin_id",), "fk_inv_movements_bin"),
+        ("inventory_movements", ("receipt_line_id",), "fk_inv_movements_receipt_line"),
     ):
         if table in tables and tuple(columns[0:1]) not in {
             tuple(x.get("constrained_columns") or ())

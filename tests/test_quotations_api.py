@@ -110,11 +110,12 @@ def add_membership(active_user, company_id, user_id, role):
 
 
 def prepare_issued_rfq(client):
+    suffix = uuid4().hex[:8]
     company_response = client.post(
         "/procurement/companies",
         json={
-            "name": "Quotation Test Company",
-            "legal_name": "Quotation Test Company LLC",
+            "name": f"Quotation Test Company {suffix}",
+            "legal_name": f"Quotation Test Company {suffix} LLC",
             "country": "AE",
             "currency": "AED",
         },
@@ -126,11 +127,11 @@ def prepare_issued_rfq(client):
     supplier_response = client.post(
         f"/procurement/companies/{company_id}/suppliers",
         json={
-            "supplier_code": "QUOT-SUP-001",
+            "supplier_code": f"QUOT-SUP-{suffix}",
             "name": "Steel Supplier",
             "country": "AE",
             "email": "supplier@example.com",
-            "phone": "+971511000003",
+            "phone": f"+97151{int(suffix[:7], 16) % 10000000:07d}",
         },
     )
     assert supplier_response.status_code == 201
@@ -317,7 +318,7 @@ def test_non_member_cannot_submit_quotation(quotation_client):
     assert response.status_code == 403
 
 
-def test_viewer_can_read_quotations_but_cannot_submit(
+def test_viewer_cannot_read_or_submit_quotations(
     quotation_client,
 ):
     client, active_user, user_one, user_two = quotation_client
@@ -339,14 +340,12 @@ def test_viewer_can_read_quotations_but_cannot_submit(
     active_user["user"] = user_two
 
     listing = client.get(quotations_list_url(data))
-    assert listing.status_code == 200
-    assert len(listing.json()) == 1
+    assert listing.status_code == 403
 
     detail = client.get(
         f"{quotations_list_url(data)}/{quotation_id}"
     )
-    assert detail.status_code == 200
-    assert detail.json()["id"] == quotation_id
+    assert detail.status_code == 403
 
     denied = client.post(
         quotation_url(data),

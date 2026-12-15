@@ -206,9 +206,10 @@ export default function ProcurementReports({ company, language = "ar" }) {
       row.issued += 1;
       if (status !== "received") return;
       row.received += 1;
-      const leadDays = Number(order.delivery_days_snapshot);
-      const issuedAt = order.issued_at || order.created_at;
-      if (!Number.isFinite(leadDays) || leadDays < 0 || !issuedAt) return;
+      const rawLeadDays = order.delivery_days_snapshot;
+      const leadDays = Number(rawLeadDays);
+      const issuedAt = order.issued_at;
+      if (rawLeadDays === null || rawLeadDays === undefined || rawLeadDays === "" || !Number.isInteger(leadDays) || leadDays < 0 || !issuedAt) return;
       const receiptKey = String(order.report_source || "rfq") + ":" + String(order.id);
       const receiptRows = receiptGroups.get(receiptKey) || [];
       if (!receiptRows.length) return;

@@ -75,6 +75,7 @@ from app.db import (
 )
 from app.models import AgentEvent, Order, Product, Store, User
 from app.procurement.models import CompanyMembership, ProcurementRFQ
+from app.procurement import projects as project_models  # noqa: F401
 from app.order_service import (
     OrderServiceError,
     create_order_transaction,

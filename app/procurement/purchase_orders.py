@@ -55,6 +55,7 @@ class PurchaseOrder(Base):
         UniqueConstraint("company_id", "po_number", name="uq_po_company_number"),
         UniqueConstraint("company_id", "id", name="uq_po_company_id"),
         UniqueConstraint("rfq_id", "id", name="uq_po_rfq_id"),
+        UniqueConstraint("rfq_id", "id", "quotation_id", name="uq_po_rfq_id_quotation"),
         ForeignKeyConstraint(
             ["company_id", "award_decision_id"],
             ["procurement_award_decisions.company_id", "procurement_award_decisions.id"],
@@ -80,21 +81,15 @@ class PurchaseOrder(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["company_id", "supplier_id"],
-            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
-            name="fk_po_company_supplier",
-            ondelete="RESTRICT",
-        ),
-        ForeignKeyConstraint(
             ["company_id", "project_id"],
-            ["projects.company_id", "projects.id"],
+            ["procurement_projects.company_id", "procurement_projects.id"],
             name="fk_po_company_project",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["company_id", "purchase_request_id"],
-            ["purchase_requests.company_id", "purchase_requests.id"],
-            name="fk_po_company_purchase_request",
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_po_company_supplier",
             ondelete="RESTRICT",
         ),
     )
@@ -113,39 +108,8 @@ class PurchaseOrder(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
 
     project_name: Mapped[str | None] = mapped_column(String(250))
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     cost_center: Mapped[str | None] = mapped_column(String(120))
-
-    # Enterprise batch 2 header extension (ent20261213b).
-    supplier_contact_name_snapshot: Mapped[str | None] = mapped_column(String(150))
-    supplier_whatsapp_snapshot: Mapped[str | None] = mapped_column(String(40))
-    project_reference: Mapped[str | None] = mapped_column(String(120))
-    # Enterprise batch 4: structured project link; the free-text
-    # project_reference above is kept for history.
-    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
-    # Batch 2: originating purchase request (via the RFQ), so the
-    # project material request -> PO link needs no free-text match.
-    purchase_request_id: Mapped[str | None] = mapped_column(
-        String(36), index=True)
-    warehouse_id: Mapped[str | None] = mapped_column(String(36))
-    notes: Mapped[str | None] = mapped_column(Text)
-    stamp_ref: Mapped[str | None] = mapped_column(String(500))
-    signature_ref: Mapped[str | None] = mapped_column(String(500))
-    discount_type: Mapped[str] = mapped_column(
-        String(10), default="fixed", server_default="fixed", nullable=False
-    )
-    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
-    requires_reapproval: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false", nullable=False
-    )
-    amendment_count: Mapped[int] = mapped_column(
-        default=0, server_default="0", nullable=False
-    )
-    last_amended_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    is_closed: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false", nullable=False
-    )
-    closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
@@ -170,12 +134,13 @@ class PurchaseOrder(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     issued_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-class PurchaseOrderItem(Base):
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))class PurchaseOrderItem(Base):
     __tablename__ = "procurement_purchase_order_items"
     __table_args__ = (
+        CheckConstraint(
+            "source_quotation_item_id IS NULL OR source_quotation_id IS NOT NULL",
+            name="ck_po_item_source_quotation_required",
+        ),
         UniqueConstraint("company_id", "id", name="uq_purchase_order_item_company_id"),
         UniqueConstraint("company_id", "purchase_order_id", "id", name="uq_purchase_order_item_company_order_id"),
         ForeignKeyConstraint(
@@ -191,9 +156,15 @@ class PurchaseOrderItem(Base):
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
-            ["rfq_id", "source_quotation_item_id"],
-            ["procurement_quotation_items.rfq_id", "procurement_quotation_items.id"],
-            name="fk_purchase_order_item_matching_quotation_rfq",
+            ["rfq_id", "purchase_order_id", "source_quotation_id"],
+            ["procurement_purchase_orders.rfq_id", "procurement_purchase_orders.id", "procurement_purchase_orders.quotation_id"],
+            name="fk_purchase_order_item_exact_order_quotation",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["rfq_id", "source_quotation_id", "source_quotation_item_id"],
+            ["procurement_quotation_items.rfq_id", "procurement_quotation_items.quotation_id", "procurement_quotation_items.id"],
+            name="fk_purchase_order_item_exact_quotation_line",
             ondelete="RESTRICT",
         ),
     )
@@ -208,6 +179,7 @@ class PurchaseOrderItem(Base):
     purchase_order_id: Mapped[str] = mapped_column(
         ForeignKey("procurement_purchase_orders.id"), nullable=False, index=True
     )
+    source_quotation_id: Mapped[str | None] = mapped_column(String(36))
     source_quotation_item_id: Mapped[str | None] = mapped_column(
         ForeignKey("procurement_quotation_items.id")
     )
@@ -220,27 +192,7 @@ class PurchaseOrderItem(Base):
     line_total: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     lead_time_days: Mapped[int | None] = mapped_column()
-    notes: Mapped[str | None] = mapped_column(Text)
-
-    # Enterprise batch 2 line extension (ent20261213b).
-    item_code: Mapped[str | None] = mapped_column(String(80))
-    discount_type: Mapped[str] = mapped_column(
-        String(10), default="fixed", server_default="fixed", nullable=False
-    )
-    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
-    discount_amount: Mapped[Decimal] = mapped_column(
-        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
-    )
-    tax_rate_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
-    tax_amount: Mapped[Decimal] = mapped_column(
-        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
-    )
-    cancelled_quantity: Mapped[Decimal] = mapped_column(
-        Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False
-    )
-
-
-class PurchaseOrderAudit(Base):
+    notes: Mapped[str | None] = mapped_column(Text)class PurchaseOrderAudit(Base):
     __tablename__ = "procurement_purchase_order_audits"
     __table_args__ = (
         ForeignKeyConstraint(

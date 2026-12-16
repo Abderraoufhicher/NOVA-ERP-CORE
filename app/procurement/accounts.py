@@ -38,6 +38,7 @@ from app.procurement.manual_purchase_orders import ManualPurchaseOrder, ManualPu
 from app.procurement.models import ProcurementSupplier
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
 from app.procurement.tax_calculator import calculate_tax
+from app.procurement.e_invoicing import assert_incoming_supplier_invoice_channel_ready
 from app.procurement.inventory_costing import _company_currency, _assert_cost_transaction_journal_integrity, capitalize_nonrecoverable_tax, preview_nonrecoverable_inventory_tax_replay
 from app.procurement.purchase_orders import PurchaseOrder
 from app.procurement.project_models import validate_project_id
@@ -1193,6 +1194,7 @@ async def upload_invoice(
     user: User = Depends(get_current_user),
 ):
     _member(db, company_id, user, CLERK_ROLES)
+    assert_incoming_supplier_invoice_channel_ready(db, company_id)
     name = _safe_attachment_filename(file.filename or "invoice")
     content_type = (file.content_type or "").lower()
     if content_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):

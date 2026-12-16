@@ -44,6 +44,7 @@ class CompanyEInvoicingSettings(Base):
     country_code: Mapped[str] = mapped_column(String(2), nullable=False, default="AE", server_default="AE")
     standard_code: Mapped[str | None] = mapped_column(String(40))
     provider_code: Mapped[str | None] = mapped_column(String(80))
+    provider_change_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     environment: Mapped[str] = mapped_column(
         String(16), nullable=False, default="sandbox", server_default="sandbox"
     )

@@ -170,6 +170,8 @@ def update_e_invoicing_settings(
         CompanyEInvoicingSettings.company_id == company_id
     ).with_for_update())
     now = datetime.now(timezone.utc)
+    if row is not None and row.e_invoicing_enabled and provider != row.provider_code:
+        raise HTTPException(409, "Changing an active ASP is blocked until a controlled provider migration and reconciliation workflow is available. Disablement alone must not be used to bypass pending-document reconciliation.")
     old_value = {
         "e_invoicing_enabled": bool(row.e_invoicing_enabled),
         "country_code": row.country_code,

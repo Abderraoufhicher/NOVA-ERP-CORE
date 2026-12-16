@@ -81,16 +81,17 @@ def procurement_client():
 
 
 def create_company(client):
+    suffix = uuid4().hex[:8].upper()
     response = client.post(
         "/procurement/companies",
         json={
-            "name": "NOVA Test Company",
-            "legal_name": "NOVA Test Company LLC",
+            "name": f"NOVA Test Company {suffix}",
+            "legal_name": f"NOVA Test Company {suffix} LLC",
             "country": "AE",
             "currency": "AED",
         },
     )
-    assert response.status_code == 201
+    assert response.status_code == 201, response.text
     return response.json()
 
 
@@ -1631,6 +1632,13 @@ def test_purchase_request_approval_matrix_routes_sequentially_by_department_proj
     company = create_company(client)
     company_id = company["id"]
 
+    project_response = client.post(
+        f"/procurement/companies/{company_id}/projects",
+        json={"name": "Site Alpha", "status": "active"},
+    )
+    assert project_response.status_code == 201, project_response.text
+    project_id = project_response.json()["id"]
+
     user_three = User(
         phone="+971500000099",
         full_name="NOVA Requester",
@@ -1662,7 +1670,7 @@ def test_purchase_request_approval_matrix_routes_sequentially_by_department_proj
 
     payload = purchase_request_payload("High-value project materials")
     payload["department"] = "Construction"
-    payload["project_name"] = "Site Alpha"
+    payload["project_id"] = project_id
     payload["items"][0]["quantity"] = 100
 
     active_user["user"] = user_three

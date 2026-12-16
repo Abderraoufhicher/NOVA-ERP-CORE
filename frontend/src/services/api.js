@@ -1743,16 +1743,8 @@ export async function revokeMemberInvite(companyId, membershipId) {
 
 export async function getProjectsDashboard(companyId) { return request(projectsPath(companyId, "/dashboard")); }
 
-export async function getProjects(companyId) { return request(projectsPath(companyId)); }
-
 export async function getProjectDetail(companyId, projectId) {
   return request(projectsPath(companyId, `/${encodeURIComponent(projectId)}`));
-}
-
-export async function createProject(companyId, payload) { return postJson(projectsPath(companyId), payload); }
-
-export async function updateProject(companyId, projectId, payload) {
-  return patchJson(projectsPath(companyId, `/${encodeURIComponent(projectId)}`), payload);
 }
 
 export async function getCostCenters(companyId) { return request(projectsPath(companyId, "/cost-centers")); }

@@ -309,7 +309,8 @@ def test_multi_level_approval_transfer_idempotent_no_bypass(ctx):
     assert listed.status_code == 200, listed.text
     assert len(listed.json()) == 1
     assert listed.json()[0]["id"] == req["id"]
-    assert listed.json()[0]["items"][0]["specification"] == "BS4449"
+    rebar_line = next(item for item in listed.json()[0]["items"] if item["item_description"] == "Rebar 16mm")
+    assert rebar_line["specification"] == "BS4449"
     # History preserved end to end.
     _auth(ctx, "engineer")
     history = ctx["client"].get(

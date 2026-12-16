@@ -249,3 +249,35 @@ def test_production_environment_is_rejected_until_real_connector_and_secure_onbo
         )
     assert exc.value.status_code == 409
     assert "real ASP adapter" in exc.value.detail
+
+
+
+def test_active_company_cannot_switch_asp_without_controlled_migration(e_invoicing_context):
+    ctx = e_invoicing_context
+    update_e_invoicing_settings(
+        ctx["company"].id,
+        EInvoicingSettingsUpdate(
+            e_invoicing_enabled=True, country_code="AE",
+            standard_code="UAE_PINT_AE", provider_code="TEST_ASP",
+            environment="sandbox",
+        ),
+        ctx["owner"], ctx["db"],
+    )
+    ctx["db"].add(EInvoicingProvider(
+        provider_code="SECOND_ASP", display_name="Second Accredited ASP", country_code="AE",
+        accreditation_status="accredited", is_active=True,
+        supported_standards_json='["UAE_PINT_AE"]', capabilities_json="{}",
+    ))
+    ctx["db"].commit()
+    with pytest.raises(HTTPException) as exc:
+        update_e_invoicing_settings(
+            ctx["company"].id,
+            EInvoicingSettingsUpdate(
+                e_invoicing_enabled=True, country_code="AE",
+                standard_code="UAE_PINT_AE", provider_code="SECOND_ASP",
+                environment="sandbox",
+            ),
+            ctx["owner"], ctx["db"],
+        )
+    assert exc.value.status_code == 409
+    assert "controlled provider migration" in exc.value.detail

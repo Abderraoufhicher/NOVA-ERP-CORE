@@ -2172,7 +2172,6 @@ def list_upcoming_maintenance(company_id: str,
         .where(
             FixedAssetMaintenance.company_id == company_id,
             FixedAssetMaintenance.status == "scheduled",
-            FixedAssetMaintenance.maintenance_date >= today,
             FixedAssetMaintenance.maintenance_date <= today + timedelta(days=days),
         )
         .order_by(FixedAssetMaintenance.maintenance_date.asc())
@@ -2180,7 +2179,9 @@ def list_upcoming_maintenance(company_id: str,
     ).all()
     return [
         {**_maintenance_out(maintenance),
-         "asset_code": asset.asset_code, "asset_name": asset.name}
+         "asset_code": asset.asset_code, "asset_name": asset.name,
+         "due_state": ("overdue" if maintenance.maintenance_date < today
+                       else "upcoming")}
         for maintenance, asset in rows
     ]
 

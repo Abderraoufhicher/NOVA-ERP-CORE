@@ -48,6 +48,7 @@ const labels = {
     outstanding: "En cours", direction: "Direction", error: "Opération impossible",
     acquisition: "Date d'acquisition", life: "Durée (mois)", residual: "Valeur résiduelle",
     currency: "Devise", note: "Les écritures d'amortissement sont des brouillons validés dans le grand livre",
+    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer",
   },
 };
 

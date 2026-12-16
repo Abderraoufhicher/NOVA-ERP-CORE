@@ -82,7 +82,7 @@ class PurchaseOrder(Base):
         ),
         ForeignKeyConstraint(
             ["company_id", "project_id"],
-            ["procurement_projects.company_id", "procurement_projects.id"],
+            ["projects.company_id", "projects.id"],
             name="fk_po_company_project",
             ondelete="RESTRICT",
         ),

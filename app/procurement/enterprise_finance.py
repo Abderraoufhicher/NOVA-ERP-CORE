@@ -2315,12 +2315,24 @@ def list_asset_usage(company_id: str, asset_id: str,
                      user: User = Depends(get_current_user)):
     _access(db, company_id, user, "fixed_assets", "read")
     _get_asset(db, company_id, asset_id)
-    rows = db.scalars(select(FixedAssetUsageRecord).where(
-        FixedAssetUsageRecord.company_id == company_id,
-        FixedAssetUsageRecord.asset_id == asset_id,
-    ).order_by(FixedAssetUsageRecord.usage_date.desc(),
-               FixedAssetUsageRecord.created_at.desc()).limit(500)).all()
-    return [_usage_out(row) for row in rows]
+    rows = db.execute(
+        select(FixedAssetUsageRecord, ProjectExpense.status)
+        .outerjoin(ProjectExpense, and_(
+            ProjectExpense.company_id == FixedAssetUsageRecord.company_id,
+            ProjectExpense.id == FixedAssetUsageRecord.project_expense_id,
+        ))
+        .where(
+            FixedAssetUsageRecord.company_id == company_id,
+            FixedAssetUsageRecord.asset_id == asset_id,
+        )
+        .order_by(FixedAssetUsageRecord.usage_date.desc(),
+                  FixedAssetUsageRecord.created_at.desc())
+        .limit(500)
+    ).all()
+    return [
+        {**_usage_out(row), "project_expense_status": expense_status}
+        for row, expense_status in rows
+    ]
 
 
 @assets_router.post("/{asset_id}/usage", status_code=201)

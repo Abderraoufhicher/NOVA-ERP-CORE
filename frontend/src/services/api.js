@@ -1880,6 +1880,9 @@ export async function updateProject(companyId, projectId, payload) {
 
 // ELECTRONIC INVOICING — company-scoped mode configuration
 const eInvoicingPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/e-invoicing${suffix}`;
+export async function getEInvoicingProviders(companyId) {
+  return request(eInvoicingPath(companyId, "/providers"));
+}
 export async function getEInvoicingSettings(companyId) {
   return request(eInvoicingPath(companyId, "/settings"));
 }

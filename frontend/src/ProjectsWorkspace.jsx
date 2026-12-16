@@ -16,7 +16,7 @@ const copy = {
   ar: {
     title: "إدارة المشاريع", subtitle: "المشاريع والفرق وطلبات المواد المرتبطة بها",
     newProject: "مشروع جديد", code: "رمز المشروع", name: "اسم المشروع",
-    description: "الوصف", status: "الحالة", create: "إنشاء المشروع", edit: "تعديل المشروع", save: "حفظ التعديلات", closeMember: "إلغاء الإسناد",
+    description: "الوصف", status: "الحالة", create: "إنشاء المشروع", edit: "تعديل المشروع", save: "حفظ التعديلات", closeMember: "إلغاء الإسناد", budget: "الميزانية", currency: "العملة", startDate: "تاريخ البداية", endDate: "تاريخ النهاية",
     planned: "مخطط", active: "نشط", on_hold: "متوقف مؤقتاً",
     completed: "مكتمل", cancelled: "ملغى", team: "فريق المشروع",
     employee: "الموظف", role: "الدور في المشروع", assign: "إضافة إلى الفريق",
@@ -30,7 +30,7 @@ const copy = {
   en: {
     title: "Projects", subtitle: "Projects, teams and linked material requests",
     newProject: "New project", code: "Project code", name: "Project name",
-    description: "Description", status: "Status", create: "Create project", edit: "Edit project", save: "Save changes", closeMember: "Remove from project",
+    description: "Description", status: "Status", create: "Create project", edit: "Edit project", save: "Save changes", closeMember: "Remove from project", budget: "Budget", currency: "Currency", startDate: "Start date", endDate: "End date",
     planned: "Planned", active: "Active", on_hold: "On hold",
     completed: "Completed", cancelled: "Cancelled", team: "Project team",
     employee: "Employee", role: "Project role", assign: "Assign to project",
@@ -45,7 +45,7 @@ const copy = {
   fr: {
     title: "Projets", subtitle: "Projets, équipes et demandes de matériaux",
     newProject: "Nouveau projet", code: "Code du projet", name: "Nom du projet",
-    description: "Description", status: "Statut", create: "Créer le projet", edit: "Modifier le projet", save: "Enregistrer", closeMember: "Retirer du projet",
+    description: "Description", status: "Statut", create: "Créer le projet", edit: "Modifier le projet", save: "Enregistrer", closeMember: "Retirer du projet", budget: "Budget", currency: "Devise", startDate: "Date de début", endDate: "Date de fin",
     planned: "Planifié", active: "Actif", on_hold: "En pause",
     completed: "Terminé", cancelled: "Annulé", team: "Équipe du projet",
     employee: "Employé", role: "Rôle", assign: "Affecter au projet",
@@ -68,8 +68,8 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
   const [teamMembers, setTeamMembers] = useState([]);
   const [costSummary, setCostSummary] = useState(null);
   const [selectedId, setSelectedId] = useState("");
-  const [form, setForm] = useState({ code: "", name: "", description: "", status: "planned" });
-  const [editForm, setEditForm] = useState({ code: "", name: "", description: "", status: "planned" });
+  const [form, setForm] = useState({ code: "", name: "", description: "", status: "planned", start_date: "", end_date: "", budget_amount: "", currency: company?.currency || "AED" });
+  const [editForm, setEditForm] = useState({ code: "", name: "", description: "", status: "planned", start_date: "", end_date: "", budget_amount: "", currency: company?.currency || "AED" });
   const [assignment, setAssignment] = useState({ membership_id: "", project_role: "project_engineer" });
   const [material, setMaterial] = useState({ item_description: "", quantity: "1", unit: "pcs" });
   const [busy, setBusy] = useState(false);
@@ -107,6 +107,10 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
       name: selected.name || "",
       description: selected.description || "",
       status: selected.status || "planned",
+      start_date: selected.start_date || "",
+      end_date: selected.end_date || "",
+      budget_amount: selected.budget_amount == null ? "" : String(selected.budget_amount),
+      currency: selected.currency || company?.currency || "AED",
     });
   }, [selectedId, selected?.updated_at]);
   const myProjectRole = teamMembers.find((member) => member.is_current_user)?.project_role;
@@ -120,7 +124,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
       const created = await createProject(companyId, form);
       setProjects((items) => [created, ...items]);
       setSelectedId(created.id);
-      setForm({ code: "", name: "", description: "", status: "planned" });
+      setForm({ code: "", name: "", description: "", status: "planned", start_date: "", end_date: "", budget_amount: "", currency: company?.currency || "AED" });
       setNotice(t.success);
     } catch (err) { setError(err.message || t.error); }
     finally { setBusy(false); }
@@ -136,6 +140,10 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
         name: editForm.name.trim(),
         description: editForm.description.trim() || null,
         status: editForm.status,
+        start_date: editForm.start_date || null,
+        end_date: editForm.end_date || null,
+        budget_amount: editForm.budget_amount === "" ? null : Number(editForm.budget_amount),
+        currency: editForm.currency,
       });
       setProjects((items) => items.map((item) => item.id === updated.id ? updated : item));
       setNotice(t.success);
@@ -208,6 +216,14 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
             <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
               {["planned", "active", "on_hold", "completed", "cancelled"].map((value) => <option key={value} value={value}>{t[value]}</option>)}
             </select>
+            <div className="nova-projects-inline">
+              <input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} aria-label={t.startDate} />
+              <input type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} aria-label={t.endDate} />
+            </div>
+            <div className="nova-projects-inline">
+              <input type="number" min="0" step="0.01" value={form.budget_amount} onChange={(e) => setForm({ ...form, budget_amount: e.target.value })} placeholder={t.budget} />
+              <input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} maxLength={3} placeholder={t.currency} />
+            </div>
             <button type="submit" disabled={busy}><Plus size={16} /> {t.create}</button>
           </form>}
           <div className="nova-projects-list">
@@ -221,7 +237,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
         <div className="nova-projects-panel">
           {selected ? <>
             <h3>{selected.name}</h3>
-            <p>{selected.description || selected.code || "—"}</p>
+            <p>{selected.description || selected.code || "—"}</p>{selected.budget_amount != null && <p>{t.budget}: {selected.budget_amount} {selected.currency}</p>}
             {canManageProject && <form onSubmit={submitProjectUpdate} className="nova-projects-form">
               <h4>{t.edit}</h4>
               <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder={t.name} required maxLength={200} />
@@ -230,6 +246,14 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
               <select value={editForm.status} disabled={!canManage} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
                 {["planned", "active", "on_hold", "completed", "cancelled"].map((value) => <option key={value} value={value}>{t[value]}</option>)}
               </select>
+              <div className="nova-projects-inline">
+                <input type="date" value={editForm.start_date} onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })} aria-label={t.startDate} />
+                <input type="date" value={editForm.end_date} onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })} aria-label={t.endDate} />
+              </div>
+              <div className="nova-projects-inline">
+                <input type="number" min="0" step="0.01" value={editForm.budget_amount} onChange={(e) => setEditForm({ ...editForm, budget_amount: e.target.value })} placeholder={t.budget} />
+                <input value={editForm.currency} onChange={(e) => setEditForm({ ...editForm, currency: e.target.value.toUpperCase() })} maxLength={3} placeholder={t.currency} />
+              </div>
               <button type="submit" disabled={busy}>{t.save}</button>
             </form>}
             {canManageProject && <form onSubmit={submitAssignment} className="nova-projects-form">

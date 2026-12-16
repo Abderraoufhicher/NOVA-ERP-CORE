@@ -360,6 +360,23 @@ class CancelManualPurchaseOrderRequest(BaseModel):
         return value
 
 
+def resolve_manual_po_project(db: Session, company_id: str, project_id: str | None):
+    """Resolve a project link within the company and prevent issuing POs to closed projects."""
+    if not project_id:
+        return None
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.company_id == company_id,
+        ).with_for_update()
+    )
+    if project is None:
+        raise HTTPException(404, "Project not found in this company")
+    if project.status in ("completed", "cancelled", "archived"):
+        raise HTTPException(409, "Closed projects cannot receive new purchase orders")
+    return project
+
+
 def require_po_role(
     db: Session,
     company_id: str,

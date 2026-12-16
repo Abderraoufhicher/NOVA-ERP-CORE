@@ -163,6 +163,7 @@ def test_mode_changes_are_audited_and_disable_restores_standard_channel(e_invoic
     )
     assert disabled["e_invoicing_enabled"] is False
     assert disabled["mode"] == "DISABLED"
+    assert disabled["provider_change_locked"] is True
     assert_outbound_invoice_channel_ready(ctx["db"], ctx["company"].id)
     events = ctx["db"].scalars(select(CompanyEInvoicingAuditEvent).order_by(
         CompanyEInvoicingAuditEvent.created_at
@@ -264,6 +265,15 @@ def test_active_company_cannot_switch_asp_without_controlled_migration(e_invoici
         ),
         ctx["owner"], ctx["db"],
     )
+    update_e_invoicing_settings(
+        ctx["company"].id,
+        EInvoicingSettingsUpdate(
+            e_invoicing_enabled=False, country_code="AE",
+            standard_code="UAE_PINT_AE", provider_code="TEST_ASP",
+            environment="sandbox",
+        ),
+        ctx["owner"], ctx["db"],
+    )
     ctx["db"].add(EInvoicingProvider(
         provider_code="SECOND_ASP", display_name="Second Accredited ASP", country_code="AE",
         accreditation_status="accredited", is_active=True,
@@ -281,4 +291,4 @@ def test_active_company_cannot_switch_asp_without_controlled_migration(e_invoici
             ctx["owner"], ctx["db"],
         )
     assert exc.value.status_code == 409
-    assert "controlled provider migration" in exc.value.detail
+    assert "disabling the mode does not unlock the provider" in exc.value.detail

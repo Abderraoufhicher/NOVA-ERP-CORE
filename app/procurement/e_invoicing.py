@@ -178,3 +178,21 @@ def update_e_invoicing_settings(
     db.commit()
     db.refresh(row)
     return _settings_out(company, row)
+
+
+def assert_outbound_invoice_channel_ready(db: Session, company_id: str) -> None:
+    """Fail closed when electronic mode is selected but transport is not live.
+
+    The standard path remains untouched when the company has no settings row
+    or has explicitly disabled electronic invoicing. Once enabled, an invoice
+    cannot silently fall back to PDF-only issuance.
+    """
+    row = db.scalar(select(CompanyEInvoicingSettings).where(
+        CompanyEInvoicingSettings.company_id == company_id
+    ))
+    if row is None or not row.e_invoicing_enabled:
+        return
+    raise HTTPException(
+        409,
+        "Electronic invoicing is enabled for this company, but its country plugin and ASP transport adapter are not connected yet. The invoice remains a draft; PDF-only issuance is blocked.",
+    )

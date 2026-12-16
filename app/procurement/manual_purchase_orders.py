@@ -616,7 +616,7 @@ def create_manual_purchase_order(
                      "request project")
     effective_project_id = payload.project_id or (
         source_request.project_id if source_request else None)
-    project = validate_project_id(db, company_id, effective_project_id)
+    project = resolve_manual_po_project(db, company_id, effective_project_id)
 
     if payload.warehouse_id:
         from app.procurement.inventory_models import InventoryWarehouse

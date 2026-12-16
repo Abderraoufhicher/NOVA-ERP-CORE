@@ -84,7 +84,7 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
         </div>
         {settings?.e_invoicing_enabled && (
           <p role="status" style={{margin:0,padding:10,borderRadius:8,background:"var(--surface-2)",fontSize:12,lineHeight:1.6}}>
-            {tr("التفعيل محفوظ، لكن قناة الإرسال الإلكتروني لم تصبح جاهزة بعد. سيمنع النظام إصدار فاتورة مبيعات إلكترونية كفاتورة PDF عادية حتى ربط إضافة الدولة ومزود ASP فعلياً.","L’activation est enregistrée, mais le canal électronique n’est pas encore opérationnel. L’émission PDF standard sera bloquée jusqu’à l’intégration du plugin pays et du prestataire ASP.","The mode is saved, but the electronic transport is not operational yet. Standard PDF-only sales issuance is blocked until the country plugin and ASP adapter are connected.")}
+            {tr("التفعيل محفوظ، لكن قناة الإرسال الإلكتروني لم تصبح جاهزة بعد. سيمنع النظام إصدار فاتورة مبيعات إلكترونية كفاتورة PDF عادية حتى ربط إضافة الدولة ومزود ASP فعلياً.","L’activation est enregistrée, mais le canal électronique n’est pas encore opérationnel. L’émission PDF standard sera bloquée jusqu’à l’intégration du plugin pays et du prestataire ASP.","The mode is saved, but the electronic transport is not operational yet. PDF-only sales issuance and PDF-only supplier invoice registration are blocked until the country plugin and ASP adapter are connected.")}
           </p>
         )}
         {error && <p role="alert" style={{margin:0,color:"var(--danger)"}}>{error}</p>}

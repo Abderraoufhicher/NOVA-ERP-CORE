@@ -392,6 +392,18 @@ class PurchaseRequestItemOut(BaseModel):
     estimated_total: Decimal | None = None
 
 
+class PurchaseRequestApprovalStepOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    step_order: int
+    approver_role: Literal["company_admin", "procurement_manager"]
+    status: Literal["queued", "pending", "approved", "rejected"]
+    decided_by: int | None = None
+    decided_at: datetime | None = None
+    comment: str | None = None
+
+
 class PurchaseRequestOut(BaseModel):
     id: str
     company_id: str
@@ -426,18 +438,6 @@ class PurchaseRequestOut(BaseModel):
     transferred_at: datetime | None = None
     items: list[PurchaseRequestItemOut]
     approval_steps: list[PurchaseRequestApprovalStepOut] = Field(default_factory=list)
-
-
-class PurchaseRequestApprovalStepOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    step_order: int
-    approver_role: Literal["company_admin", "procurement_manager"]
-    status: Literal["queued", "pending", "approved", "rejected"]
-    decided_by: int | None = None
-    decided_at: datetime | None = None
-    comment: str | None = None
 
 
 class PurchaseApprovalPolicyCreate(BaseModel):

@@ -1014,35 +1014,6 @@ class ProcurementScoringProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
 
-class SupplierContact(Base):
-    __tablename__ = "supplier_contacts"
-
-    __table_args__ = (
-        UniqueConstraint(
-            "id", "supplier_id",
-            name="uq_supplier_contact_id_supplier",
-        ),
-    )
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=generate_id
-    )
-    supplier_id: Mapped[str] = mapped_column(
-        ForeignKey("procurement_suppliers.id"), nullable=False, index=True
-    )
-    name: Mapped[str] = mapped_column(String(150), nullable=False)
-    job_title: Mapped[str | None] = mapped_column(String(100))
-    email: Mapped[str | None] = mapped_column(String(254))
-    phone: Mapped[str | None] = mapped_column(String(40))
-    whatsapp: Mapped[str | None] = mapped_column(String(40))
-    is_primary: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now
-    )
-
-
 class ProcurementApprovalPolicy(Base):
     """Company-scoped, ordered approval rules for purchase requests."""
 

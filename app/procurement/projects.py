@@ -685,6 +685,12 @@ def list_eligible_project_members(
         .where(
             CompanyMembership.company_id == company_id,
             CompanyMembership.is_active.is_(True),
+            ~select(ProjectMembership.id).where(
+                ProjectMembership.company_id == company_id,
+                ProjectMembership.project_id == project_id,
+                ProjectMembership.membership_id == CompanyMembership.id,
+                ProjectMembership.is_active.is_(True),
+            ).exists(),
         )
         .order_by(User.full_name.asc(), User.email.asc())
     ).all()

@@ -17,6 +17,7 @@ from app.procurement.e_invoicing import (
     get_e_invoicing_settings,
     update_e_invoicing_settings,
 )
+from app.procurement.e_invoicing_provider_models import EInvoicingProvider
 from app.procurement.e_invoicing_models import (
     CompanyEInvoicingAuditEvent,
     CompanyEInvoicingSettings,
@@ -41,6 +42,12 @@ def e_invoicing_context():
     company = Company(name="E-Invoicing Test Company", country="AE", currency="AED")
     db.add_all([owner, company])
     db.flush()
+    db.add(EInvoicingProvider(
+        provider_code="TEST_ASP", display_name="Test Accredited ASP", country_code="AE",
+        accreditation_status="accredited", is_active=True,
+        supported_standards_json='["UAE_PINT_AE"]', capabilities_json="{}",
+        official_source_url="https://example.invalid/test-fixture",
+    ))
     db.add(CompanyMembership(
         company_id=company.id,
         user_id=owner.id,
@@ -180,3 +187,20 @@ def test_enabled_mode_blocks_pdf_only_incoming_supplier_invoice_intake(e_invoici
         assert_incoming_supplier_invoice_channel_ready(ctx["db"], ctx["company"].id)
     assert exc.value.status_code == 409
     assert "PDF-only supplier invoice registration is blocked" in exc.value.detail
+
+
+
+def test_unlisted_or_unaccredited_provider_cannot_be_selected(e_invoicing_context):
+    ctx = e_invoicing_context
+    with pytest.raises(HTTPException) as exc:
+        update_e_invoicing_settings(
+            ctx["company"].id,
+            EInvoicingSettingsUpdate(
+                e_invoicing_enabled=True, country_code="AE",
+                standard_code="UAE_PINT_AE", provider_code="NOT_VERIFIED",
+                environment="sandbox",
+            ),
+            ctx["owner"], ctx["db"],
+        )
+    assert exc.value.status_code == 422
+    assert "not in the active accredited provider directory" in exc.value.detail

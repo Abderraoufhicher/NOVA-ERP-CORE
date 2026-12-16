@@ -1865,3 +1865,20 @@ export async function lookupPurchaseOrder(companyId, poNumber) { return request(
 export async function receivePurchaseOrderByNumber(companyId, payload) { return postJson(companyPath(companyId, "/purchase-orders/receive-by-number"), payload); }
 
 export async function changePassword(currentPassword, newPassword) { return postJson("/auth/change-password", { current_password: currentPassword, new_password: newPassword }); }
+
+export async function getProjects(companyId) { return request(projectsPath(companyId)); }
+
+export async function getProjectDetail(companyId, projectId) {
+  return request(projectsPath(companyId, `/${encodeURIComponent(projectId)}`));
+}
+
+export async function createProject(companyId, payload) { return postJson(projectsPath(companyId), payload); }
+
+export async function updateProject(companyId, projectId, payload) {
+  return patchJson(projectsPath(companyId, `/${encodeURIComponent(projectId)}`), payload);
+}
+
+export async function updateProject(companyId, projectId, payload) {
+  return patchJson(projectsPath(companyId, `/${encodeURIComponent(projectId)}`), payload);
+}
+

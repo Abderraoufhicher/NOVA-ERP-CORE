@@ -39,3 +39,36 @@ def test_maintenance_accepts_due_date_on_or_after_service_date():
         next_due_date="2027-01-16",
     )
     assert payload.next_due_date.isoformat() == "2027-01-16"
+
+
+
+def test_maintenance_model_links_project_expense_with_company_scope():
+    from app.procurement.finance_models import FixedAssetMaintenance
+
+    table = FixedAssetMaintenance.__table__
+    assert "project_expense_id" in table.c
+    fk = next(
+        constraint for constraint in table.foreign_key_constraints
+        if constraint.name == "fk_fixed_asset_maintenance_company_expense"
+    )
+    assert {element.parent.name for element in fk.elements} == {
+        "company_id", "project_expense_id"
+    }
+    assert {element.target_fullname for element in fk.elements} == {
+        "project_expenses.company_id", "project_expenses.id"
+    }
+
+
+def test_maintenance_output_reflects_real_project_expense_status():
+    from types import SimpleNamespace
+    from app.procurement.enterprise_finance import _maintenance_out
+
+    row = SimpleNamespace(
+        id="maintenance-1", asset_id="asset-1",
+        maintenance_date=__import__("datetime").date(2026, 12, 16),
+        description="Engine repair", cost="125.0000", currency="AED",
+        supplier_id=None, project_expense_id="expense-1", status="completed",
+        next_due_date=None, document_ref=None, created_by=7, created_at=None,
+    )
+    assert _maintenance_out(row, "approved")["project_expense_status"] == "approved"
+    assert _maintenance_out(row, None)["project_expense_status"] is None

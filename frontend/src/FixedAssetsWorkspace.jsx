@@ -222,7 +222,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
               <tr>
-                {[t.code, t.name, t.category, t.location, t.status, t.cost,
+                {[t.code, t.name, t.category, t.location, t.project, t.status, t.cost,
                   t.accumulated, t.nbv, t.selectAsset].map((heading) => (
                   <th key={heading} align="start" style={cell}>{heading}</th>
                 ))}
@@ -235,6 +235,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
                   <td style={cell}>{row.name}</td>
                   <td style={cell}>{row.category}</td>
                   <td style={cell}>{row.location || "—"}</td>
+                  <td style={cell}>{projects.find((project) => project.id === row.project_id)?.name || "—"}</td>
                   <td style={cell}>{row.status}</td>
                   <td style={cell}>{row.acquisition_cost} {row.currency}</td>
                   <td style={cell}>{row.accumulated_depreciation} {row.currency}</td>

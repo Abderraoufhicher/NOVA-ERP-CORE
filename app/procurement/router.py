@@ -1,10 +1,15 @@
 
 """Company-scoped procurement API routes for NOVA."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from hashlib import sha256
+from io import BytesIO
+from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -17,6 +22,9 @@ from app.procurement.models import (
     CompanyMembership,
     AgentInstructionProfile,
     ProcurementSupplier,
+    ProcurementSupplierDocument,
+    ProcurementApprovalPolicy,
+    PurchaseRequestApprovalStep,
     SupplierCategory,
     SupplierCategoryLink,
     PurchaseRequest,
@@ -35,6 +43,11 @@ from app.procurement.schemas import (
     SupplierCreate,
     SupplierOut,
     SupplierUpdate,
+    SupplierBankVerificationDecision,
+    SupplierDocumentOut,
+    PurchaseApprovalPolicyCreate,
+    PurchaseApprovalPolicyOut,
+    PurchaseRequestApprovalStepOut,
     SupplierCategoryCreate,
     SupplierCategoryOut,
     SupplierCategoryAssignment,
@@ -68,7 +81,7 @@ SUPPLIER_APPROVAL_ROLES = (
 )
 _BANK_FIELDS = (
     "bank_name", "bank_account_name", "bank_account_number",
-    "bank_iban", "bank_swift",
+    "bank_iban", "bank_swift", "bank_account_holder", "bank_iban_last4", "bank_swift_bic",
 )
 
 
@@ -152,14 +165,17 @@ def get_supplier_or_404(
     db: Session,
     company_id: str,
     supplier_id: str,
+    *,
+    for_update: bool = False,
 ) -> ProcurementSupplier:
     """Return a supplier only when it belongs to the requested company."""
-    supplier = db.scalar(
-        select(ProcurementSupplier).where(
-            ProcurementSupplier.id == supplier_id,
-            ProcurementSupplier.company_id == company_id,
-        )
+    statement = select(ProcurementSupplier).where(
+        ProcurementSupplier.id == supplier_id,
+        ProcurementSupplier.company_id == company_id,
     )
+    if for_update:
+        statement = statement.with_for_update()
+    supplier = db.scalar(statement)
 
     if supplier is None:
         raise HTTPException(
@@ -383,6 +399,17 @@ def create_supplier(
         phone=payload.phone,
         whatsapp=payload.whatsapp,
         address=payload.address,
+        legal_name=payload.legal_name,
+        default_currency=payload.default_currency,
+        payment_terms_days=payload.payment_terms_days,
+        bank_account_holder=payload.bank_account_holder,
+        bank_iban_last4=payload.bank_iban_last4,
+        bank_swift_bic=payload.bank_swift_bic,
+        bank_verification_status="unverified",
+        bank_details_updated_by=(user.id if any((payload.bank_name, payload.bank_account_holder, payload.bank_iban_last4, payload.bank_swift_bic)) else None),
+        bank_details_updated_at=(datetime.now(timezone.utc) if any((payload.bank_name, payload.bank_account_holder, payload.bank_iban_last4, payload.bank_swift_bic)) else None),
+        certification_reference=payload.certification_reference,
+        certification_expiry_date=payload.certification_expiry_date,
         notes=payload.notes,
         classification=payload.classification,
         contact_person=payload.contact_person,
@@ -468,7 +495,7 @@ def update_supplier(
         user,
         allowed_roles=SUPPLIER_WRITE_ROLES,
     )
-    supplier = get_supplier_or_404(db, company_id, supplier_id)
+    supplier = get_supplier_or_404(db, company_id, supplier_id, for_update=True)
 
     changes = payload.model_dump(exclude_unset=True)
     # Clients that round-trip the (masked) supplier representation
@@ -519,9 +546,25 @@ def update_supplier(
             detail="Supplier name cannot be null",
         )
 
+    if changes.get("default_currency"):
+        changes["default_currency"] = changes["default_currency"].upper()
+    if changes.get("bank_swift_bic"):
+        changes["bank_swift_bic"] = changes["bank_swift_bic"].upper()
+    bank_fields = {"bank_name", "bank_account_holder", "bank_iban_last4", "bank_swift_bic"}
+    bank_details_changed = any(
+        field in changes and getattr(supplier, field) != changes[field]
+        for field in bank_fields
+    )
     approval_change = changes.get("approval_status")
     for field, value in changes.items():
         setattr(supplier, field, value)
+    if bank_details_changed:
+        supplier.bank_details_updated_by = user.id
+        supplier.bank_details_updated_at = datetime.now(timezone.utc)
+        supplier.bank_verification_status = "unverified"
+        supplier.bank_reviewed_at = None
+        supplier.bank_reviewed_by = None
+        supplier.bank_verification_note = None
     if "status" in changes:
         supplier.is_active = supplier.status == "active"
     supplier.updated_by = user.id

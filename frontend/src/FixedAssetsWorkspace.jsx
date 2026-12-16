@@ -3,7 +3,7 @@ import {
   getFixedAssets, createFixedAsset, runDepreciation,
   getPayablesReceivables, getSupplierAdvancesOutstanding,
   getFixedAssetMaintenance, createFixedAssetMaintenance,
-  getFixedAssetDocuments, createFixedAssetDocument,
+  getFixedAssetDocuments, createFixedAssetDocument, getFixedAssetUsage, createFixedAssetUsage,
   fixedAssetAction, getProjectsDashboard, getFixedAssetEvents, getTelematicsProviders, getUpcomingFixedAssetMaintenance, getFixedAssetOperators,
 } from "./services/api";
 
@@ -24,7 +24,7 @@ const labels = {
     outstanding: "المتبقي", direction: "الاتجاه", error: "تعذر تنفيذ العملية",
     acquisition: "تاريخ الاقتناء", life: "العمر (شهر)", residual: "القيمة المتبقية",
     currency: "العملة", note: "قيود الإهلاك مسودات تُرحّل من دفتر الأستاذ العام",
-    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق", telemetryStatus: "حالة الاتصال", adapterStatus: "طبقة الموصلات جاهزة؛ لا يوجد مزود فعلي مسجل", liveUnavailable: "التتبع المباشر غير متاح حتى ربط جهاز ومزود معتمد", telemetrySource: "مصدر البيانات: لا توجد قراءات أجهزة حالية", documents: "مستندات الأصل", events: "سجل حركة المعدة", noEvents: "لا توجد حركات مسجلة", from: "من", to: "إلى", eventReason: "السبب", assignment: "تخصيص المعدة للمشروع", project: "المشروع", transferLocation: "الموقع الجديد", transferDate: "تاريخ النقل", transferReason: "سبب النقل", assignEquipment: "حفظ التخصيص", noProjects: "لا توجد مشاريع متاحة", operator: "المشغل المسؤول", noOperators: "لا يوجد مشغلون متاحون", selectOperator: "اختر المشغل", selectProject: "اختر المشروع", documentType: "نوع المستند", documentTitle: "عنوان المستند", documentReference: "مرجع المستند أو رابطه", addDocument: "إضافة مستند", noDocuments: "لا توجد مستندات مسجلة", totalAssets: "إجمالي الأصول والمعدات", assignedAssets: "معدات مرتبطة بمشاريع", locatedAssets: "معدات لها موقع مسجل", upcomingMaintenance: "الصيانة المجدولة القادمة", dueState: "حالة الاستحقاق", overdue: "متأخرة", upcoming: "قادمة", maintenanceStatus: "حالة الصيانة", scheduled: "مجدولة", completed: "مكتملة", cancelled: "ملغاة",
+    maintenance: "الصيانة", fuelUsage: "الوقود وساعات المحرك", engineStart: "قراءة العداد قبل التشغيل", engineEnd: "قراءة العداد بعد التشغيل", engineHours: "ساعات التشغيل", fuelQuantity: "كمية الوقود (لتر)", fuelUnitPrice: "سعر اللتر", fuelTotal: "تكلفة الوقود", usageDate: "تاريخ التشغيل", saveUsage: "حفظ سجل التشغيل", noUsage: "لا توجد سجلات تشغيل", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق", telemetryStatus: "حالة الاتصال", adapterStatus: "طبقة الموصلات جاهزة؛ لا يوجد مزود فعلي مسجل", liveUnavailable: "التتبع المباشر غير متاح حتى ربط جهاز ومزود معتمد", telemetrySource: "مصدر البيانات: لا توجد قراءات أجهزة حالية", documents: "مستندات الأصل", events: "سجل حركة المعدة", noEvents: "لا توجد حركات مسجلة", from: "من", to: "إلى", eventReason: "السبب", assignment: "تخصيص المعدة للمشروع", project: "المشروع", transferLocation: "الموقع الجديد", transferDate: "تاريخ النقل", transferReason: "سبب النقل", assignEquipment: "حفظ التخصيص", noProjects: "لا توجد مشاريع متاحة", operator: "المشغل المسؤول", noOperators: "لا يوجد مشغلون متاحون", selectOperator: "اختر المشغل", selectProject: "اختر المشروع", documentType: "نوع المستند", documentTitle: "عنوان المستند", documentReference: "مرجع المستند أو رابطه", addDocument: "إضافة مستند", noDocuments: "لا توجد مستندات مسجلة", totalAssets: "إجمالي الأصول والمعدات", assignedAssets: "معدات مرتبطة بمشاريع", locatedAssets: "معدات لها موقع مسجل", upcomingMaintenance: "الصيانة المجدولة القادمة", dueState: "حالة الاستحقاق", overdue: "متأخرة", upcoming: "قادمة", maintenanceStatus: "حالة الصيانة", scheduled: "مجدولة", completed: "مكتملة", cancelled: "ملغاة",
   },
   en: {
     title: "Fixed assets & payables", subtitle: "Asset register, depreciation, supplier advances and unified payables/receivables",
@@ -37,7 +37,7 @@ const labels = {
     outstanding: "Outstanding", direction: "Direction", error: "Could not complete the operation",
     acquisition: "Acquisition date", life: "Life (months)", residual: "Residual value",
     currency: "Currency", note: "Depreciation journals are drafts posted in General Ledger",
-    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close", telemetryStatus: "Connection status", adapterStatus: "Adapter framework is available; no live provider adapter is registered", liveUnavailable: "Live tracking is unavailable until a real device and provider are connected", telemetrySource: "Data source: no current device readings", documents: "Asset documents", events: "Equipment movement history", noEvents: "No movement history recorded", from: "From", to: "To", eventReason: "Reason", assignment: "Assign equipment to project", project: "Project", transferLocation: "New location", transferDate: "Transfer date", transferReason: "Transfer reason", assignEquipment: "Save assignment", noProjects: "No projects available", operator: "Responsible operator", noOperators: "No eligible operators", selectOperator: "Select operator", selectProject: "Select project", documentType: "Document type", documentTitle: "Document title", documentReference: "Document reference or URL", addDocument: "Add document", noDocuments: "No documents recorded", totalAssets: "Total assets & equipment", assignedAssets: "Equipment assigned to projects", locatedAssets: "Equipment with a recorded location", upcomingMaintenance: "Upcoming scheduled maintenance", dueState: "Due status", overdue: "Overdue", upcoming: "Upcoming", maintenanceStatus: "Maintenance status", scheduled: "Scheduled", completed: "Completed", cancelled: "Cancelled",
+    maintenance: "Maintenance", fuelUsage: "Fuel & engine hours", engineStart: "Engine meter start", engineEnd: "Engine meter end", engineHours: "Engine hours", fuelQuantity: "Fuel quantity (L)", fuelUnitPrice: "Price per litre", fuelTotal: "Fuel cost", usageDate: "Usage date", saveUsage: "Save usage record", noUsage: "No usage records", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close", telemetryStatus: "Connection status", adapterStatus: "Adapter framework is available; no live provider adapter is registered", liveUnavailable: "Live tracking is unavailable until a real device and provider are connected", telemetrySource: "Data source: no current device readings", documents: "Asset documents", events: "Equipment movement history", noEvents: "No movement history recorded", from: "From", to: "To", eventReason: "Reason", assignment: "Assign equipment to project", project: "Project", transferLocation: "New location", transferDate: "Transfer date", transferReason: "Transfer reason", assignEquipment: "Save assignment", noProjects: "No projects available", operator: "Responsible operator", noOperators: "No eligible operators", selectOperator: "Select operator", selectProject: "Select project", documentType: "Document type", documentTitle: "Document title", documentReference: "Document reference or URL", addDocument: "Add document", noDocuments: "No documents recorded", totalAssets: "Total assets & equipment", assignedAssets: "Equipment assigned to projects", locatedAssets: "Equipment with a recorded location", upcomingMaintenance: "Upcoming scheduled maintenance", dueState: "Due status", overdue: "Overdue", upcoming: "Upcoming", maintenanceStatus: "Maintenance status", scheduled: "Scheduled", completed: "Completed", cancelled: "Cancelled",
   },
   fr: {
     title: "Immobilisations et dettes", subtitle: "Registre des actifs, amortissement, avances fournisseurs et dettes/créances unifiées",
@@ -50,7 +50,7 @@ const labels = {
     outstanding: "En cours", direction: "Direction", error: "Opération impossible",
     acquisition: "Date d'acquisition", life: "Durée (mois)", residual: "Valeur résiduelle",
     currency: "Devise", note: "Les écritures d'amortissement sont des brouillons validés dans le grand livre",
-    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer", telemetryStatus: "État de connexion", adapterStatus: "La couche d’adaptateurs est prête ; aucun fournisseur réel n’est enregistré", liveUnavailable: "Le suivi en direct est indisponible tant qu’un appareil et un fournisseur réels ne sont pas connectés", telemetrySource: "Source des données : aucune mesure d’appareil actuelle", documents: "Documents de l’actif", events: "Historique des mouvements", noEvents: "Aucun mouvement enregistré", from: "De", to: "Vers", eventReason: "Motif", assignment: "Affecter l’équipement au projet", project: "Projet", transferLocation: "Nouvel emplacement", transferDate: "Date du transfert", transferReason: "Motif du transfert", assignEquipment: "Enregistrer l’affectation", noProjects: "Aucun projet disponible", operator: "Opérateur responsable", noOperators: "Aucun opérateur admissible", selectOperator: "Sélectionner un opérateur", selectProject: "Sélectionner un projet", documentType: "Type de document", documentTitle: "Titre du document", documentReference: "Référence ou URL du document", addDocument: "Ajouter un document", noDocuments: "Aucun document enregistré", totalAssets: "Total des actifs et équipements", assignedAssets: "Équipements affectés à des projets", locatedAssets: "Équipements avec emplacement enregistré", upcomingMaintenance: "Maintenance programmée à venir", dueState: "État d’échéance", overdue: "En retard", upcoming: "À venir", maintenanceStatus: "État de maintenance", scheduled: "Planifiée", completed: "Terminée", cancelled: "Annulée",
+    maintenance: "Maintenance", fuelUsage: "Carburant et heures moteur", engineStart: "Compteur moteur initial", engineEnd: "Compteur moteur final", engineHours: "Heures moteur", fuelQuantity: "Quantité de carburant (L)", fuelUnitPrice: "Prix par litre", fuelTotal: "Coût du carburant", usageDate: "Date d’utilisation", saveUsage: "Enregistrer l’utilisation", noUsage: "Aucun relevé d’utilisation", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer", telemetryStatus: "État de connexion", adapterStatus: "La couche d’adaptateurs est prête ; aucun fournisseur réel n’est enregistré", liveUnavailable: "Le suivi en direct est indisponible tant qu’un appareil et un fournisseur réels ne sont pas connectés", telemetrySource: "Source des données : aucune mesure d’appareil actuelle", documents: "Documents de l’actif", events: "Historique des mouvements", noEvents: "Aucun mouvement enregistré", from: "De", to: "Vers", eventReason: "Motif", assignment: "Affecter l’équipement au projet", project: "Projet", transferLocation: "Nouvel emplacement", transferDate: "Date du transfert", transferReason: "Motif du transfert", assignEquipment: "Enregistrer l’affectation", noProjects: "Aucun projet disponible", operator: "Opérateur responsable", noOperators: "Aucun opérateur admissible", selectOperator: "Sélectionner un opérateur", selectProject: "Sélectionner un projet", documentType: "Type de document", documentTitle: "Titre du document", documentReference: "Référence ou URL du document", addDocument: "Ajouter un document", noDocuments: "Aucun document enregistré", totalAssets: "Total des actifs et équipements", assignedAssets: "Équipements affectés à des projets", locatedAssets: "Équipements avec emplacement enregistré", upcomingMaintenance: "Maintenance programmée à venir", dueState: "État d’échéance", overdue: "En retard", upcoming: "À venir", maintenanceStatus: "État de maintenance", scheduled: "Planifiée", completed: "Terminée", cancelled: "Annulée",
   },
 };
 
@@ -67,6 +67,8 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   const [advances, setAdvances] = useState([]);
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [maintenanceRows, setMaintenanceRows] = useState([]);
+  const [usageRows, setUsageRows] = useState([]);
+  const [usageForm, setUsageForm] = useState({ usage_date: new Date().toISOString().slice(0, 10), engine_hours_start: "", engine_hours_end: "", fuel_quantity: "", fuel_unit_price: "", notes: "" });
   const [assetDocuments, setAssetDocuments] = useState([]);
   const [assetEvents, setAssetEvents] = useState([]);
   const [telematicsStatus, setTelematicsStatus] = useState(null);
@@ -109,16 +111,18 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
 
   useEffect(() => {
     let active = true;
-    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); setAssetDocuments([]); setAssetEvents([]); setTelematicsStatus(null); return undefined; }
+    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); setUsageRows([]); setAssetDocuments([]); setAssetEvents([]); setTelematicsStatus(null); return undefined; }
     Promise.all([
       getFixedAssetMaintenance(company.id, selectedAsset.id),
+      getFixedAssetUsage(company.id, selectedAsset.id),
       getFixedAssetDocuments(company.id, selectedAsset.id),
       getFixedAssetEvents(company.id, selectedAsset.id),
       getTelematicsProviders(company.id),
     ])
-      .then(([maintenance, documents, events, telemetry]) => {
+      .then(([maintenance, usage, documents, events, telemetry]) => {
         if (!active) return;
         setMaintenanceRows(Array.isArray(maintenance) ? maintenance : []);
+        setUsageRows(Array.isArray(usage) ? usage : []);
         setAssetDocuments(Array.isArray(documents) ? documents : []);
         setAssetEvents(Array.isArray(events) ? events : []);
         setTelematicsStatus(telemetry && typeof telemetry === "object" ? telemetry : null);
@@ -305,6 +309,60 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
                 </label>
                 <button type="submit" disabled={busy || (!assignmentForm.to_project_id && !assignmentForm.to_location.trim())}>{t.assignEquipment}</button>
               </form>
+            )}
+          </section>
+          <section style={{ display: "grid", gap: 8 }}>
+            <h4 style={{ margin: 0 }}>{t.fuelUsage}</h4>
+            {WRITE_ROLES.includes(userRole) && (
+              <form onSubmit={(event) => {
+                event.preventDefault();
+                run(async () => {
+                  await createFixedAssetUsage(company.id, selectedAsset.id, {
+                    usage_date: usageForm.usage_date,
+                    engine_hours_start: usageForm.engine_hours_start || null,
+                    engine_hours_end: usageForm.engine_hours_end || null,
+                    fuel_quantity: usageForm.fuel_quantity || null,
+                    fuel_unit_price: usageForm.fuel_unit_price || null,
+                    notes: usageForm.notes || null,
+                  });
+                  const rows = await getFixedAssetUsage(company.id, selectedAsset.id);
+                  setUsageRows(Array.isArray(rows) ? rows : []);
+                  setUsageForm({ usage_date: new Date().toISOString().slice(0, 10), engine_hours_start: "", engine_hours_end: "", fuel_quantity: "", fuel_unit_price: "", notes: "" });
+                });
+              }} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end" }}>
+                <label style={{ display: "grid", gap: 4 }}>{t.usageDate}
+                  <input required type="date" value={usageForm.usage_date} onChange={(e) => setUsageForm({ ...usageForm, usage_date: e.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>{t.engineStart}
+                  <input type="number" min="0" step="0.0001" value={usageForm.engine_hours_start} onChange={(e) => setUsageForm({ ...usageForm, engine_hours_start: e.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>{t.engineEnd}
+                  <input type="number" min="0" step="0.0001" value={usageForm.engine_hours_end} onChange={(e) => setUsageForm({ ...usageForm, engine_hours_end: e.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>{t.fuelQuantity}
+                  <input type="number" min="0.0001" step="0.0001" value={usageForm.fuel_quantity} onChange={(e) => setUsageForm({ ...usageForm, fuel_quantity: e.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>{t.fuelUnitPrice}
+                  <input type="number" min="0.0001" step="0.0001" value={usageForm.fuel_unit_price} onChange={(e) => setUsageForm({ ...usageForm, fuel_unit_price: e.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>{t.description}
+                  <input maxLength={2000} value={usageForm.notes} onChange={(e) => setUsageForm({ ...usageForm, notes: e.target.value })} />
+                </label>
+                <button type="submit" disabled={busy}>{t.saveUsage}</button>
+              </form>
+            )}
+            {usageRows.length === 0 ? <p>{t.noUsage}</p> : (
+              <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <thead><tr>{[t.usageDate, t.engineHours, t.fuelQuantity, t.fuelTotal, t.currency, t.telemetryStatus].map((h) => <th key={h} align="start" style={cell}>{h}</th>)}</tr></thead>
+                <tbody>{usageRows.map((row) => <tr key={row.id}>
+                  <td style={cell}>{row.usage_date}</td>
+                  <td style={cell}>{row.engine_hours_delta ?? "—"}</td>
+                  <td style={cell}>{row.fuel_quantity ?? "—"}</td>
+                  <td style={cell}>{row.fuel_total_cost ?? "—"}</td>
+                  <td style={cell}>{row.currency}</td>
+                  <td style={cell}>{row.source === "device" ? row.provider_code || "device" : "manual"}</td>
+                </tr>)}</tbody>
+              </table></div>
             )}
           </section>
           <section style={{ display: "grid", gap: 8 }}>

@@ -68,3 +68,8 @@ Implemented on the feature branch:
 - Manual PO responses and audit snapshots expose the typed project ID.
 - Project cost summary now aggregates manual PO commitments and posted manual receipt merchandise values alongside award-generated POs, grouped by currency. These remain commitment/receipt measures, not final accounting actuals.
 - Added regression tests for valid linkage, cross-company project rejection, and closed-project rejection. CI must confirm these tests before the change is considered verified.
+
+- Added project detail/update and lifecycle APIs, with status changes restricted to company administrators/procurement managers; closed projects can only be explicitly reopened to active/on-hold by those roles.
+- Added project team role/deactivation API with a guard preventing removal/demotion of the last active project manager.
+- Added edit and team-removal controls to the Projects workspace; project managers can edit details but lifecycle status control is reserved for company administrators/procurement managers.
+- Manual PO editor now offers a linked-project selector while preserving the legacy free-text project label path.

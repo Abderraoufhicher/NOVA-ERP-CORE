@@ -54,6 +54,12 @@ class ManualPurchaseOrder(Base):
             name="fk_manual_po_company_supplier",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["procurement_projects.company_id", "procurement_projects.id"],
+            name="fk_manual_po_company_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -69,6 +75,7 @@ class ManualPurchaseOrder(Base):
     )
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
 
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
     project_name: Mapped[str | None] = mapped_column(String(250))
     cost_center: Mapped[str | None] = mapped_column(String(120))
 
@@ -196,6 +203,7 @@ class ManualPurchaseOrderItemCreate(BaseModel):
 class ManualPurchaseOrderCreate(BaseModel):
     supplier_id: str = Field(min_length=1, max_length=36)
     currency: str = Field(default="AED", min_length=3, max_length=3)
+    project_id: str | None = Field(default=None, max_length=36)
     project_name: str | None = Field(default=None, max_length=250)
     cost_center: str | None = Field(default=None, max_length=120)
 
@@ -261,6 +269,25 @@ class CancelManualPurchaseOrderRequest(BaseModel):
         return value
 
 
+def resolve_manual_po_project(db: Session, company_id: str, project_id: str | None):
+    if not project_id:
+        return None
+    # Local import avoids coupling the Projects router to this module.
+    from app.procurement.projects import Project
+
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.company_id == company_id,
+        ).with_for_update()
+    )
+    if project is None:
+        raise HTTPException(404, "Project not found in this company")
+    if project.status in ("completed", "cancelled"):
+        raise HTTPException(409, "Closed projects cannot receive new purchase orders")
+    return project
+
+
 def require_po_role(
     db: Session,
     company_id: str,
@@ -308,6 +335,7 @@ def order_state(order: ManualPurchaseOrder) -> dict:
         "status": order.status,
         "total_amount": str(order.total_amount),
         "currency": order.currency,
+        "project_id": order.project_id,
         "project_name": order.project_name,
         "cost_center": order.cost_center,
         "cancellation_reason": order.cancellation_reason,
@@ -404,6 +432,8 @@ def create_manual_purchase_order(
                 )
             catalog_items_by_id[line.catalog_item_id] = catalog_item
 
+    project = resolve_manual_po_project(db, company_id, payload.project_id)
+
     supplier = db.scalar(
         select(ProcurementSupplier).where(
             ProcurementSupplier.id == payload.supplier_id,
@@ -453,7 +483,8 @@ def create_manual_purchase_order(
         po_number=po_number,
         status="draft",
         currency=payload.currency,
-        project_name=payload.project_name,
+        project_id=project.id if project else None,
+        project_name=project.name if project else payload.project_name,
         cost_center=payload.cost_center,
         subtotal=subtotal,
         tax_amount=tax,

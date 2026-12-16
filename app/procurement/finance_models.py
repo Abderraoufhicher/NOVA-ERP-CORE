@@ -447,6 +447,83 @@ class FixedAssetMaintenance(Base):
         DateTime(timezone=True), default=_now, nullable=False)
 
 
+class FixedAssetUsageRecord(Base):
+    """Fuel and engine-hour evidence for one equipment operating session."""
+
+    __tablename__ = "fixed_asset_usage_records"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id",
+                         name="uq_fixed_asset_usage_company_id"),
+        UniqueConstraint("company_id", "project_expense_id",
+                         name="uq_fixed_asset_usage_project_expense"),
+        ForeignKeyConstraint(
+            ["company_id", "asset_id"],
+            ["fixed_assets.company_id", "fixed_assets.id"],
+            name="fk_fixed_asset_usage_company_asset", ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "project_id"],
+            ["projects.company_id", "projects.id"],
+            name="fk_fixed_asset_usage_company_project", ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "project_expense_id"],
+            ["project_expenses.company_id", "project_expenses.id"],
+            name="fk_fixed_asset_usage_company_expense", ondelete="RESTRICT"),
+        CheckConstraint(
+            "source IN ('manual','device')",
+            name="ck_fixed_asset_usage_source"),
+        CheckConstraint(
+            "(engine_hours_start IS NULL AND engine_hours_end IS NULL) OR "
+            "(engine_hours_start >= 0 AND engine_hours_end >= engine_hours_start)",
+            name="ck_fixed_asset_usage_engine_hours"),
+        CheckConstraint(
+            "fuel_quantity IS NULL OR fuel_quantity > 0",
+            name="ck_fixed_asset_usage_fuel_quantity"),
+        CheckConstraint(
+            "fuel_unit_price IS NULL OR fuel_unit_price >= 0",
+            name="ck_fixed_asset_usage_fuel_unit_price"),
+        CheckConstraint(
+            "fuel_total_cost IS NULL OR fuel_total_cost >= 0",
+            name="ck_fixed_asset_usage_fuel_total_cost"),
+        CheckConstraint(
+            "fuel_quantity IS NOT NULL OR "
+            "(engine_hours_start IS NOT NULL AND engine_hours_end IS NOT NULL)",
+            name="ck_fixed_asset_usage_has_measurement"),
+        Index("ix_fixed_asset_usage_company_asset_date",
+              "company_id", "asset_id", "usage_date"),
+        Index("ix_fixed_asset_usage_company_project_date",
+              "company_id", "project_id", "usage_date"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_id)
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False, index=True)
+    asset_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    usage_date: Mapped[date] = mapped_column(Date, nullable=False)
+    engine_hours_start: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    engine_hours_end: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    fuel_quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    fuel_unit_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    fuel_total_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    source: Mapped[str] = mapped_column(
+        String(12), default="manual", server_default="manual", nullable=False)
+    provider_code: Mapped[str | None] = mapped_column(String(80))
+    device_id: Mapped[str | None] = mapped_column(String(120))
+    project_expense_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    notes: Mapped[str | None] = mapped_column(Text)
+    recorded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, nullable=False)
+
+    @property
+    def engine_hours_delta(self) -> Decimal | None:
+        if self.engine_hours_start is None or self.engine_hours_end is None:
+            return None
+        return Decimal(str(self.engine_hours_end)) - Decimal(str(self.engine_hours_start))
+
+
 class FixedAssetDocument(Base):
     """Document reference (invoice scan, warranty, title...) for an asset."""
 

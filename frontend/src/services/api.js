@@ -525,6 +525,10 @@ export async function getProjects(companyId) {
   return request(`/procurement/companies/${encodeURIComponent(companyId)}/projects`);
 }
 
+export async function getPurchaseOrderProjects(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/projects/purchase-order-options`);
+}
+
 export async function createProject(companyId, data) {
   return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/projects`, {
     code: data.code?.trim() || null,

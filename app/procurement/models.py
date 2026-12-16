@@ -465,6 +465,7 @@ class PurchaseRequest(Base):
     )
     # Enterprise batch 4: structured project link (no backfill).
     project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    project_name: Mapped[str | None] = mapped_column(String(200))
     department: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
     priority: Mapped[str] = mapped_column(

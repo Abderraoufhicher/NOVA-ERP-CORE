@@ -861,6 +861,10 @@ class ProcurementQuotationItem(Base):
             "rfq_id", "id",
             name="uq_procurement_quotation_item_rfq_id",
         ),
+        UniqueConstraint(
+            "rfq_id", "quotation_id", "id",
+            name="uq_procurement_quotation_item_rfq_quotation_id",
+        ),
         ForeignKeyConstraint(
             ["quotation_id", "rfq_id"],
             ["procurement_quotations.id", "procurement_quotations.rfq_id"],
@@ -917,7 +921,6 @@ class SupplierCategory(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
@@ -942,7 +945,6 @@ class SupplierCategoryLink(Base):
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
     supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     category_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
 
 
 class RFQAgentRun(Base):
@@ -997,25 +999,6 @@ class AgentInstructionProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
 
-class ProcurementScoringProfile(Base):
-    """Company-scoped reusable quotation evaluation weights."""
-
-    __tablename__ = "procurement_scoring_profiles"
-    __table_args__ = (
-        UniqueConstraint("company_id", "name", name="uq_proc_scoring_profile_company_name"),
-        UniqueConstraint("company_id", "id", name="uq_proc_scoring_profile_company_id"),
-    )
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
-    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    weights: Mapped[dict] = mapped_column(JSON, nullable=False)
-    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
-
-
 class ProcurementApprovalPolicy(Base):
     """Company-scoped, ordered approval rules for purchase requests."""
 
@@ -1037,10 +1020,7 @@ class ProcurementApprovalPolicy(Base):
     priority: Mapped[int] = mapped_column(default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-
-
-class PurchaseRequestApprovalStep(Base):
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)class PurchaseRequestApprovalStep(Base):
     """Immutable per-request approval route and its decision audit."""
 
     __tablename__ = "purchase_request_approval_steps"

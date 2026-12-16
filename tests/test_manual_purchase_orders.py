@@ -19,6 +19,7 @@ from app.procurement.models import (
     CompanyMembership,
     ProcurementSupplier,
 )
+from app.procurement.projects import Project
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine
 from app.procurement.accounts import (
@@ -99,6 +100,17 @@ def procurement_db():
         db.add_all([manager, buyer, company])
         db.flush()
 
+        project = Project(
+            company_id=company.id,
+            code="PRJ-TEST",
+            name="Test Construction Project",
+            status="active",
+            currency="AED",
+            created_by=manager.id,
+        )
+        db.add(project)
+        db.flush()
+
         db.add_all([
             CompanyMembership(
                 company_id=company.id,
@@ -129,15 +141,17 @@ def procurement_db():
             "buyer": buyer,
             "company": company,
             "supplier": supplier,
+            "project": project,
         }
 
     Base.metadata.drop_all(engine)
     engine.dispose()
 
 
-def create_payload(supplier_id):
+def create_payload(supplier_id, project_id=None):
     return ManualPurchaseOrderCreate(
         supplier_id=supplier_id,
+        project_id=project_id,
         currency="AED",
         project_name="Test Construction Project",
         cost_center="CC-100",
@@ -1580,3 +1594,64 @@ def test_manual_po_quality_rejection_only_posts_accepted_quantity_and_tracks_col
     assert collected["return_status"] == "collected"
     assert collected["status_updated_by"] == context["manager"].id
     assert db.get(ProcurementReceiptInspection, inspection.id).return_status == "collected"
+
+
+
+def test_manual_purchase_order_can_link_tenant_project_and_snapshot_name(procurement_db):
+    context = procurement_db
+    payload = create_payload(context["supplier"].id, context["project"].id)
+
+    created = create_manual_purchase_order(
+        company_id=context["company"].id,
+        payload=payload,
+        user=context["manager"],
+        db=context["db"],
+    )
+
+    saved = context["db"].get(ManualPurchaseOrder, created["id"])
+    assert saved.project_id == context["project"].id
+    assert saved.project_name == context["project"].name
+    assert created["project_id"] == context["project"].id
+
+
+def test_manual_purchase_order_rejects_project_from_another_company(procurement_db):
+    context = procurement_db
+    other_company = Company(name="Other Company", country="AE", currency="AED")
+    context["db"].add(other_company)
+    context["db"].flush()
+    foreign_project = Project(
+        company_id=other_company.id,
+        code="FOREIGN",
+        name="Foreign project",
+        status="active",
+        currency="AED",
+        created_by=context["manager"].id,
+    )
+    context["db"].add(foreign_project)
+    context["db"].commit()
+
+    payload = create_payload(context["supplier"].id, foreign_project.id)
+    with pytest.raises(HTTPException) as error:
+        create_manual_purchase_order(
+            company_id=context["company"].id,
+            payload=payload,
+            user=context["manager"],
+            db=context["db"],
+        )
+    assert error.value.status_code == 404
+
+
+def test_manual_purchase_order_rejects_closed_project(procurement_db):
+    context = procurement_db
+    context["project"].status = "completed"
+    context["db"].commit()
+    payload = create_payload(context["supplier"].id, context["project"].id)
+
+    with pytest.raises(HTTPException) as error:
+        create_manual_purchase_order(
+            company_id=context["company"].id,
+            payload=payload,
+            user=context["manager"],
+            db=context["db"],
+        )
+    assert error.value.status_code == 409

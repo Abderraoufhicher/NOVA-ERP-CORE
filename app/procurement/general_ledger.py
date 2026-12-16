@@ -674,7 +674,7 @@ def _create_entry(company_id: str, payload: JournalEntryCreate, user: User, db: 
         "supplier_advance_application", "fixed_asset_depreciation",
         "fixed_asset_disposal", "fixed_asset_impairment",
         "fixed_asset_acquisition", "ar_invoice", "ar_payment",
-        "ar_credit_note", "reversal", "payroll_run", "expense_claim",
+        "ar_credit_note", "supplier_credit_note", "reversal", "payroll_run", "expense_claim",
         "opening_balance", "opening_balance_batch", "inventory_cost",
         "year_end_close", "bank_fx_revaluation",
     ):

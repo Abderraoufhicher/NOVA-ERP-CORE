@@ -58,3 +58,13 @@ The following gaps were confirmed by inspecting the API models and the current P
 - Self-hosted container build: still in progress at the latest check; not yet confirmed.
 
 PR #68 remains a draft and is not merged. No deployment or paid service was started.
+
+
+## Manual purchase-order project linkage — 2026-12-16
+
+Implemented on the feature branch:
+- Added nullable tenant-safe `project_id` to manual purchase orders with migration `prj20261216d`; legacy text-only `project_name` rows are preserved and are not guessed/backfilled.
+- Manual PO create and draft-update flows validate the project belongs to the same company and reject completed/cancelled projects. When linked, the project name is snapshotted from the project record.
+- Manual PO responses and audit snapshots expose the typed project ID.
+- Project cost summary now aggregates manual PO commitments and posted manual receipt merchandise values alongside award-generated POs, grouped by currency. These remain commitment/receipt measures, not final accounting actuals.
+- Added regression tests for valid linkage, cross-company project rejection, and closed-project rejection. CI must confirm these tests before the change is considered verified.

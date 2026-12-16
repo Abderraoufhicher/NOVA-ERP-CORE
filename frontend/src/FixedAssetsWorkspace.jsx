@@ -4,7 +4,7 @@ import {
   getPayablesReceivables, getSupplierAdvancesOutstanding,
   getFixedAssetMaintenance, createFixedAssetMaintenance,
   getFixedAssetDocuments, createFixedAssetDocument,
-  fixedAssetAction, getProjects, getFixedAssetEvents,
+  fixedAssetAction, getProjectsDashboard, getFixedAssetEvents,
 } from "./services/api";
 
 // Enterprise batch 5 (minimal): fixed-asset register (cost,
@@ -85,12 +85,12 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
         getFixedAssets(company.id),
         getPayablesReceivables(company.id).catch(() => ({ items: [] })),
         getSupplierAdvancesOutstanding(company.id).catch(() => ({ advances: [] })),
-        getProjects(company.id).catch(() => []),
+        getProjectsDashboard(company.id).catch(() => ({ projects: [] })),
       ]);
       setAssets(assetData?.assets || []);
       setPayables(payableData?.items || []);
       setAdvances(advanceData?.advances || []);
-      setProjects(Array.isArray(projectData) ? projectData : []);
+      setProjects(Array.isArray(projectData?.projects) ? projectData.projects : []);
     } catch (err) {
       setError(err.message || t.error);
     } finally {

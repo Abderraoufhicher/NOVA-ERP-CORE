@@ -82,3 +82,14 @@ Implemented on the feature branch:
 - Migration safety passed on commit `3aa719fb119acf8607b7b94a6e94d01ad511ab9b`.
 - Latest frontend build passed on commit `1a0a87520e376081fcb905264b52056968d7b797`.
 - Python tests, migration safety and self-hosted container build were still running on the latest commit at the time of this update; final conclusions are not yet available.
+
+
+## Confirmed CI results for integrated Projects/Manual PO implementation
+
+On commit `3448e9e11094df4205913bd34318986eee16024f`, all four core checks completed successfully:
+- Python test suite: success.
+- Migration upgrade/rollback safety: success.
+- React frontend build: success.
+- Self-hosted container build: success.
+
+The subsequent change `8a72d838d2c35299dbff9f50a01a7016b9b20b7c` normalizes project cost summary amounts to four decimal places. Its frontend build passed; Python tests, migration safety and container build were still running when this note was written. The final branch head must pass these checks before the work is marked fully verified.

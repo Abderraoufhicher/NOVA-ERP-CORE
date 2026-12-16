@@ -18,7 +18,7 @@ Reviewed the supplier cheque-request lifecycle in `app/procurement/accounts.py`,
 ## Remaining lifecycle and reconciliation gaps
 
 - There is no dedicated cancellation/void, stop-payment, or bounced-cheque workflow after issuance.
-- The cheque number is not protected by a company-scoped database uniqueness constraint.
+- The company-scoped cheque-number uniqueness constraint is enforced by `uq_cheque_request_company_cheque_number`. The migration normalizes historical values and stops safely if duplicate normalized numbers already exist; those records must be reconciled before migration can proceed.
 - The cheque request is not directly linked to the eventual `AccountsInstallmentPayment` record or its supplier-payment journal.
 - Bank-statement matching currently matches posted journal lines by account, currency, date, direction, and amount; it does not automatically identify a cheque request by cheque number or external reference.
 - The bank reconciliation workflow therefore remains a separate step and requires the user to select the correct posted supplier-payment journal line.
@@ -27,4 +27,4 @@ These gaps must not be bypassed by posting directly to the AP control account or
 
 ## Verification boundary
 
-The source files were reviewed on the working branch. The latest external CircleCI workflow reported failure, but the GitLab status does not expose the failing job log. Automated test results are therefore unverified. No migrations, production database changes, or deployments were run.
+The source files and cheque workflow were reviewed on the NOVA GitHub working branch. On commit `7ee892285cf3049e290ad1821a98ab32c201f4cf`, the frontend build, Python automated tests, migration-safety checks, and self-hosted container build all completed successfully. Subsequent role-aware UI and validation changes are being revalidated by the current GitHub Actions runs; their final results must be checked before this branch is considered verified. No production database migrations or deployments were run.

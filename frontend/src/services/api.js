@@ -1876,3 +1876,17 @@ export async function updateProject(companyId, projectId, payload) {
   return patchJson(projectsPath(companyId, `/${encodeURIComponent(projectId)}`), payload);
 }
 
+
+
+// ELECTRONIC INVOICING — company-scoped mode configuration
+const eInvoicingPath = (companyId, suffix = "") => `/procurement/companies/${encodeURIComponent(companyId)}/e-invoicing${suffix}`;
+export async function getEInvoicingSettings(companyId) {
+  return request(eInvoicingPath(companyId, "/settings"));
+}
+export async function updateEInvoicingSettings(companyId, payload) {
+  return request(eInvoicingPath(companyId, "/settings"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}

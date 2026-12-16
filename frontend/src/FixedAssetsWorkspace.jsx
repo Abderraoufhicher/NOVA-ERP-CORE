@@ -4,7 +4,7 @@ import {
   getPayablesReceivables, getSupplierAdvancesOutstanding,
   getFixedAssetMaintenance, createFixedAssetMaintenance,
   getFixedAssetDocuments, createFixedAssetDocument,
-  fixedAssetAction, getProjects,
+  fixedAssetAction, getProjects, getFixedAssetEvents,
 } from "./services/api";
 
 // Enterprise batch 5 (minimal): fixed-asset register (cost,
@@ -24,7 +24,7 @@ const labels = {
     outstanding: "المتبقي", direction: "الاتجاه", error: "تعذر تنفيذ العملية",
     acquisition: "تاريخ الاقتناء", life: "العمر (شهر)", residual: "القيمة المتبقية",
     currency: "العملة", note: "قيود الإهلاك مسودات تُرحّل من دفتر الأستاذ العام",
-    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق", telemetryStatus: "حالة الاتصال", adapterStatus: "طبقة الموصلات جاهزة؛ لا يوجد مزود فعلي مسجل", liveUnavailable: "التتبع المباشر غير متاح حتى ربط جهاز ومزود معتمد", telemetrySource: "مصدر البيانات: لا توجد قراءات أجهزة حالية", documents: "مستندات الأصل", assignment: "تخصيص المعدة للمشروع", project: "المشروع", transferLocation: "الموقع الجديد", transferDate: "تاريخ النقل", transferReason: "سبب النقل", assignEquipment: "حفظ التخصيص", noProjects: "لا توجد مشاريع متاحة", documentType: "نوع المستند", documentTitle: "عنوان المستند", documentReference: "مرجع المستند أو رابطه", addDocument: "إضافة مستند", noDocuments: "لا توجد مستندات مسجلة",
+    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق", telemetryStatus: "حالة الاتصال", adapterStatus: "طبقة الموصلات جاهزة؛ لا يوجد مزود فعلي مسجل", liveUnavailable: "التتبع المباشر غير متاح حتى ربط جهاز ومزود معتمد", telemetrySource: "مصدر البيانات: لا توجد قراءات أجهزة حالية", documents: "مستندات الأصل", events: "سجل حركة المعدة", from: "من", to: "إلى", eventReason: "السبب", assignment: "تخصيص المعدة للمشروع", project: "المشروع", transferLocation: "الموقع الجديد", transferDate: "تاريخ النقل", transferReason: "سبب النقل", assignEquipment: "حفظ التخصيص", noProjects: "لا توجد مشاريع متاحة", documentType: "نوع المستند", documentTitle: "عنوان المستند", documentReference: "مرجع المستند أو رابطه", addDocument: "إضافة مستند", noDocuments: "لا توجد مستندات مسجلة",
   },
   en: {
     title: "Fixed assets & payables", subtitle: "Asset register, depreciation, supplier advances and unified payables/receivables",
@@ -37,7 +37,7 @@ const labels = {
     outstanding: "Outstanding", direction: "Direction", error: "Could not complete the operation",
     acquisition: "Acquisition date", life: "Life (months)", residual: "Residual value",
     currency: "Currency", note: "Depreciation journals are drafts posted in General Ledger",
-    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close", telemetryStatus: "Connection status", adapterStatus: "Adapter framework is available; no live provider adapter is registered", liveUnavailable: "Live tracking is unavailable until a real device and provider are connected", telemetrySource: "Data source: no current device readings", documents: "Asset documents", assignment: "Assign equipment to project", project: "Project", transferLocation: "New location", transferDate: "Transfer date", transferReason: "Transfer reason", assignEquipment: "Save assignment", noProjects: "No projects available", documentType: "Document type", documentTitle: "Document title", documentReference: "Document reference or URL", addDocument: "Add document", noDocuments: "No documents recorded",
+    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close", telemetryStatus: "Connection status", adapterStatus: "Adapter framework is available; no live provider adapter is registered", liveUnavailable: "Live tracking is unavailable until a real device and provider are connected", telemetrySource: "Data source: no current device readings", documents: "Asset documents", events: "Equipment movement history", from: "From", to: "To", eventReason: "Reason", assignment: "Assign equipment to project", project: "Project", transferLocation: "New location", transferDate: "Transfer date", transferReason: "Transfer reason", assignEquipment: "Save assignment", noProjects: "No projects available", documentType: "Document type", documentTitle: "Document title", documentReference: "Document reference or URL", addDocument: "Add document", noDocuments: "No documents recorded",
   },
   fr: {
     title: "Immobilisations et dettes", subtitle: "Registre des actifs, amortissement, avances fournisseurs et dettes/créances unifiées",
@@ -50,7 +50,7 @@ const labels = {
     outstanding: "En cours", direction: "Direction", error: "Opération impossible",
     acquisition: "Date d'acquisition", life: "Durée (mois)", residual: "Valeur résiduelle",
     currency: "Devise", note: "Les écritures d'amortissement sont des brouillons validés dans le grand livre",
-    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer", telemetryStatus: "État de connexion", adapterStatus: "La couche d’adaptateurs est prête ; aucun fournisseur réel n’est enregistré", liveUnavailable: "Le suivi en direct est indisponible tant qu’un appareil et un fournisseur réels ne sont pas connectés", telemetrySource: "Source des données : aucune mesure d’appareil actuelle", documents: "Documents de l’actif", assignment: "Affecter l’équipement au projet", project: "Projet", transferLocation: "Nouvel emplacement", transferDate: "Date du transfert", transferReason: "Motif du transfert", assignEquipment: "Enregistrer l’affectation", noProjects: "Aucun projet disponible", documentType: "Type de document", documentTitle: "Titre du document", documentReference: "Référence ou URL du document", addDocument: "Ajouter un document", noDocuments: "Aucun document enregistré",
+    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer", telemetryStatus: "État de connexion", adapterStatus: "La couche d’adaptateurs est prête ; aucun fournisseur réel n’est enregistré", liveUnavailable: "Le suivi en direct est indisponible tant qu’un appareil et un fournisseur réels ne sont pas connectés", telemetrySource: "Source des données : aucune mesure d’appareil actuelle", documents: "Documents de l’actif", events: "Historique des mouvements", from: "De", to: "Vers", eventReason: "Motif", assignment: "Affecter l’équipement au projet", project: "Projet", transferLocation: "Nouvel emplacement", transferDate: "Date du transfert", transferReason: "Motif du transfert", assignEquipment: "Enregistrer l’affectation", noProjects: "Aucun projet disponible", documentType: "Type de document", documentTitle: "Titre du document", documentReference: "Référence ou URL du document", addDocument: "Ajouter un document", noDocuments: "Aucun document enregistré",
   },
 };
 
@@ -66,6 +66,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [maintenanceRows, setMaintenanceRows] = useState([]);
   const [assetDocuments, setAssetDocuments] = useState([]);
+  const [assetEvents, setAssetEvents] = useState([]);
   const [documentForm, setDocumentForm] = useState({ document_type: "warranty", title: "", reference: "" });
   const [maintenanceForm, setMaintenanceForm] = useState({ maintenance_date: new Date().toISOString().slice(0, 10), description: "", cost: "0", status: "completed", next_due_date: "" });
   const [busy, setBusy] = useState(false);
@@ -101,15 +102,17 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
 
   useEffect(() => {
     let active = true;
-    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); setAssetDocuments([]); return undefined; }
+    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); setAssetDocuments([]); setAssetEvents([]); return undefined; }
     Promise.all([
       getFixedAssetMaintenance(company.id, selectedAsset.id),
       getFixedAssetDocuments(company.id, selectedAsset.id),
+      getFixedAssetEvents(company.id, selectedAsset.id),
     ])
-      .then(([maintenance, documents]) => {
+      .then(([maintenance, documents, events]) => {
         if (!active) return;
         setMaintenanceRows(Array.isArray(maintenance) ? maintenance : []);
         setAssetDocuments(Array.isArray(documents) ? documents : []);
+        setAssetEvents(Array.isArray(events) ? events : []);
       })
       .catch((err) => { if (active) setError(err.message || t.error); });
     return () => { active = false; };
@@ -257,6 +260,19 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
                 </label>
                 <button type="submit" disabled={busy || (!assignmentForm.to_project_id && !assignmentForm.to_location.trim())}>{t.assignEquipment}</button>
               </form>
+            )}
+          </section>
+          <section style={{ display: "grid", gap: 8 }}>
+            <h4 style={{ margin: 0 }}>{t.events}</h4>
+            {assetEvents.length === 0 ? <p>{t.noMaintenance}</p> : (
+              <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <thead><tr>{[t.transferDate, t.from, t.to, t.eventReason].map((heading) => <th key={heading} align="start" style={cell}>{heading}</th>)}</tr></thead>
+                <tbody>{assetEvents.map((event) => {
+                  const fromProject = projects.find((project) => project.id === event.from_project_id)?.name || event.from_project_id || "—";
+                  const toProject = projects.find((project) => project.id === event.to_project_id)?.name || event.to_project_id || "—";
+                  return <tr key={event.id}><td style={cell}>{event.event_date}</td><td style={cell}>{event.from_location || fromProject}</td><td style={cell}>{event.to_location || toProject}</td><td style={cell}>{event.reason || event.event_type}</td></tr>;
+                })}</tbody>
+              </table></div>
             )}
           </section>
           <section style={{ display: "grid", gap: 8 }}>

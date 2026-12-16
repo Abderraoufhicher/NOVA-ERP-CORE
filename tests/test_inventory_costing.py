@@ -17,6 +17,7 @@ from app.procurement import inventory
 from app.procurement import inventory_costing
 from app.procurement import inventory_operations, inventory_tracking, inventory_adjustments
 from app.procurement.inventory_models import (
+    ProcurementReceiptInspection,
     InventoryBin,
     InventoryBalance,
     InventoryItem,
@@ -1070,3 +1071,22 @@ def test_receipt_supplier_delivery_note_is_trimmed_and_blank_becomes_null():
     assert inventory.ReceiptCreate(
         **base, supplier_delivery_note="   "
     ).supplier_delivery_note is None
+
+def test_receipt_inspection_requires_exactly_one_tenant_scoped_po_source():
+    checks = {
+        constraint.name for constraint in ProcurementReceiptInspection.__table__.constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    assert "ck_proc_receipt_inspection_exactly_one_po_source" in checks
+    assert ProcurementReceiptInspection.__table__.c.purchase_order_id.nullable is True
+    assert ProcurementReceiptInspection.__table__.c.purchase_order_item_id.nullable is True
+    assert ProcurementReceiptInspection.__table__.c.manual_purchase_order_id.nullable is True
+    assert ProcurementReceiptInspection.__table__.c.manual_purchase_order_item_id.nullable is True
+    unique_constraints = {
+        constraint.name: tuple(constraint.columns.keys())
+        for constraint in ProcurementReceiptInspection.__table__.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert unique_constraints["uq_proc_receipt_inspection_manual_receipt_line"] == (
+        "company_id", "manual_receipt_id", "manual_purchase_order_item_id"
+    )

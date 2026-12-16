@@ -703,7 +703,7 @@ def test_migration_head_and_rls_inventory():
         "docs/staging-operator-diagnostics.sql").read_text()
     for table in FINANCE_TABLES:
         assert diagnostics.count(f"('{table}')") == 5, table
-    assert "195" in diagnostics
+    assert "200" in diagnostics
     # Single migration head.
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -711,4 +711,4 @@ def test_migration_head_and_rls_inventory():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "pm20261215d"]
+        "rqi20261215b"]

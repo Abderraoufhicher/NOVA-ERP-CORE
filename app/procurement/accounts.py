@@ -63,6 +63,16 @@ def _attachment_content_disposition(value: str | None) -> str:
     fallback = re.sub(r"[^A-Za-z0-9._ -]", "_", fallback).strip(" .") or "attachment"
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
 
+
+def _is_cheque_number_unique_violation(exc: IntegrityError) -> bool:
+    constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+    sqlite_duplicate = (
+        "unique constraint failed: accounts_cheque_requests.company_id, accounts_cheque_requests.cheque_number"
+        in str(exc.orig).lower()
+    )
+    return constraint_name == "uq_cheque_request_company_cheque_number" or sqlite_duplicate
+
+
 MAX_FILE_SIZE = 10 * 1024 * 1024
 # Enterprise batch 5: finance_manager operates/approves finance and
 # may prepare/post GL journals; general_manager reads and approves.
@@ -684,15 +694,18 @@ def _refresh_invoice_line_match(
 def _refresh_match(db: Session, row: AccountsInvoice) -> None:
     """Reconcile supplier, PO, cumulative billing and (for award POs) posted GRNs."""
     if row.purchase_order_id:
+        # Serialize cumulative invoice matching, including concurrent uploads, for this PO.
         po = db.scalar(select(PurchaseOrder).where(
             PurchaseOrder.id == row.purchase_order_id,
             PurchaseOrder.company_id == row.company_id,
-        ))
+        ).with_for_update())
     elif row.manual_purchase_order_id:
+        # Use the same PO-level lock for manual orders so concurrent uploads and
+        # rematches cannot both pass against a stale cumulative invoice total.
         po = db.scalar(select(ManualPurchaseOrder).where(
             ManualPurchaseOrder.id == row.manual_purchase_order_id,
             ManualPurchaseOrder.company_id == row.company_id,
-        ))
+        ).with_for_update())
     else:
         row.match_status = "exception"
         row.match_notes = "Invoice is not linked to a purchase order"
@@ -719,7 +732,12 @@ def _refresh_match(db: Session, row: AccountsInvoice) -> None:
         if row.purchase_order_id
         else AccountsInvoice.manual_purchase_order_id == row.manual_purchase_order_id
     )
-    billed_total = db.scalar(select(func.coalesce(func.sum(AccountsInvoice.total_amount), 0)).where(
+    # Compare gross supplier invoice value with the PO ceiling. total_amount is
+    # the net payable after withholding, so summing it can understate committed
+    # procurement cost and allow gross invoices to exceed the PO total.
+    billed_total = db.scalar(select(func.coalesce(
+        func.sum(AccountsInvoice.subtotal + AccountsInvoice.tax_amount), 0
+    )).where(
         AccountsInvoice.company_id == row.company_id,
         po_filter,
         AccountsInvoice.status.notin_(("rejected", "reversed")),
@@ -1252,7 +1270,7 @@ async def upload_invoice(
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
                 raise HTTPException(422, "Invoice line details are not valid JSON") from exc
             _persist_invoice_lines(db, company_id, row, parsed_lines)
-            _refresh_match(db, row)
+        _refresh_match(db, row)
         db.commit()
     except Exception:
         db.rollback()
@@ -2676,13 +2694,29 @@ def prepare_installment_ledger_payment(
 ):
     """Prepare a draft payment journal for an externally paid installment awaiting ledger posting."""
     _member(db, company_id, user, MANAGER_ROLES)
+    # Keep the same lock order as invoice reversal and payment recording:
+    # posted supplier-invoice journal -> invoice -> installment. Locking the
+    # invoice first here can deadlock with reversal, or let a payment journal
+    # race past reversal's source-payment checks.
+    invoice_probe = db.scalar(select(AccountsInvoice).where(
+        AccountsInvoice.id == invoice_id,
+        AccountsInvoice.company_id == company_id,
+    ))
+    if invoice_probe is None:
+        raise HTTPException(404, "Invoice not found")
+    invoice_journal = db.scalar(select(JournalEntry).where(
+        JournalEntry.company_id == company_id,
+        JournalEntry.reference_type == "supplier_invoice",
+        JournalEntry.reference_id == invoice_id,
+        JournalEntry.status == "posted",
+    ).with_for_update())
+    if invoice_journal is None:
+        raise HTTPException(409, "Post the supplier invoice journal before preparing its payment journal")
     invoice = db.scalar(select(AccountsInvoice).where(
         AccountsInvoice.id == invoice_id,
         AccountsInvoice.company_id == company_id,
     ).with_for_update())
-    if invoice is None:
-        raise HTTPException(404, "Invoice not found")
-    if invoice.status != "approved":
+    if invoice is None or invoice.status != "approved":
         raise HTTPException(409, "Only approved invoices can have payment journals")
     installment = db.scalar(select(AccountsInstallment).where(
         AccountsInstallment.id == installment_id,
@@ -3901,7 +3935,7 @@ def prepare_invoice_ledger_posting(
 
 # CHEQUE REQUEST WORKFLOW
 CHEQUE_CREATE_ROLES = ("company_admin", "procurement_manager", "procurement_user")
-CHEQUE_READ_ROLES = ("company_admin", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk")
+CHEQUE_READ_ROLES = ("company_admin", "company_full_viewer", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk")
 CHEQUE_APPROVE_ROLES = ("company_admin", "procurement_manager")
 CHEQUE_EXECUTE_ROLES = ("company_admin", "accounts_manager", "accounts_clerk")
 
@@ -3972,7 +4006,12 @@ def _cheque_out(db: Session, row: ChequeRequest):
 @router.post("/cheque-requests/{request_id}/attachment", status_code=201)
 async def upload_cheque_request_attachment(company_id: str, request_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _cheque_member(db, company_id, user, CHEQUE_CREATE_ROLES)
-    row = db.scalar(select(ChequeRequest).where(ChequeRequest.id == request_id, ChequeRequest.company_id == company_id))
+    # Serialize attachment upload with procurement review so a file cannot be
+    # attached after the request has already been approved or rejected.
+    row = db.scalar(select(ChequeRequest).where(
+        ChequeRequest.id == request_id,
+        ChequeRequest.company_id == company_id,
+    ).with_for_update())
     if row is None:
         raise HTTPException(404, "Cheque request not found")
     if row.created_by != user.id or row.status != "pending_procurement_approval":
@@ -4371,8 +4410,10 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     row.executed_at = executed_at
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        if _is_cheque_number_unique_violation(exc):
+            raise HTTPException(409, "This cheque number has already been used by another request in this company")
         settled = db.scalar(select(AccountsInstallmentPayment.id).where(
             AccountsInstallmentPayment.company_id == company_id,
             AccountsInstallmentPayment.invoice_id == row.invoice_id,

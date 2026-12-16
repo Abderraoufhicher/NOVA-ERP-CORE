@@ -505,7 +505,7 @@ def test_matrix_and_migration_shape():
                    ).read_text()
     for name in PM_TABLES:
         assert diagnostics.count(f"('{name}')") == 5, name
-    assert "expect 195 ENABLED_FORCED" in diagnostics
+    assert "expect 200 ENABLED_FORCED" in diagnostics
     assert "pm20261215a" in diagnostics
     # Single migration head.
     from alembic.config import Config
@@ -513,4 +513,4 @@ def test_matrix_and_migration_shape():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "pm20261215d"]
+        "rqi20261215b"]

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   getFixedAssets, createFixedAsset, runDepreciation,
   getPayablesReceivables, getSupplierAdvancesOutstanding,
+  getFixedAssetMaintenance, createFixedAssetMaintenance,
 } from "./services/api";
 
 // Enterprise batch 5 (minimal): fixed-asset register (cost,
@@ -21,6 +22,7 @@ const labels = {
     outstanding: "المتبقي", direction: "الاتجاه", error: "تعذر تنفيذ العملية",
     acquisition: "تاريخ الاقتناء", life: "العمر (شهر)", residual: "القيمة المتبقية",
     currency: "العملة", note: "قيود الإهلاك مسودات تُرحّل من دفتر الأستاذ العام",
+    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق",
   },
   en: {
     title: "Fixed assets & payables", subtitle: "Asset register, depreciation, supplier advances and unified payables/receivables",
@@ -33,6 +35,7 @@ const labels = {
     outstanding: "Outstanding", direction: "Direction", error: "Could not complete the operation",
     acquisition: "Acquisition date", life: "Life (months)", residual: "Residual value",
     currency: "Currency", note: "Depreciation journals are drafts posted in General Ledger",
+    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close",
   },
   fr: {
     title: "Immobilisations et dettes", subtitle: "Registre des actifs, amortissement, avances fournisseurs et dettes/créances unifiées",
@@ -55,6 +58,9 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   const [assets, setAssets] = useState([]);
   const [payables, setPayables] = useState([]);
   const [advances, setAdvances] = useState([]);
+  const [selectedAsset, setSelectedAsset] = useState(null);
+  const [maintenanceRows, setMaintenanceRows] = useState([]);
+  const [maintenanceForm, setMaintenanceForm] = useState({ maintenance_date: new Date().toISOString().slice(0, 10), description: "", cost: "0", status: "completed", next_due_date: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({
@@ -83,6 +89,15 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   }, [company?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    let active = true;
+    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); return undefined; }
+    getFixedAssetMaintenance(company.id, selectedAsset.id)
+      .then((rows) => { if (active) setMaintenanceRows(Array.isArray(rows) ? rows : []); })
+      .catch((err) => { if (active) setError(err.message || t.error); });
+    return () => { active = false; };
+  }, [company?.id, selectedAsset?.id]);
 
   async function run(action) {
     setBusy(true); setError("");
@@ -156,7 +171,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
             <thead>
               <tr>
                 {[t.code, t.name, t.category, t.location, t.status, t.cost,
-                  t.accumulated, t.nbv].map((heading) => (
+                  t.accumulated, t.nbv, t.selectAsset].map((heading) => (
                   <th key={heading} align="start" style={cell}>{heading}</th>
                 ))}
               </tr>
@@ -172,11 +187,51 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
                   <td style={cell}>{row.acquisition_cost} {row.currency}</td>
                   <td style={cell}>{row.accumulated_depreciation} {row.currency}</td>
                   <td style={cell}>{row.net_book_value} {row.currency}</td>
+                  <td style={cell}><button type="button" onClick={() => setSelectedAsset(row)}>{t.selectAsset}</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+
+
+      {selectedAsset && (
+        <section style={{ border: "1px solid rgba(127,127,127,.3)", borderRadius: 12, padding: 14, display: "grid", gap: 12 }}>
+          <header>
+            <h3 style={{ margin: 0 }}>{t.maintenance}: {selectedAsset.asset_code} — {selectedAsset.name}</h3>
+            <p style={{ margin: "4px 0 0", opacity: .75 }}>{t.telemetry}: {t.telemetryPending}</p>
+          </header>
+          {WRITE_ROLES.includes(userRole) && (
+            <form onSubmit={(event) => {
+              event.preventDefault();
+              run(async () => {
+                await createFixedAssetMaintenance(company.id, selectedAsset.id, {
+                  ...maintenanceForm,
+                  cost: Number(maintenanceForm.cost || 0),
+                  next_due_date: maintenanceForm.next_due_date || null,
+                  currency: selectedAsset.currency,
+                });
+                const rows = await getFixedAssetMaintenance(company.id, selectedAsset.id);
+                setMaintenanceRows(Array.isArray(rows) ? rows : []);
+                setMaintenanceForm({ maintenance_date: new Date().toISOString().slice(0, 10), description: "", cost: "0", status: "completed", next_due_date: "" });
+              });
+            }} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "end" }}>
+              <label style={{ display: "grid", gap: 4 }}>{t.maintenanceDate}<input required type="date" value={maintenanceForm.maintenance_date} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, maintenance_date: e.target.value })} /></label>
+              <label style={{ display: "grid", gap: 4 }}>{t.description}<input required minLength={3} value={maintenanceForm.description} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, description: e.target.value })} /></label>
+              <label style={{ display: "grid", gap: 4 }}>{t.maintenanceCost}<input type="number" min="0" step="0.0001" value={maintenanceForm.cost} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, cost: e.target.value })} /></label>
+              <label style={{ display: "grid", gap: 4 }}>{t.nextDue}<input type="date" value={maintenanceForm.next_due_date} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, next_due_date: e.target.value })} /></label>
+              <button type="submit" disabled={busy}>{t.saveMaintenance}</button>
+              <button type="button" onClick={() => setSelectedAsset(null)}>{t.close}</button>
+            </form>
+          )}
+          {maintenanceRows.length === 0 ? <p>{t.noMaintenance}</p> : (
+            <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead><tr>{[t.maintenanceDate, t.description, t.maintenanceCost, t.status, t.nextDue].map((h) => <th key={h} align="start" style={cell}>{h}</th>)}</tr></thead>
+              <tbody>{maintenanceRows.map((row) => <tr key={row.id}><td style={cell}>{row.maintenance_date}</td><td style={cell}>{row.description}</td><td style={cell}>{row.cost} {row.currency}</td><td style={cell}>{row.status}</td><td style={cell}>{row.next_due_date || "—"}</td></tr>)}</tbody>
+            </table></div>
+          )}
+        </section>
       )}
 
       <div>

@@ -21,7 +21,7 @@ workflows:
   existing AP/AR aging endpoints remain the posted-journal reports.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from hashlib import sha256
 import json
@@ -30,7 +30,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -2101,6 +2101,36 @@ def dispose_asset(company_id: str, asset_id: str,
                     "accumulated depreciation + loss / asset cost + "
                     "gain); post it in General Ledger."),
     }
+
+
+@assets_router.get("/maintenance/upcoming")
+def list_upcoming_maintenance(company_id: str,
+                              days: int = Query(default=30, ge=1, le=365),
+                              db: Session = Depends(get_db),
+                              user: User = Depends(get_current_user)):
+    """List scheduled maintenance due within a bounded planning window."""
+    _access(db, company_id, user, "fixed_assets", "read")
+    today = date.today()
+    rows = db.execute(
+        select(FixedAssetMaintenance, FixedAsset)
+        .join(FixedAsset, and_(
+            FixedAsset.company_id == FixedAssetMaintenance.company_id,
+            FixedAsset.id == FixedAssetMaintenance.asset_id,
+        ))
+        .where(
+            FixedAssetMaintenance.company_id == company_id,
+            FixedAssetMaintenance.status == "scheduled",
+            FixedAssetMaintenance.maintenance_date >= today,
+            FixedAssetMaintenance.maintenance_date <= today + timedelta(days=days),
+        )
+        .order_by(FixedAssetMaintenance.maintenance_date.asc())
+        .limit(500)
+    ).all()
+    return [
+        {**_maintenance_out(maintenance),
+         "asset_code": asset.asset_code, "asset_name": asset.name}
+        for maintenance, asset in rows
+    ]
 
 
 @assets_router.get("/telematics/providers")

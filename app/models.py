@@ -48,6 +48,8 @@ class AuthActionToken(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     purpose: Mapped[str] = mapped_column(String(30), index=True)
+    # Company approval links are bound to the exact pending tenant.
+    company_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     token_hash: Mapped[str] = mapped_column(
         String(64), unique=True, index=True
     )

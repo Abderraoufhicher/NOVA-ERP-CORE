@@ -93,7 +93,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
 
   useEffect(() => {
     let active = true;
-    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); return undefined; }
+    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); setAssetDocuments([]); return undefined; }
     Promise.all([
       getFixedAssetMaintenance(company.id, selectedAsset.id),
       getFixedAssetDocuments(company.id, selectedAsset.id),

@@ -3,6 +3,7 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
 from app.security import get_current_user
-from app.procurement.models import Company, CompanyMembership
+from app.procurement.models import Company, CompanyMembership, ProcurementSupplier
 from app.procurement.general_ledger_models import LedgerAccount, JournalEntry, JournalLine
 from app.permissions import roles_with_access
 from app.procurement.quotations import READ_ROLES, require_company_access
@@ -42,6 +43,7 @@ from app.procurement.inventory_models import (
     InventoryMovement,
     ManualInventoryReceipt,
     ManualInventoryReceiptLine,
+    ProcurementReceiptInspection,
 )
 
 router = APIRouter(prefix="/procurement", tags=["Inventory"])
@@ -289,8 +291,10 @@ class ReceiptLineCreate(BaseModel):
     purchase_order_item_id: str = Field(min_length=1, max_length=36)
     item_id: str | None = Field(default=None, min_length=1, max_length=36)
     bin_id: str | None = Field(default=None, min_length=1, max_length=36)
-    # Reject excess precision before it can be rounded differently by the DB.
+    # quantity is physically delivered; only accepted_quantity enters inventory and GRNI.
     quantity: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    accepted_quantity: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=4)
+    rejection_reason: str | None = Field(default=None, max_length=500)
     lot_allocations: list[LotAllocationInput] = Field(default_factory=list)
     serial_numbers: list[str] = Field(default_factory=list)
     notes: str | None = None
@@ -306,6 +310,68 @@ class ReceiptLineCreate(BaseModel):
         if len({value.casefold() for value in normalized}) != len(normalized):
             raise ValueError("Serial numbers must be unique within a receipt line")
         return normalized
+
+    @field_validator("rejection_reason")
+    @classmethod
+    def clean_rejection_reason(cls, value):
+        value = value.strip() if value else None
+        return value or None
+
+    @model_validator(mode="after")
+    def validate_quality_quantities(self):
+        accepted = self.quantity if self.accepted_quantity is None else self.accepted_quantity
+        rejected = self.quantity - accepted
+        if accepted > self.quantity:
+            raise ValueError("Accepted quantity cannot exceed delivered quantity")
+        if rejected > 0 and (not self.rejection_reason or len(self.rejection_reason) < 3):
+            raise ValueError("A rejection reason of at least 3 characters is required")
+        if accepted == 0 and (self.lot_allocations or self.serial_numbers):
+            raise ValueError("Rejected-only quantities cannot contain inventory tracking allocations")
+        return self
+
+
+class ReceiptInspectionOut(BaseModel):
+    id: str
+    supplier_id: str
+    supplier_name: str
+    purchase_order_type: Literal["rfq", "manual"]
+    purchase_order_id: str
+    purchase_order_item_id: str
+    receipt_number: str
+    item_id: str
+    item_name: str
+    delivered_quantity: Decimal
+    accepted_quantity: Decimal
+    rejected_quantity: Decimal
+    rejection_reason: str | None
+    return_status: Literal["not_required", "awaiting_supplier_collection", "collected", "resolved"]
+    inspected_by: int
+    inspected_at: datetime
+    status_updated_by: int | None = None
+    status_updated_at: datetime | None = None
+    resolution_reference: str | None = None
+    resolution_note: str | None = None
+    notes: str | None = None
+
+
+class ReceiptInspectionStatusUpdate(BaseModel):
+    status: Literal["collected", "resolved"]
+    resolution_reference: str | None = Field(default=None, max_length=120)
+    resolution_note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("resolution_reference", "resolution_note")
+    @classmethod
+    def clean_resolution_text(cls, value):
+        value = value.strip() if value else None
+        return value or None
+
+    @model_validator(mode="after")
+    def require_resolution_evidence(self):
+        if self.status == "resolved" and (
+            not self.resolution_reference or not self.resolution_note
+        ):
+            raise ValueError("A replacement receipt or supplier credit reference and resolution note are required")
+        return self
 
 
 class ReceiptCreate(BaseModel):
@@ -1045,6 +1111,12 @@ def receive_purchase_order(
         raise HTTPException(
             409, "Only issued purchase orders can be received"
         )
+    supplier = db.scalar(select(ProcurementSupplier).where(
+        ProcurementSupplier.id == order.supplier_id,
+        ProcurementSupplier.company_id == company_id,
+    ))
+    if supplier is None:
+        raise HTTPException(409, "The purchase order supplier is missing or belongs to another company")
 
     duplicate_receipt = db.scalar(
         select(InventoryReceipt.id).where(
@@ -1077,9 +1149,19 @@ def receive_purchase_order(
 
     response_lines = []
     for line in data.lines:
+        delivered_quantity = Decimal(str(line.quantity))
+        accepted_quantity = (
+            delivered_quantity
+            if line.accepted_quantity is None
+            else Decimal(str(line.accepted_quantity))
+        )
+        rejected_quantity = delivered_quantity - accepted_quantity
         line_bin = (
             get_inventory_bin(db, company_id, warehouse.id, line.bin_id, lock=True)
-            if line.bin_id else get_default_bin(db, company_id, warehouse.id, lock=True)
+            if accepted_quantity > 0 and line.bin_id
+            else get_default_bin(db, company_id, warehouse.id, lock=True)
+            if accepted_quantity > 0
+            else None
         )
         po_item_query = select(item_model).where(
             item_model.company_id == company_id,
@@ -1225,10 +1307,7 @@ def receive_purchase_order(
 
         received_before = db.scalar(
             select(func.coalesce(func.sum(receipt_line_model.quantity), 0))
-            .join(
-                receipt_model,
-                receipt_model.id == receipt_line_model.receipt_id,
-            )
+            .join(receipt_model, receipt_model.id == receipt_line_model.receipt_id)
             .where(
                 receipt_model.company_id == company_id,
                 receipt_model.purchase_order_id == order.id,
@@ -1508,6 +1587,132 @@ def list_inventory_receipts(
                 } for line in lines_by_receipt.get(receipt.id, [])],
             })
     return sorted(records, key=lambda item: item["received_at"], reverse=True)
+
+
+
+
+def _receipt_inspection_payload(inspection, supplier, item):
+    return {
+        "id": inspection.id,
+        "supplier_id": inspection.supplier_id,
+        "supplier_name": supplier.name,
+        "purchase_order_type": inspection.purchase_order_type,
+        "purchase_order_id": (
+            inspection.purchase_order_id
+            if inspection.purchase_order_type == "rfq"
+            else inspection.manual_purchase_order_id
+        ),
+        "purchase_order_item_id": (
+            inspection.purchase_order_item_id
+            if inspection.purchase_order_type == "rfq"
+            else inspection.manual_purchase_order_item_id
+        ),
+        "receipt_number": inspection.receipt_number,
+        "item_id": inspection.item_id,
+        "item_name": item.name,
+        "delivered_quantity": inspection.delivered_quantity,
+        "accepted_quantity": inspection.accepted_quantity,
+        "rejected_quantity": inspection.rejected_quantity,
+        "rejection_reason": inspection.rejection_reason,
+        "return_status": inspection.return_status,
+        "inspected_by": inspection.inspected_by,
+        "inspected_at": inspection.inspected_at,
+        "status_updated_by": inspection.status_updated_by,
+        "status_updated_at": inspection.status_updated_at,
+        "resolution_reference": inspection.resolution_reference,
+        "resolution_note": inspection.resolution_note,
+        "notes": inspection.notes,
+    }
+
+
+@router.get(
+    "/companies/{company_id}/inventory/supplier-returns",
+    response_model=list[ReceiptInspectionOut],
+)
+def list_supplier_returns(
+    company_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_membership(db, company_id, user)
+    rows = db.execute(
+        select(ProcurementReceiptInspection, ProcurementSupplier, InventoryItem)
+        .join(
+            ProcurementSupplier,
+            and_(
+                ProcurementSupplier.id == ProcurementReceiptInspection.supplier_id,
+                ProcurementSupplier.company_id == company_id,
+            ),
+        )
+        .join(
+            InventoryItem,
+            and_(
+                InventoryItem.id == ProcurementReceiptInspection.item_id,
+                InventoryItem.company_id == company_id,
+            ),
+        )
+        .where(
+            ProcurementReceiptInspection.company_id == company_id,
+            ProcurementReceiptInspection.rejected_quantity > 0,
+        )
+        .order_by(ProcurementReceiptInspection.inspected_at.desc())
+    ).all()
+    return [_receipt_inspection_payload(inspection, supplier, item) for inspection, supplier, item in rows]
+
+
+@router.post(
+    "/companies/{company_id}/inventory/supplier-returns/{inspection_id}/status",
+    response_model=ReceiptInspectionOut,
+)
+def update_supplier_return_status(
+    company_id: str,
+    inspection_id: str,
+    payload: ReceiptInspectionStatusUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_membership(db, company_id, user, MANAGER_ROLES)
+    inspection = db.scalar(
+        select(ProcurementReceiptInspection).where(
+            ProcurementReceiptInspection.id == inspection_id,
+            ProcurementReceiptInspection.company_id == company_id,
+            ProcurementReceiptInspection.rejected_quantity > 0,
+        ).with_for_update()
+    )
+    if inspection is None:
+        raise HTTPException(404, "Supplier return inspection not found")
+    if payload.status == "collected":
+        if inspection.return_status != "awaiting_supplier_collection":
+            raise HTTPException(409, "Only returns awaiting supplier collection can be marked collected")
+        inspection.return_status = "collected"
+        inspection.resolution_reference = None
+        inspection.resolution_note = None
+    elif payload.status == "resolved":
+        if inspection.return_status != "collected":
+            raise HTTPException(409, "A supplier return must be collected before it can be resolved")
+        # A free-text reference is not evidence of an AP credit note, refund,
+        # or replacement receipt. Keep the return open until a typed,
+        # company-scoped settlement document can be linked and verified.
+        raise HTTPException(
+            409,
+            "Supplier return resolution requires a linked, verified credit note, refund, or replacement receipt; free-text references are not accepted",
+        )
+    inspection.status_updated_by = user.id
+    inspection.status_updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(inspection)
+    supplier = db.scalar(select(ProcurementSupplier).where(
+        ProcurementSupplier.id == inspection.supplier_id,
+        ProcurementSupplier.company_id == company_id,
+    ))
+    item = db.scalar(select(InventoryItem).where(
+        InventoryItem.id == inspection.item_id,
+        InventoryItem.company_id == company_id,
+    ))
+    if supplier is None or item is None:
+        raise HTTPException(409, "Supplier return reference data is missing")
+    return _receipt_inspection_payload(inspection, supplier, item)
+
 
 
 # Register warehouse-bin endpoints after the router has been defined.

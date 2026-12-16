@@ -59,6 +59,7 @@ def _settings_out(company: Company, row: CompanyEInvoicingSettings | None) -> di
     country = (row.country_code if row else company.country or "AE").upper()
     standard = row.standard_code if row else None
     provider = row.provider_code if row else None
+    provider_change_locked = bool(row.provider_change_locked) if row else False
     environment = row.environment if row else "sandbox"
     # Adapter availability alone is insufficient: company-specific secrets,
     # onboarding and a successful provider health check are also required.
@@ -82,6 +83,7 @@ def _settings_out(company: Company, row: CompanyEInvoicingSettings | None) -> di
         "country_code": country,
         "standard_code": standard,
         "provider_code": provider,
+        "provider_change_locked": provider_change_locked,
         "environment": environment,
         "integration_ready": integration_ready,
         "adapter_available": adapter_available,
@@ -178,15 +180,16 @@ def update_e_invoicing_settings(
         CompanyEInvoicingSettings.company_id == company_id
     ).with_for_update())
     now = datetime.now(timezone.utc)
-    if row is not None and row.e_invoicing_enabled and provider != row.provider_code:
-        raise HTTPException(409, "Changing an active ASP is blocked until a controlled provider migration and reconciliation workflow is available. Disablement alone must not be used to bypass pending-document reconciliation.")
+    if row is not None and (row.provider_change_locked or row.e_invoicing_enabled) and provider != row.provider_code:
+        raise HTTPException(409, "Changing this company’s ASP is locked after electronic invoicing has been activated. A controlled provider migration and pending-document reconciliation workflow is required; disabling the mode does not unlock the provider.")
     old_value = {
         "e_invoicing_enabled": bool(row.e_invoicing_enabled),
         "country_code": row.country_code,
         "standard_code": row.standard_code,
         "provider_code": row.provider_code,
+        "provider_change_locked": bool(row.provider_change_locked),
         "environment": row.environment,
-    } if row else {"e_invoicing_enabled": False, "country_code": company.country, "standard_code": None, "provider_code": None, "environment": "sandbox"}
+    } if row else {"e_invoicing_enabled": False, "country_code": company.country, "standard_code": None, "provider_code": None, "provider_change_locked": False, "environment": "sandbox"}
 
     if row is None:
         row = CompanyEInvoicingSettings(
@@ -195,6 +198,7 @@ def update_e_invoicing_settings(
             e_invoicing_enabled=payload.e_invoicing_enabled,
             standard_code=standard,
             provider_code=provider,
+            provider_change_locked=payload.e_invoicing_enabled,
             environment=payload.environment,
             enabled_at=now if payload.e_invoicing_enabled else None,
             enabled_by=user.id if payload.e_invoicing_enabled else None,
@@ -212,6 +216,8 @@ def update_e_invoicing_settings(
             row.enabled_at = now
             row.enabled_by = user.id
         row.e_invoicing_enabled = payload.e_invoicing_enabled
+        if payload.e_invoicing_enabled:
+            row.provider_change_locked = True
         row.country_code = country
         row.standard_code = standard
         row.provider_code = provider
@@ -223,6 +229,7 @@ def update_e_invoicing_settings(
         "country_code": country,
         "standard_code": standard,
         "provider_code": provider,
+        "provider_change_locked": bool(row.provider_change_locked),
         "environment": payload.environment,
     }
     db.add(CompanyEInvoicingAuditEvent(

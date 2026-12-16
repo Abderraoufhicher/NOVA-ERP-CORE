@@ -65,7 +65,9 @@ def upgrade():
                 name="ck_fixed_asset_usage_source"),
             sa.CheckConstraint(
                 "(engine_hours_start IS NULL AND engine_hours_end IS NULL) OR "
-                "(engine_hours_start >= 0 AND engine_hours_end >= engine_hours_start)",
+                "(engine_hours_start IS NOT NULL AND engine_hours_end IS NOT NULL "
+                "AND engine_hours_start >= 0 "
+                "AND engine_hours_end >= engine_hours_start)",
                 name="ck_fixed_asset_usage_engine_hours"),
             sa.CheckConstraint(
                 "fuel_quantity IS NULL OR fuel_quantity > 0",
@@ -80,6 +82,9 @@ def upgrade():
                 "fuel_quantity IS NOT NULL OR "
                 "(engine_hours_start IS NOT NULL AND engine_hours_end IS NOT NULL)",
                 name="ck_fixed_asset_usage_has_measurement"),
+            sa.CheckConstraint(
+                "project_expense_id IS NULL OR project_id IS NOT NULL",
+                name="ck_fixed_asset_usage_expense_requires_project"),
         )
     inspector = sa.inspect(bind)
     indexes = {

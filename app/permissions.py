@@ -87,6 +87,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         administration=frozenset({"read", "update"}),
         hr=OPERATE,
     ),
+    "company_full_viewer": _all(READ),
     "general_manager": _all(
         READ_APPROVE,
         administration=READ,

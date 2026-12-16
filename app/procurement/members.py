@@ -792,12 +792,22 @@ def update_member_role(
         )
 
     if target.role != payload.role:
+        # Full-company visibility is a high-impact delegation. Keep a
+        # dedicated immutable audit action so it can be reviewed and
+        # revoked independently from ordinary role changes.
+        audit_action = (
+            "company_full_view_granted"
+            if payload.role == "company_full_viewer"
+            else "company_full_view_revoked"
+            if target.role == "company_full_viewer"
+            else "role_changed"
+        )
         record_permission_change(
             db=db,
             company_id=company_id,
             target=target,
             actor=user,
-            action="role_changed",
+            action=audit_action,
             before_state={
                 "role": target.role,
                 "can_approve_awards": bool(target.can_approve_awards),

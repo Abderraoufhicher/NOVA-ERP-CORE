@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 KNOWN_ROLES = (
     "company_admin",
     "company_admin_limited",
+    "company_full_viewer",
     "procurement_manager",
     "procurement_user",
     "requester",
@@ -51,6 +52,7 @@ KNOWN_ROLES = (
 MembershipRole = Literal[
     "company_admin",
     "company_admin_limited",
+    "company_full_viewer",
     "procurement_manager",
     "procurement_user",
     "requester",
@@ -89,6 +91,7 @@ class MembershipInvite(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     role: Literal[
         "company_admin_limited",
+        "company_full_viewer",
         "procurement_manager",
         "procurement_user",
         "requester",

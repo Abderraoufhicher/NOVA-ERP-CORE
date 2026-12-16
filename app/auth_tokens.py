@@ -27,6 +27,7 @@ def create_action_token(
     user_id: int,
     purpose: str,
     expires_minutes: int,
+    company_id: str | None = None,
 ) -> str:
     """
     Create a secure, single-use action token.
@@ -44,6 +45,11 @@ def create_action_token(
 
     if expires_minutes <= 0:
         raise ValueError("Token expiration must be positive")
+
+    if purpose == "company_approval" and not company_id:
+        raise ValueError("Company approval tokens must be bound to a company")
+    if purpose != "company_approval" and company_id is not None:
+        raise ValueError("Only company approval tokens may be company-bound")
 
     now = datetime.now(timezone.utc)
 
@@ -66,6 +72,7 @@ def create_action_token(
     action_token = AuthActionToken(
         user_id=user_id,
         purpose=purpose,
+        company_id=company_id,
         token_hash=hash_action_token(raw_token),
         expires_at=now + timedelta(minutes=expires_minutes),
     )

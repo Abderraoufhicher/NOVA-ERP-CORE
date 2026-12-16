@@ -87,6 +87,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
         administration=frozenset({"read", "update"}),
         hr=OPERATE,
     ),
+    "company_full_viewer": _all(READ),
     "general_manager": _all(
         READ_APPROVE,
         administration=READ,
@@ -131,6 +132,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     "procurement_user": {
         "procurement": OPERATE,
         "inventory": READ,
+        "projects": READ,
         "sales": READ,
         # Read-only quality visibility (batch 6); disposition and
         # inspection writes stay with quality roles.

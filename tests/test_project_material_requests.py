@@ -309,7 +309,8 @@ def test_multi_level_approval_transfer_idempotent_no_bypass(ctx):
     assert listed.status_code == 200, listed.text
     assert len(listed.json()) == 1
     assert listed.json()[0]["id"] == req["id"]
-    assert listed.json()[0]["items"][0]["specification"] == "BS4449"
+    rebar_line = next(item for item in listed.json()[0]["items"] if item["item_description"] == "Rebar 16mm")
+    assert rebar_line["specification"] == "BS4449"
     # History preserved end to end.
     _auth(ctx, "engineer")
     history = ctx["client"].get(
@@ -710,11 +711,11 @@ def test_migration_and_diagnostics_shape():
         .read_text()
     for name in PMR_TABLES + ("purchase_request_items",):
         assert diagnostics.count(f"('{name}')") == 5, name
-    assert "expect 195 ENABLED_FORCED" in diagnostics
+    assert "expect 200 ENABLED_FORCED" in diagnostics
     assert "pm20261215c" in diagnostics
     from alembic.config import Config
     from alembic.script import ScriptDirectory
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "pm20261215d"]
+        "roles20261216a"]

@@ -60,7 +60,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.enterprise_foundation import log_audit, notify, notify_roles
 from app.models import User
 from app.permissions import require_module_access, role_has_access
@@ -1351,6 +1351,42 @@ def create_project(company_id: str, payload: ProjectCreate,
     return _project_out(db, project)
 
 
+@router.get("/purchase-order-options")
+def purchase_order_project_options(
+    company_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Minimal active-project selector for procurement PO creation.
+
+    Procurement users receive only the fields needed to link a PO; this
+    does not grant access to project financials, documents, or detail APIs.
+    """
+    set_tenant_context(db, company_id)
+    membership = db.scalar(select(CompanyMembership).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id == user.id,
+        CompanyMembership.is_active.is_(True),
+    ))
+    if membership is None:
+        raise HTTPException(403, "Active company membership required")
+    if membership.role not in (
+        "company_admin", "general_manager",
+        "procurement_manager", "procurement_user",
+    ):
+        raise HTTPException(403, "You cannot select projects for purchase orders")
+    rows = db.scalars(select(Project).where(
+        Project.company_id == company_id,
+        Project.status == "active",
+    ).order_by(Project.project_code).limit(500)).all()
+    return [{
+        "id": project.id,
+        "code": project.project_code,
+        "name": project.name,
+        "status": project.status,
+    } for project in rows]
+
+
 @router.get("")
 def list_projects(company_id: str, status: str | None = None,
                   manager_user_id: int | None = None,
@@ -1360,6 +1396,16 @@ def list_projects(company_id: str, status: str | None = None,
                   q: str | None = Query(default=None, max_length=120),
                   user: User = Depends(get_current_user),
                   db: Session = Depends(get_db)):
+    set_tenant_context(db, company_id)
+    membership = db.scalar(select(CompanyMembership).where(
+        CompanyMembership.company_id == company_id,
+        CompanyMembership.user_id == user.id,
+        CompanyMembership.is_active.is_(True),
+    ))
+    if membership is None:
+        raise HTTPException(403, "Active company membership required")
+    if membership.role == "procurement_user":
+        return []
     membership = _access(db, company_id, user, "read")
     stmt = _scope_stmt(db, select(Project).where(
         Project.company_id == company_id), company_id, membership, user)

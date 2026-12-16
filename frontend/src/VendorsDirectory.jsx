@@ -1,7 +1,7 @@
 import { NOVA_MODULE_TITLES } from "./i18n/common.js";
 import { NOVA_COMMON_TRANSLATIONS } from "./i18n/common.js";
 import { useEffect, useMemo, useState } from "react";
-import { getSuppliers, updateSupplier, createSupplier, deactivateSupplier, reactivateSupplier, getSupplierContacts, createSupplierContact, updateSupplierContact } from "./services/api";
+import { getSuppliers, updateSupplier, createSupplier, deactivateSupplier, reactivateSupplier, getSupplierContacts, createSupplierContact, updateSupplierContact, reviewSupplierBankDetails, getSupplierDocuments, uploadSupplierDocument, getSupplierDocumentFile, deactivateSupplierDocument } from "./services/api";
 import { RefreshCw, Search, Plus, Trash2, ChevronDown } from "lucide-react";
 import SupplierCategoriesPanel from "./SupplierCategoriesPanel";
 import AISmartSearch, { matchesSmartFilters } from "./AISmartSearch";
@@ -10,23 +10,31 @@ const copy = {
   ar: {
     save:"حفظ", new:"جديد", del:"حذف", tabs:["المورد","المشتريات","الفاتورة","عام","خيارات"],
     groups:[["الإجراءات",["الموردون الموقوفون","جهات الاتصال","أوامر الشراء","الفواتير","بحث الموردين"]]],
-    all:"كل الموردين",view:"عرضي",filter:"تصفية",account:"حساب المورد",name:"الاسم",org:"رقم المؤسسة",hold:"إيقاف المورد",phone:"الهاتف",email:"البريد الإلكتروني",country:"الدولة",address:"العنوان",contacts:"جهات الاتصال",loading:"جارٍ تحميل الموردين...",empty:"لا يوجد موردون.",noCode:"—",note:"إدارة الحسابات البنكية والشهادات والإجراءات المتقدمة غير متاحة للحفظ حالياً.",notReady:"هذه العملية غير مفعّلة بعد."
+    all:"كل الموردين", view:"عرضي", filter:"تصفية", account:"حساب المورد", name:"الاسم", org:"رقم المؤسسة", hold:"إيقاف المورد", phone:"الهاتف", email:"البريد الإلكتروني", country:"الدولة", address:"العنوان", contacts:"جهات الاتصال", loading:"جارٍ تحميل الموردين...", empty:"لا يوجد موردون.", noCode:"—", note:"بيانات الحساب البنكي لا تُعد موثقة إلا بعد مراجعتها واعتمادها.", notReady:"هذه العملية غير مفعّلة بعد.",
+    bankUnverified:"غير موثق", bankVerified:"تم التحقق", bankRejected:"مرفوض", verifyBank:"اعتماد البيانات البنكية", rejectBank:"رفض البيانات البنكية", bankReviewReason:"سبب الرفض", bankReviewSaved:"تم تحديث حالة التحقق البنكي.", bankMakerChecker:"يجب أن يراجع البيانات شخص مختلف عن الشخص الذي أدخلها.", bankUpdatedAt:"آخر تعديل للبيانات البنكية",
+    documents:"مستندات المورد", supplierDocuments:"مستندات المورد", documentType:"نوع المستند", bankEvidence:"إثبات بنكي", certificate:"شهادة", taxDocument:"مستند ضريبي", tradeLicense:"رخصة تجارية", qualityCertificate:"شهادة جودة", otherDocument:"أخرى", expiresOn:"تاريخ الانتهاء", documentNotes:"ملاحظات المستند", chooseFile:"اختر ملفاً", uploadDocument:"رفع المستند", downloadDocument:"تنزيل", deactivateDocument:"أرشفة", documentEmpty:"لا توجد مستندات مرفقة.", documentUploaded:"تم رفع المستند.", documentArchived:"تمت أرشفة المستند.", documentsLoading:"جارٍ تحميل المستندات...", documentMaxSize:"الحد الأقصى 10 ميغابايت. الملفات المقبولة PDF وJPG وPNG وWEBP."
   },
   en: {
-    save:"Save",new:"New",del:"Delete",tabs:["Vendor","Procurement","Invoice","General","Options"],
+    save:"Save", new:"New", del:"Delete", tabs:["Vendor","Procurement","Invoice","General","Options"],
     groups:[["Actions",["On-hold vendors","Contacts","Purchase orders","Invoices","Search vendors"]]],
-    all:"All vendors",view:"My view",filter:"Filter",account:"Vendor account",name:"Name",org:"Organization number",hold:"Vendor hold",phone:"Phone",email:"Email",country:"Country",address:"Address",contacts:"Contacts",loading:"Loading vendors...",empty:"No vendors found.",noCode:"—",note:"Bank accounts, certifications and advanced actions are not yet persistently supported.",notReady:"This operation is not enabled yet."
+    all:"All vendors", view:"My view", filter:"Filter", account:"Vendor account", name:"Name", org:"Organization number", hold:"Vendor hold", phone:"Phone", email:"Email", country:"Country", address:"Address", contacts:"Contacts", loading:"Loading vendors...", empty:"No vendors found.", noCode:"—", note:"Bank details are not verified until reviewed and approved.", notReady:"This operation is not enabled yet.",
+    bankUnverified:"Unverified", bankVerified:"Verified", bankRejected:"Rejected", verifyBank:"Verify bank details", rejectBank:"Reject bank details", bankReviewReason:"Rejection reason", bankReviewSaved:"Bank verification status updated.", bankMakerChecker:"A different user must review bank details from the user who entered them.", bankUpdatedAt:"Bank details last updated",
+    documents:"Supplier documents", supplierDocuments:"Supplier documents", documentType:"Document type", bankEvidence:"Bank evidence", certificate:"Certificate", taxDocument:"Tax document", tradeLicense:"Trade license", qualityCertificate:"Quality certificate", otherDocument:"Other", expiresOn:"Expiry date", documentNotes:"Document notes", chooseFile:"Choose file", uploadDocument:"Upload document", downloadDocument:"Download", deactivateDocument:"Archive", documentEmpty:"No documents attached.", documentUploaded:"Document uploaded.", documentArchived:"Document archived.", documentsLoading:"Loading documents...", documentMaxSize:"Maximum 10 MB. Accepted files: PDF, JPG, PNG, WEBP."
   },
   fr: {
-    save:"Enregistrer",new:"Nouveau",del:"Supprimer",tabs:["Fournisseur","Achats","Facture","Général","Options"],
+    save:"Enregistrer", new:"Nouveau", del:"Supprimer", tabs:["Fournisseur","Achats","Facture","Général","Options"],
     groups:[["Actions",["Fournisseurs bloqués","Contacts","Bons de commande","Factures","Rechercher fournisseurs"]]],
-    all:"Tous les fournisseurs",view:"Ma vue",filter:"Filtrer",account:"Compte fournisseur",name:"Nom",org:"Numéro d’organisation",hold:"Blocage fournisseur",phone:"Téléphone",email:"E-mail",country:"Pays",address:"Adresse",contacts:"Contacts",loading:"Chargement des fournisseurs...",empty:"Aucun fournisseur.",noCode:"—",note:"Les comptes bancaires, certifications et actions avancées ne sont pas encore enregistrés.",notReady:"Cette opération n’est pas encore activée."
+    all:"Tous les fournisseurs", view:"Ma vue", filter:"Filtrer", account:"Compte fournisseur", name:"Nom", org:"Numéro d’organisation", hold:"Blocage fournisseur", phone:"Téléphone", email:"E-mail", country:"Pays", address:"Adresse", contacts:"Contacts", loading:"Chargement des fournisseurs...", empty:"Aucun fournisseur.", noCode:"—", note:"Les coordonnées bancaires ne sont pas vérifiées avant examen et approbation.", notReady:"Cette opération n’est pas encore activée.",
+    bankUnverified:"Non vérifié", bankVerified:"Vérifié", bankRejected:"Rejeté", verifyBank:"Vérifier les coordonnées bancaires", rejectBank:"Rejeter les coordonnées bancaires", bankReviewReason:"Motif du rejet", bankReviewSaved:"Statut de vérification bancaire mis à jour.", bankMakerChecker:"Une autre personne doit vérifier les coordonnées saisies.", bankUpdatedAt:"Dernière modification des coordonnées bancaires",
+    documents:"Documents fournisseur", supplierDocuments:"Documents fournisseur", documentType:"Type de document", bankEvidence:"Justificatif bancaire", certificate:"Certificat", taxDocument:"Document fiscal", tradeLicense:"Registre de commerce", qualityCertificate:"Certificat qualité", otherDocument:"Autre", expiresOn:"Date d’expiration", documentNotes:"Notes du document", chooseFile:"Choisir un fichier", uploadDocument:"Téléverser le document", downloadDocument:"Télécharger", deactivateDocument:"Archiver", documentEmpty:"Aucun document joint.", documentUploaded:"Document téléversé.", documentArchived:"Document archivé.", documentsLoading:"Chargement des documents...", documentMaxSize:"Maximum 10 Mo. Fichiers acceptés : PDF, JPG, PNG, WEBP."
   }
 };
 
-export default function VendorsDirectory({ company, language = "en", onOpenAccounts, onOpenPurchaseOrders }) {
+export default function VendorsDirectory({ company, language = "en", currentUserId, currentUserRole, onOpenAccounts, onOpenPurchaseOrders }) {
   const t = { ...copy.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(copy[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
+  const canReviewBank = ["company_admin", "procurement_manager"].includes(currentUserRole);
+  const canUploadSupplierDocuments = ["company_admin", "procurement_manager", "procurement_user"].includes(currentUserRole);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -44,8 +52,14 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
   const [organizationDraft, setOrganizationDraft] = useState("");
   const [savingOrg, setSavingOrg] = useState(false);
   const [showNew, setShowNew] = useState(false);
-  const [newDraft, setNewDraft] = useState({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "" });
+  const emptySupplierDraft = { name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "", legal_name: "", tax_registration_number: "", default_currency: "", payment_terms_days: "", bank_name: "", bank_account_holder: "", bank_iban_last4: "", bank_swift_bic: "", certification_reference: "", certification_expiry_date: "" };
+  const [newDraft, setNewDraft] = useState(emptySupplierDraft);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [supplierDocuments, setSupplierDocuments] = useState([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentSaving, setDocumentSaving] = useState(false);
+  const [documentDraft, setDocumentDraft] = useState({ document_type: "bank_evidence", expires_on: "", notes: "", file: null });
   const [contacts, setContacts] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(false);
   const [contactDraft, setContactDraft] = useState({ name: "", job_title: "", email: "", phone: "", whatsapp: "", is_primary: false });
@@ -70,6 +84,23 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
 
   useEffect(() => { load(); }, [company?.id, view]);
   useEffect(() => {
+    let cancelled = false;
+    if (!company?.id || !detail?.id) {
+      setSupplierDocuments([]);
+      setDocumentsLoading(false);
+      return () => { cancelled = true; };
+    }
+    setSupplierDocuments([]);
+    setDocumentDraft({ document_type: "bank_evidence", expires_on: "", notes: "", file: null });
+    setDocumentsLoading(true);
+    getSupplierDocuments(company.id, detail.id)
+      .then(data => { if (!cancelled) setSupplierDocuments(Array.isArray(data) ? data : []); })
+      .catch(err => { if (!cancelled) setError(err.message || t.notReady); })
+      .finally(() => { if (!cancelled) setDocumentsLoading(false); });
+    return () => { cancelled = true; };
+  }, [company?.id, detail?.id]);
+
+  useEffect(() => {
     try { localStorage.setItem("nova-vendor-filters", JSON.stringify(advancedFilters)); } catch {}
   }, [advancedFilters]);
 
@@ -89,6 +120,48 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
     } finally {
       setContactsLoading(false);
     }
+  }
+
+  async function uploadDocument(event) {
+    event.preventDefault();
+    if (!company?.id || !detail?.id || detail.is_active === false || !documentDraft.file || documentSaving) return;
+    if (documentDraft.file.size > 10 * 1024 * 1024) { setError(t.documentMaxSize); return; }
+    const form = event.currentTarget;
+    setDocumentSaving(true); setError(""); setNotice("");
+    try {
+      const saved = await uploadSupplierDocument(company.id, detail.id, documentDraft);
+      setSupplierDocuments(current => [saved, ...current]);
+      setDocumentDraft({ document_type: "bank_evidence", expires_on: "", notes: "", file: null });
+      form.reset();
+      setNotice(t.documentUploaded);
+    } catch (err) { setError(err.message || t.notReady); }
+    finally { setDocumentSaving(false); }
+  }
+
+  async function downloadDocument(documentRow) {
+    try {
+      const blob = await getSupplierDocumentFile(company.id, detail.id, documentRow.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = documentRow.original_filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setError(err.message || t.notReady); }
+  }
+
+  async function archiveDocument(documentRow) {
+    const promptText = rtl ? "أرشفة هذا المستند؟" : language === "fr" ? "Archiver ce document ?" : "Archive this document?";
+    if (!window.confirm(promptText)) return;
+    setDocumentSaving(true); setError(""); setNotice("");
+    try {
+      await deactivateSupplierDocument(company.id, detail.id, documentRow.id);
+      setSupplierDocuments(current => current.filter(item => item.id !== documentRow.id));
+      setNotice(t.documentArchived);
+    } catch (err) { setError(err.message || t.notReady); }
+    finally { setDocumentSaving(false); }
   }
 
   async function saveContact() {
@@ -159,7 +232,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
     setError("");
     try {
       await createSupplier(company.id, newDraft);
-      setNewDraft({ name: "", supplier_code: "", organization_number: "", phone: "", email: "", whatsapp: "" });
+      setNewDraft(emptySupplierDraft);
       setShowNew(false);
       await load();
     } catch (err) {
@@ -279,6 +352,16 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
         <input placeholder={t.phone} value={newDraft.phone} onChange={e=>setNewDraft(v=>({...v,phone:e.target.value}))}/>
         <input placeholder={t.email} value={newDraft.email} onChange={e=>setNewDraft(v=>({...v,email:e.target.value}))}/>
         <input placeholder="WhatsApp (+971...)" value={newDraft.whatsapp || ""} onChange={e=>setNewDraft(v=>({...v,whatsapp:e.target.value}))}/>
+        <input placeholder={rtl ? "الاسم القانوني" : language === "fr" ? "Raison sociale" : "Legal name"} value={newDraft.legal_name} onChange={e=>setNewDraft(v=>({...v,legal_name:e.target.value}))}/>
+        <input placeholder={rtl ? "الرقم الضريبي" : language === "fr" ? "N° fiscal" : "Tax registration number"} value={newDraft.tax_registration_number} onChange={e=>setNewDraft(v=>({...v,tax_registration_number:e.target.value}))}/>
+        <input placeholder={rtl ? "العملة الافتراضية" : language === "fr" ? "Devise par défaut" : "Default currency"} maxLength={3} value={newDraft.default_currency} onChange={e=>setNewDraft(v=>({...v,default_currency:e.target.value.toUpperCase()}))}/>
+        <input type="number" min="0" max="365" placeholder={rtl ? "أيام السداد" : language === "fr" ? "Délai de paiement (jours)" : "Payment terms (days)"} value={newDraft.payment_terms_days} onChange={e=>setNewDraft(v=>({...v,payment_terms_days:e.target.value}))}/>
+        <input placeholder={rtl ? "اسم البنك" : language === "fr" ? "Banque" : "Bank name"} value={newDraft.bank_name} onChange={e=>setNewDraft(v=>({...v,bank_name:e.target.value}))}/>
+        <input placeholder={rtl ? "صاحب الحساب" : language === "fr" ? "Titulaire du compte" : "Account holder"} value={newDraft.bank_account_holder} onChange={e=>setNewDraft(v=>({...v,bank_account_holder:e.target.value}))}/>
+        <input inputMode="numeric" maxLength={4} placeholder={rtl ? "آخر 4 أرقام من IBAN" : language === "fr" ? "4 derniers chiffres IBAN" : "IBAN last 4 digits"} value={newDraft.bank_iban_last4} onChange={e=>setNewDraft(v=>({...v,bank_iban_last4:e.target.value.replace(/\D/g,"").slice(0,4)}))}/>
+        <input placeholder="SWIFT/BIC" value={newDraft.bank_swift_bic} onChange={e=>setNewDraft(v=>({...v,bank_swift_bic:e.target.value.toUpperCase()}))}/>
+        <input placeholder={rtl ? "مرجع الشهادة" : language === "fr" ? "Référence du certificat" : "Certification reference"} value={newDraft.certification_reference} onChange={e=>setNewDraft(v=>({...v,certification_reference:e.target.value}))}/>
+        <input type="date" aria-label={rtl ? "انتهاء الشهادة" : language === "fr" ? "Expiration du certificat" : "Certification expiry"} value={newDraft.certification_expiry_date} onChange={e=>setNewDraft(v=>({...v,certification_expiry_date:e.target.value ? new Date(e.target.value+"T00:00:00Z").toISOString() : ""}))}/>
         <button type="button" onClick={createNewSupplier} disabled={savingOrg || !newDraft.name.trim()}>{t.save}</button>
         <button type="button" onClick={()=>setShowNew(false)} disabled={savingOrg}>{rtl ? "إلغاء" : language === "fr" ? "Annuler" : "Cancel"}</button>
       </div>
@@ -318,6 +401,7 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
       <div className="nv-filter-actions"><button type="button" onClick={()=>{setQuery("");setAdvancedFilters({});setView("all");}}>{rtl?"مسح":"Clear"}</button></div>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
     {loading ? <p><span className="nv-spinner" aria-hidden="true"/> {t.loading}</p> : <div className="nv-table-wrap"><table className="nv-table"><thead><tr>
       <th><input type="checkbox" checked={filtered.length > 0 && selected.length === filtered.length} onChange={e => setSelected(e.target.checked ? filtered.map(x => x.id) : [])}/></th>
       {[t.account,t.name,t.org,t.hold,t.phone,t.email,t.country,t.address,t.contacts].map(x => <th key={x}>{x}</th>)}
@@ -337,9 +421,57 @@ export default function VendorsDirectory({ company, language = "en", onOpenAccou
         <input aria-label={t.email} placeholder={t.email} value={supplierEdit?.email ?? detail.email ?? ""} onChange={e=>setSupplierEdit(v=>({...v,email:e.target.value}))}/>
         <input aria-label={t.phone} placeholder={t.phone} value={supplierEdit?.phone ?? detail.phone ?? ""} onChange={e=>setSupplierEdit(v=>({...v,phone:e.target.value}))}/>
         <input aria-label="WhatsApp" placeholder="WhatsApp (+971...)" value={supplierEdit?.whatsapp ?? detail.whatsapp ?? ""} onChange={e=>setSupplierEdit(v=>({...v,whatsapp:e.target.value}))}/>
+        <input placeholder={rtl ? "الاسم القانوني" : language === "fr" ? "Raison sociale" : "Legal name"} value={supplierEdit?.legal_name ?? detail.legal_name ?? ""} onChange={e=>setSupplierEdit(v=>({...v,legal_name:e.target.value}))}/>
+        <input placeholder={rtl ? "الرقم الضريبي" : language === "fr" ? "N° fiscal" : "Tax registration number"} value={supplierEdit?.tax_registration_number ?? detail.tax_registration_number ?? ""} onChange={e=>setSupplierEdit(v=>({...v,tax_registration_number:e.target.value}))}/>
+        <input placeholder={rtl ? "العملة الافتراضية" : language === "fr" ? "Devise par défaut" : "Default currency"} maxLength={3} value={supplierEdit?.default_currency ?? detail.default_currency ?? ""} onChange={e=>setSupplierEdit(v=>({...v,default_currency:e.target.value.toUpperCase()}))}/>
+        <input type="number" min="0" max="365" placeholder={rtl ? "أيام السداد" : language === "fr" ? "Délai de paiement (jours)" : "Payment terms (days)"} value={supplierEdit?.payment_terms_days ?? detail.payment_terms_days ?? ""} onChange={e=>setSupplierEdit(v=>({...v,payment_terms_days:e.target.value}))}/>
+        <input placeholder={rtl ? "اسم البنك" : language === "fr" ? "Banque" : "Bank name"} value={supplierEdit?.bank_name ?? detail.bank_name ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_name:e.target.value}))}/>
+        <input placeholder={rtl ? "صاحب الحساب" : language === "fr" ? "Titulaire du compte" : "Account holder"} value={supplierEdit?.bank_account_holder ?? detail.bank_account_holder ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_account_holder:e.target.value}))}/>
+        <input inputMode="numeric" maxLength={4} placeholder={rtl ? "آخر 4 أرقام من IBAN" : language === "fr" ? "4 derniers chiffres IBAN" : "IBAN last 4 digits"} value={supplierEdit?.bank_iban_last4 ?? detail.bank_iban_last4 ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_iban_last4:e.target.value.replace(/\D/g,"").slice(0,4)}))}/>
+        <input placeholder="SWIFT/BIC" value={supplierEdit?.bank_swift_bic ?? detail.bank_swift_bic ?? ""} onChange={e=>setSupplierEdit(v=>({...v,bank_swift_bic:e.target.value.toUpperCase()}))}/>
+        <input placeholder={rtl ? "مرجع الشهادة" : language === "fr" ? "Référence du certificat" : "Certification reference"} value={supplierEdit?.certification_reference ?? detail.certification_reference ?? ""} onChange={e=>setSupplierEdit(v=>({...v,certification_reference:e.target.value}))}/>
+        <input type="date" aria-label={rtl ? "انتهاء الشهادة" : language === "fr" ? "Expiration du certificat" : "Certification expiry"} value={(supplierEdit?.certification_expiry_date ?? detail.certification_expiry_date ?? "").slice(0,10)} onChange={e=>setSupplierEdit(v=>({...v,certification_expiry_date:e.target.value ? new Date(e.target.value+"T00:00:00Z").toISOString() : null}))}/>
+        <span>{rtl ? "حالة التحقق البنكي: " : language === "fr" ? "Vérification bancaire : " : "Bank verification: "}{t[detail.bank_verification_status === "verified" ? "bankVerified" : detail.bank_verification_status === "rejected" ? "bankRejected" : "bankUnverified"]}{detail.bank_reviewed_at ? ` · ${new Date(detail.bank_reviewed_at).toLocaleString()}` : ""}{detail.bank_verification_note ? ` · ${detail.bank_verification_note}` : ""}{detail.bank_details_updated_at ? ` · ${t.bankUpdatedAt}: ${new Date(detail.bank_details_updated_at).toLocaleString()}` : ""}</span>{detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId) && <small>{t.bankMakerChecker}</small>}
         <button type="button" disabled={savingOrg || !supplierEdit} onClick={async()=>{setSavingOrg(true);try{const saved=await updateSupplier(company.id,detail.id,{...detail,...supplierEdit});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));setSupplierEdit(null);}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{rtl ? "حفظ بيانات المورد" : language === "fr" ? "Enregistrer" : "Save supplier details"}</button>
+        <button type="button" disabled={!canReviewBank || savingOrg || Boolean(supplierEdit) || detail.bank_verification_status === "verified" || (detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId))} onClick={async()=>{setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"verified"});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.verifyBank}</button>
+        <button type="button" disabled={!canReviewBank || savingOrg || Boolean(supplierEdit) || (detail.bank_details_updated_by && String(detail.bank_details_updated_by) === String(currentUserId))} onClick={async()=>{const reason=window.prompt(t.bankReviewReason);if(!reason?.trim())return;setSavingOrg(true);setError("");try{const saved=await reviewSupplierBankDetails(company.id,detail.id,{status:"rejected",note:reason.trim()});setDetail(saved);setRows(rows.map(row=>row.id===saved.id?saved:row));}catch(err){setError(err.message||t.notReady);}finally{setSavingOrg(false);}}}>{t.rejectBank}</button>
       </div>}
       {detail.id && <>
+
+        <section className="nv-command" style={{marginTop:12,display:"block"}}>
+          <strong>{t.documents}</strong>
+          <form onSubmit={uploadDocument} className="nv-command" style={{marginTop:8,flexWrap:"wrap"}}>
+            {detail.is_active !== false && canUploadSupplierDocuments ? <>
+            <select aria-label={t.documentType} value={documentDraft.document_type} onChange={e=>setDocumentDraft(v=>({...v,document_type:e.target.value}))}>
+              <option value="bank_evidence">{t.bankEvidence}</option>
+              <option value="certificate">{t.certificate}</option>
+              <option value="tax_document">{t.taxDocument}</option>
+              <option value="trade_license">{t.tradeLicense}</option>
+              <option value="quality_certificate">{t.qualityCertificate}</option>
+              <option value="other">{t.otherDocument}</option>
+            </select>
+            <input type="date" aria-label={t.expiresOn} value={documentDraft.expires_on} onChange={e=>setDocumentDraft(v=>({...v,expires_on:e.target.value}))}/>
+            <input type="text" maxLength={1000} aria-label={t.documentNotes} placeholder={t.documentNotes} value={documentDraft.notes} onChange={e=>setDocumentDraft(v=>({...v,notes:e.target.value}))}/>
+            <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-label={t.chooseFile} onChange={e=>setDocumentDraft(v=>({...v,file:e.target.files?.[0]||null}))} required/>
+            <button type="submit" disabled={documentSaving || !documentDraft.file}>{documentSaving ? "…" : t.uploadDocument}</button>
+            </> : null}
+          </form>
+          {detail.is_active !== false && canUploadSupplierDocuments && <small>{t.documentMaxSize}</small>}
+          {documentsLoading ? <p>{t.documentsLoading}</p> : supplierDocuments.length === 0 ? <p>{t.documentEmpty}</p> : supplierDocuments.map(doc => (
+            <div key={doc.id} className="nv-command" style={{justifyContent:"space-between",marginTop:6}}>
+              <span>
+                {t[doc.document_type === "bank_evidence" ? "bankEvidence" : doc.document_type === "certificate" ? "certificate" : doc.document_type === "tax_document" ? "taxDocument" : doc.document_type === "trade_license" ? "tradeLicense" : doc.document_type === "quality_certificate" ? "qualityCertificate" : "otherDocument"]}
+                {" · "}{doc.original_filename}{" · "}{(doc.file_size / 1024).toFixed(1)} KB
+                {doc.expires_on && <span>{" · "}{t.expiresOn}: {doc.expires_on}</span>}
+                {doc.notes && <span>{" · "}{doc.notes}</span>}
+              </span>
+              <div>
+                <button type="button" disabled={documentSaving} onClick={()=>downloadDocument(doc)}>{t.downloadDocument}</button>
+                <button type="button" disabled={!canReviewBank || documentSaving} onClick={()=>archiveDocument(doc)}>{t.deactivateDocument}</button>
+              </div>
+            </div>
+          ))}
+        </section>
         <div className="nv-command">
           <strong>{t.contacts}</strong>
           <button type="button" onClick={() => openContacts(detail)} disabled={contactsLoading}>{rtl ? "تحديث" : language === "fr" ? "Actualiser" : "Refresh"}</button>

@@ -28,6 +28,7 @@ from app.procurement.manual_purchase_orders import (
     get_items,
     get_order_or_404,
     require_po_role,
+    resolve_manual_po_project,
 )
 from app.procurement.models import ProcurementSupplier
 from app.procurement.materials import MaterialCatalogItem
@@ -208,6 +209,8 @@ def update_manual_purchase_order_draft(
             detail="Only draft manual purchase orders can be edited",
         )
 
+    project = resolve_manual_po_project(db, company_id, payload.project_id)
+
     supplier = db.scalar(
         select(ProcurementSupplier).where(
             ProcurementSupplier.id == payload.supplier_id,
@@ -292,7 +295,8 @@ def update_manual_purchase_order_draft(
 
     order.supplier_id = supplier.id
     order.currency = payload.currency
-    order.project_name = payload.project_name
+    order.project_id = project.id if project else None
+    order.project_name = project.name if project else payload.project_name
     order.cost_center = payload.cost_center
 
     order.subtotal = subtotal

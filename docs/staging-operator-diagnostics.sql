@@ -2,7 +2,7 @@
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
 -- Branch enterprise-expansion (record `git rev-parse --short HEAD`
 -- of the checkout you run this from and include it with the output;
--- no commit hash is hardcoded here). Target head: pm20261215c
+-- no commit hash is hardcoded here). Target head: roles20261216a
 --
 -- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
 --   set -o pipefail
@@ -20,9 +20,11 @@
 -- mfg20261213a/mfg20261213b/mfg20261213c plus the 12 customer
 -- service tables from cs20261213a plus the 8 project-management
 -- tables from pm20261215a plus the 4 project-material tables and
--- purchase_request_items from pm20261215c (all company_id,
+-- purchase_request_items from pm20261215c, plus procurement governance,
+-- supplier evidence, quotation scoring and receipt-quality tables from
+-- roles20261216a (all company_id,
 -- fail-closed RLS; global
--- tables such as password_history are excluded) = 195
+-- tables such as password_history are excluded) = 200
 -- (189 company_id tables + companies). Valid membership roles =
 -- ck_company_membership_role at pm20261215c (KNOWN_ROLES incl.
 -- enterprise + production + customer service + project engineer
@@ -32,7 +34,7 @@
 \else
 \set app_role ''
 \endif
-\echo === 0. Alembic version (target head pm20261215c) ===
+\echo === 0. Alembic version (target head roles20261216a) ===
 BEGIN TRANSACTION READ ONLY;
 DO $diag$
 DECLARE v text;
@@ -64,7 +66,7 @@ LEFT JOIN pg_database d ON d.oid = s.setdatabase
 CROSS JOIN LATERAL unnest(s.setconfig) AS cfg
 WHERE split_part(cfg, '=', 1) IN ('app.company_id', 'app.platform_access');
 
-\echo === 2. RLS inventory summary (expect 195 ENABLED_FORCED) ===
+\echo === 2. RLS inventory summary (expect 200 ENABLED_FORCED) ===
 WITH expected(table_name) AS (VALUES
     ('accounting_ai_audit_agent_reports'),
     ('accounting_ai_audit_findings'),
@@ -232,6 +234,11 @@ WITH expected(table_name) AS (VALUES
     ('project_team_assignments'),
     ('projects'),
     ('purchase_request_items'),
+    ('procurement_approval_policies'),
+    ('purchase_request_approval_steps'),
+    ('procurement_supplier_documents'),
+    ('procurement_scoring_profiles'),
+    ('procurement_receipt_inspections'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -443,6 +450,11 @@ WITH expected(table_name) AS (VALUES
     ('project_team_assignments'),
     ('projects'),
     ('purchase_request_items'),
+    ('procurement_approval_policies'),
+    ('purchase_request_approval_steps'),
+    ('procurement_supplier_documents'),
+    ('procurement_scoring_profiles'),
+    ('procurement_receipt_inspections'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -659,6 +671,11 @@ WITH expected(table_name) AS (VALUES
     ('project_team_assignments'),
     ('projects'),
     ('purchase_request_items'),
+    ('procurement_approval_policies'),
+    ('purchase_request_approval_steps'),
+    ('procurement_supplier_documents'),
+    ('procurement_scoring_profiles'),
+    ('procurement_receipt_inspections'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -938,6 +955,11 @@ WITH expected(table_name) AS (VALUES
     ('project_team_assignments'),
     ('projects'),
     ('purchase_request_items'),
+    ('procurement_approval_policies'),
+    ('purchase_request_approval_steps'),
+    ('procurement_supplier_documents'),
+    ('procurement_scoring_profiles'),
+    ('procurement_receipt_inspections'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -1277,6 +1299,11 @@ WITH expected(table_name) AS (VALUES
     ('project_team_assignments'),
     ('projects'),
     ('purchase_request_items'),
+    ('procurement_approval_policies'),
+    ('purchase_request_approval_steps'),
+    ('procurement_supplier_documents'),
+    ('procurement_scoring_profiles'),
+    ('procurement_receipt_inspections'),
     ('purchase_requests'),
     ('quality_capa_actions'),
     ('quality_certificates'),
@@ -1355,7 +1382,7 @@ SELECT 'table_privileges' AS check_name,
                  || 'gaps counted over present tables only'
             WHEN missing_select + missing_insert + missing_update
                  + missing_delete > 0 THEN 'DML privilege gaps present'
-            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 195 tenant tables'
+            ELSE 'SELECT/INSERT/UPDATE/DELETE on all 200 tenant tables'
        END AS detail,
        tables_present, tables_missing,
        CASE WHEN (SELECT ok FROM role_ok) THEN missing_select END

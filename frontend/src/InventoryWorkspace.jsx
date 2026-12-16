@@ -32,6 +32,8 @@ import {
   receivePurchaseOrder,
   getPurchaseOrderReceivedQuantities,
   getInventoryReceipts,
+  getSupplierReturns,
+  updateSupplierReturnStatus,
   getInventoryValuation,
   seedInventoryValuation,
   getInventoryCostTransactions,
@@ -190,7 +192,27 @@ const words = {
     receivedPreviously: "المستلم سابقاً",
     remaining: "الكمية المتبقية",
     fullyReceived: "اكتمل الاستلام",
-    receiveNow: "الكمية المستلمة الآن",
+    receiveNow: "الكمية المسلّمة الآن",
+    acceptedQuantity: "الكمية المقبولة للمخزون",
+    rejectedQuantity: "الكمية المرفوضة",
+    rejectionReason: "سبب رفض المواد",
+    invalidAcceptedQuantity: "يجب أن تكون الكمية المقبولة بين صفر والكمية المسلّمة.",
+    rejectionReasonRequired: "يرجى إدخال سبب واضح لرفض المواد (3 أحرف على الأقل).",
+    supplierReturns: "مرتجعات الموردين الناتجة عن الفحص",
+    noSupplierReturns: "لا توجد مواد مرفوضة بانتظار المورد.",
+    deliveredQuantity: "المسلّم",
+    accepted: "المقبول",
+    rejected: "المرفوض",
+    returnStatus: "حالة الإرجاع",
+    awaitingSupplierCollection: "بانتظار استلام المورد",
+    collected: "استلمها المورد",
+    resolved: "تمت التسوية",
+    markCollected: "تأكيد استلام المورد",
+    resolveReturn: "تسوية المرتجع",
+    resolutionPending: "لا يمكن إغلاق المرتجع قبل ربط مستند تسوية موثّق (إشعار دائن أو استلام بديل).",
+    resolutionReference: "رقم إشعار الاستبدال أو الإشعار الدائن",
+    resolutionNote: "تفاصيل التسوية",
+    returnUpdated: "تم تحديث حالة مرتجع المورد.",
     submitReceipt: "تأكيد الاستلام",
     noOrders: "لا توجد أوامر شراء صادرة.",
     chooseWarehouse: "اختر المستودع",
@@ -199,7 +221,7 @@ const words = {
     stockStatus: "حالة المخزون",
     totalItems: "عدد الأصناف",
     totalWarehouses: "عدد المستودعات",
-    receiptHelp: "يمكن تسجيل استلام جزئي. لا يمكن تجاوز الكمية المتبقية في أمر الشراء.",
+    receiptHelp: "أدخل الكمية المسلّمة والكمية المقبولة. المرفوض لا يدخل المخزون أو تكلفة الشراء، ويُسجل كمرتجع للمورد. لا يمكن تجاوز المتبقي المقبول في أمر الشراء.",
     invalidExchangeRate: "أدخل سعر صرف موجباً بحد أقصى 8 منازل عشرية.",
     lotAllocationFormat: "أدخل كل دفعة بهذا التنسيق: الرقم | الكمية | تاريخ التصنيع | تاريخ الانتهاء، واستخدم YYYY-MM-DD للتواريخ.",
     lotAllocationRequired: "يجب إدخال تخصيص دفعات لكل صنف يتطلب تتبع الدُفعات.",
@@ -315,7 +337,27 @@ const words = {
     receivedPreviously: "Déjà reçue",
     remaining: "Quantité restante",
     fullyReceived: "Réception complète",
-    receiveNow: "Quantité reçue",
+    receiveNow: "Quantité livrée",
+    acceptedQuantity: "Quantité acceptée en stock",
+    rejectedQuantity: "Quantité rejetée",
+    rejectionReason: "Motif du rejet",
+    invalidAcceptedQuantity: "La quantité acceptée doit être comprise entre zéro et la quantité livrée.",
+    rejectionReasonRequired: "Indiquez un motif de rejet d’au moins 3 caractères.",
+    supplierReturns: "Retours fournisseur issus du contrôle",
+    noSupplierReturns: "Aucun article rejeté en attente du fournisseur.",
+    deliveredQuantity: "Livrée",
+    accepted: "Acceptée",
+    rejected: "Rejetée",
+    returnStatus: "État du retour",
+    awaitingSupplierCollection: "En attente de collecte fournisseur",
+    collected: "Collecté par le fournisseur",
+    resolved: "Résolu",
+    markCollected: "Confirmer la collecte",
+    resolveReturn: "Clôturer le retour",
+    resolutionPending: "Le retour ne peut être clôturé avant le rattachement d’un document de règlement vérifié (avoir fournisseur ou réception de remplacement).",
+    resolutionReference: "Référence du remplacement ou de l’avoir fournisseur",
+    resolutionNote: "Détails du règlement",
+    returnUpdated: "Statut du retour fournisseur mis à jour.",
     submitReceipt: "Confirmer la réception",
     noOrders: "Aucun bon de commande émis.",
     chooseWarehouse: "Choisir un entrepôt",
@@ -324,7 +366,7 @@ const words = {
     stockStatus: "État du stock",
     totalItems: "Articles",
     totalWarehouses: "Entrepôts",
-    receiptHelp: "La réception partielle est autorisée, sans dépasser le reste du bon.",
+    receiptHelp: "Saisissez les quantités livrées et acceptées. Les quantités rejetées n’entrent ni en stock ni dans le coût d’achat et sont suivies comme retours fournisseur.",
     invalidExchangeRate: "Saisissez un taux positif avec 8 décimales au maximum.",
     lotAllocationFormat: "Saisissez chaque lot au format : numéro | quantité | fabrication | expiration, dates au format AAAA-MM-JJ.",
     lotAllocationRequired: "Chaque article suivi par lot nécessite des allocations de lots.",
@@ -439,7 +481,27 @@ const words = {
     receivedPreviously: "Previously received",
     remaining: "Remaining quantity",
     fullyReceived: "Fully received",
-    receiveNow: "Quantity received now",
+    receiveNow: "Quantity delivered now",
+    acceptedQuantity: "Quantity accepted into stock",
+    rejectedQuantity: "Rejected quantity",
+    rejectionReason: "Rejection reason",
+    invalidAcceptedQuantity: "Accepted quantity must be between zero and the delivered quantity.",
+    rejectionReasonRequired: "Enter a clear rejection reason of at least 3 characters.",
+    supplierReturns: "Supplier returns from receiving inspection",
+    noSupplierReturns: "No rejected goods are awaiting supplier collection.",
+    deliveredQuantity: "Delivered",
+    accepted: "Accepted",
+    rejected: "Rejected",
+    returnStatus: "Return status",
+    awaitingSupplierCollection: "Awaiting supplier collection",
+    collected: "Collected by supplier",
+    resolved: "Resolved",
+    markCollected: "Mark collected",
+    resolveReturn: "Resolve return",
+    resolutionPending: "This return cannot be closed until a verified settlement document (supplier credit note or replacement receipt) is linked.",
+    resolutionReference: "Replacement receipt or supplier credit reference",
+    resolutionNote: "Resolution details",
+    returnUpdated: "Supplier return status updated.",
     submitReceipt: "Confirm the receipt",
     noOrders: "No issued purchase orders.",
     chooseWarehouse: "Choose warehouse",
@@ -448,7 +510,7 @@ const words = {
     stockStatus: "Stock status",
     totalItems: "Items",
     totalWarehouses: "Warehouses",
-    receiptHelp: "Partial receipts are supported. The remaining PO quantity cannot be exceeded.",
+    receiptHelp: "Enter delivered and accepted quantities. Rejected goods never enter stock or purchase cost and are tracked as supplier returns. Accepted quantities cannot exceed the remaining PO quantity.",
     invalidExchangeRate: "Enter a positive exchange rate with no more than 8 decimal places.",
     lotAllocationFormat: "Enter each lot as: number | quantity | manufacture date | expiry date, using YYYY-MM-DD dates.",
     lotAllocationRequired: "Lot allocations are required for every lot-tracked item.",
@@ -794,7 +856,7 @@ function displayValue(value) {
   return String(value);
 }
 
-export default function InventoryWorkspace({ company, language = "ar" }) {
+export default function InventoryWorkspace({ company, language = "ar", currentUserRole }) {
   const bt = binWords[language] || binWords.en;
   const t = { ...words.en, ...(NOVA_COMMON_TRANSLATIONS[language] || {}), ...(words[language] || {}) };
   const rtl = ["ar", "fa", "ur", "ps", "he"].includes(language);
@@ -809,6 +871,8 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
   const [balances, setBalances] = useState([]);
   const [movements, setMovements] = useState([]);
   const [receipts, setReceipts] = useState([]);
+  const [supplierReturns, setSupplierReturns] = useState([]);
+  const [returnSavingId, setReturnSavingId] = useState("");
   const [valuationBalances, setValuationBalances] = useState([]);
   const [valuationLoading, setValuationLoading] = useState(false);
   const [inventoryReconciliation, setInventoryReconciliation] = useState(null);
@@ -896,6 +960,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         orderData,
         manualOrderData,
         receiptData,
+        supplierReturnData,
       ] = await Promise.all([
         getWarehouses(company.id),
         getInventoryBins(company.id),
@@ -905,6 +970,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         getPurchaseOrders(company.id),
         getManualPurchaseOrders(company.id),
         getInventoryReceipts(company.id),
+        getSupplierReturns(company.id),
       ]);
 
       setWarehouses(Array.isArray(warehouseData) ? warehouseData : []);
@@ -913,6 +979,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
       setBalances(Array.isArray(balanceData) ? balanceData : []);
       setMovements(Array.isArray(movementData) ? movementData : []);
       setReceipts(Array.isArray(receiptData) ? receiptData : []);
+      setSupplierReturns(Array.isArray(supplierReturnData) ? supplierReturnData : []);
       const rfqOrders = (Array.isArray(orderData) ? orderData : []).map(
         (order) => ({ ...order, source: "rfq" })
       );
@@ -976,6 +1043,8 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
         purchase_order_item_id: line.id,
         item_id: match?.id || "",
         quantity: "",
+        accepted_quantity: "",
+        rejection_reason: "",
         bin_id: "",
         notes: "",
       };
@@ -1346,14 +1415,29 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
       .filter((line) => Number(line.quantity) > 0)
       .map((line) => {
         const selectedItem = items.find((item) => item.id === line.item_id);
+        const deliveredQuantity = Number(line.quantity);
+        const acceptedQuantity = line.accepted_quantity === "" || line.accepted_quantity == null
+          ? deliveredQuantity
+          : Number(line.accepted_quantity);
+        const rejectedQuantity = deliveredQuantity - acceptedQuantity;
+        if (!Number.isFinite(acceptedQuantity) || acceptedQuantity < 0 || acceptedQuantity > deliveredQuantity) {
+          trackingInputError = t.invalidAcceptedQuantity;
+        } else if (rejectedQuantity > 0 && String(line.rejection_reason || "").trim().length < 3) {
+          trackingInputError = t.rejectionReasonRequired;
+        }
         const payload = {
           purchase_order_item_id: line.purchase_order_item_id,
           item_id: line.item_id || null,
           bin_id: line.bin_id || null,
           quantity: String(line.quantity).trim(),
+          accepted_quantity: String(acceptedQuantity),
+          rejection_reason: rejectedQuantity > 0 ? String(line.rejection_reason || "").trim() : null,
           notes: line.notes || null,
         };
         if (selectedItem?.tracking_mode === "lot") {
+          if (acceptedQuantity === 0) {
+            payload.lot_allocations = [];
+          } else {
           const allocations = String(line.lot_allocations_text || "").split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
           const quantityUnits = (value) => {
             const numeric = Number(value);
@@ -1391,14 +1475,16 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
               expiry_date: parts[3] || null,
             };
           }).filter(Boolean);
-          const receivedUnits = quantityUnits(line.quantity);
-          if (!payload.lot_allocations.length && !trackingInputError) trackingInputError = t.lotAllocationRequired;
-          if (!trackingInputError && (receivedUnits === null || allocatedUnits !== receivedUnits)) trackingInputError = t.lotAllocationSum;
+          const receivedUnits = quantityUnits(acceptedQuantity);
+          if (acceptedQuantity > 0 && !payload.lot_allocations.length && !trackingInputError) trackingInputError = t.lotAllocationRequired;
+          if (acceptedQuantity > 0 && !trackingInputError && (receivedUnits === null || allocatedUnits !== receivedUnits)) trackingInputError = t.lotAllocationSum;
+          }
         } else if (selectedItem?.tracking_mode === "serial") {
           payload.serial_numbers = String(line.serial_numbers_text || "").split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean);
-          const receivedQuantity = Number(line.quantity);
-          if (!payload.serial_numbers.length) trackingInputError = t.serialNumbersRequired;
-          else if (!Number.isInteger(receivedQuantity) || payload.serial_numbers.length !== receivedQuantity) trackingInputError = t.serialCountMismatch;
+          const receivedQuantity = acceptedQuantity;
+          if (receivedQuantity > 0 && !payload.serial_numbers.length) trackingInputError = t.serialNumbersRequired;
+          else if (receivedQuantity > 0 && (!Number.isInteger(receivedQuantity) || payload.serial_numbers.length !== receivedQuantity)) trackingInputError = t.serialCountMismatch;
+          else if (receivedQuantity === 0) payload.serial_numbers = [];
           else {
             const normalizedSerials = payload.serial_numbers.map((value) => value.toLocaleUpperCase());
             if (normalizedSerials.some((value) => value.length > 120) ||
@@ -1447,6 +1533,31 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
       setError(err.message || t.error);
     } finally {
       setSaving(false);
+    }
+  }
+
+
+  async function updateSupplierReturn(inspection, status) {
+    const payload = { status };
+    if (status === "resolved") {
+      const reference = window.prompt(t.resolutionReference);
+      if (!reference?.trim()) return;
+      const note = window.prompt(t.resolutionNote);
+      if (!note?.trim()) return;
+      payload.resolution_reference = reference.trim();
+      payload.resolution_note = note.trim();
+    }
+    setReturnSavingId(inspection.id);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await updateSupplierReturnStatus(company.id, inspection.id, payload);
+      setSupplierReturns(current => current.map(row => row.id === saved.id ? saved : row));
+      setNotice(t.returnUpdated);
+    } catch (err) {
+      setError(err.message || t.error);
+    } finally {
+      setReturnSavingId("");
     }
   }
 
@@ -1869,6 +1980,31 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                   </form>
                 )}
 
+
+                <div className="inv-panel" style={{ marginBottom: 14 }}>
+                  <div className="inv-head"><h3>{t.supplierReturns}</h3><span className="inv-muted">{supplierReturns.length} · {t.resultCount}</span></div>
+                  {supplierReturns.length === 0 ? <div className="inv-empty">{t.noSupplierReturns}</div> : <div className="inv-table-wrap"><table>
+                    <thead><tr><th>{t.receiptNumber}</th><th>{t.supplier}</th><th>{t.inventoryItem}</th><th>{t.deliveredQuantity}</th><th>{t.accepted}</th><th>{t.rejected}</th><th>{t.rejectionReason}</th><th>{t.returnStatus}</th><th>{t.status}</th></tr></thead>
+                    <tbody>{supplierReturns.map(row => (
+                      <tr key={row.id}>
+                        <td>{row.receipt_number}</td>
+                        <td>{row.supplier_name}</td>
+                        <td>{row.item_name}</td>
+                        <td>{Number(row.delivered_quantity).toLocaleString()}</td>
+                        <td>{Number(row.accepted_quantity).toLocaleString()}</td>
+                        <td>{Number(row.rejected_quantity).toLocaleString()}</td>
+                        <td>{row.rejection_reason || "—"}</td>
+                        <td>{row.return_status === "awaiting_supplier_collection" ? t.awaitingSupplierCollection : row.return_status === "collected" ? t.collected : row.return_status === "resolved" ? t.resolved : "—"}</td>
+                        <td>
+                          {canManageSupplierReturns && row.return_status === "awaiting_supplier_collection" && <button type="button" disabled={returnSavingId === row.id} onClick={() => updateSupplierReturn(row, "collected")}>{returnSavingId === row.id ? "…" : t.markCollected}</button>}
+                          {row.return_status === "collected" && <small>{t.resolutionPending}</small>}
+                          {row.return_status === "resolved" && <small>{row.resolution_reference || "—"}</small>}
+                        </td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>}
+                </div>
+
                 {warehouses.length === 0 ? (
                   <div className="inv-empty">{t.noWarehouses}</div>
                 ) : (
@@ -2258,6 +2394,9 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                         )
                       );
                       const isFullyReceived = remainingQuantity <= 0;
+                      const deliveredNow = Number(state.quantity || 0);
+                      const acceptedNow = state.accepted_quantity === "" || state.accepted_quantity == null ? deliveredNow : Number(state.accepted_quantity);
+                      const rejectedNow = Math.max(0, deliveredNow - acceptedNow);
 
                       return (
                         <div className="inv-line" key={line.id}>
@@ -2333,6 +2472,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
 
                                   if (entered === "") {
                                     updateReceiptLine(line.id, "quantity", "");
+                                    updateReceiptLine(line.id, "accepted_quantity", "");
                                     return;
                                   }
 
@@ -2344,12 +2484,39 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                                     numericValue <= remainingQuantity
                                   ) {
                                     updateReceiptLine(line.id, "quantity", entered);
+                                    if (state.accepted_quantity !== "" && Number(state.accepted_quantity) > numericValue) {
+                                      updateReceiptLine(line.id, "accepted_quantity", entered);
+                                    }
                                   }
                                 }}
                               />
                             </div>
 
-                            {items.find((item) => item.id === state.item_id)?.tracking_mode === "lot" && (
+                            <div className="inv-field">
+                              <label>{t.acceptedQuantity}</label>
+                              <input
+                                type="number"
+                                min="0"
+                                max={state.quantity || 0}
+                                step="0.0001"
+                                value={state.accepted_quantity === "" ? (state.quantity || "") : state.accepted_quantity}
+                                disabled={saving || receiptProgressLoading || isFullyReceived || !(Number(state.quantity) > 0)}
+                                onChange={(e) => updateReceiptLine(line.id, "accepted_quantity", e.target.value)}
+                              />
+                              <small>{t.rejectedQuantity}: {rejectedNow.toLocaleString()}</small>
+                            </div>
+                            {rejectedNow > 0 && (
+                              <div className="inv-field full">
+                                <label>{t.rejectionReason}</label>
+                                <input
+                                  value={state.rejection_reason || ""}
+                                  maxLength={500}
+                                  onChange={(e) => updateReceiptLine(line.id, "rejection_reason", e.target.value)}
+                                />
+                              </div>
+                            )}
+
+                            {acceptedNow > 0 && items.find((item) => item.id === state.item_id)?.tracking_mode === "lot" && (
                               <div className="inv-field full">
                                 <label>{language === "ar" ? "تخصيص الدُفعات (كل سطر: رقم الدفعة | الكمية | التصنيع | الانتهاء)" : language === "fr" ? "Lots (une ligne : numéro | quantité | fabrication | expiration)" : "Lot allocations (one line: lot number | quantity | manufacture date | expiry date)"}</label>
                                 <textarea
@@ -2360,7 +2527,7 @@ export default function InventoryWorkspace({ company, language = "ar" }) {
                                 />
                               </div>
                             )}
-                            {items.find((item) => item.id === state.item_id)?.tracking_mode === "serial" && (
+                            {acceptedNow > 0 && items.find((item) => item.id === state.item_id)?.tracking_mode === "serial" && (
                               <div className="inv-field full">
                                 <label>{language === "ar" ? "الأرقام التسلسلية (افصل بفاصلة أو سطر جديد)" : language === "fr" ? "Numéros de série (séparés par virgule ou ligne)" : "Serial numbers (comma or newline separated)"}</label>
                                 <textarea

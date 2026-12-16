@@ -220,7 +220,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
               <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder={t.name} required maxLength={200} />
               <input value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} placeholder={t.code} maxLength={60} />
               <textarea value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder={t.description} />
-              <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
+              <select value={editForm.status} disabled={!canManage} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
                 {["planned", "active", "on_hold", "completed", "cancelled"].map((value) => <option key={value} value={value}>{t[value]}</option>)}
               </select>
               <button type="submit" disabled={busy}>{t.save}</button>

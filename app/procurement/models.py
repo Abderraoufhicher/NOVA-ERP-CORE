@@ -1056,6 +1056,31 @@ class PurchaseRequestApprovalStep(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class ProcurementScoringProfile(Base):
+    """Reusable company-scoped quotation scoring weights."""
+
+    __tablename__ = "procurement_scoring_profiles"
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id", "name",
+            name="uq_proc_scoring_profile_company_name",
+        ),
+        UniqueConstraint(
+            "company_id", "id",
+            name="uq_proc_scoring_profile_company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    weights: Mapped[dict] = mapped_column(JSON, nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
 class ProcurementSupplierDocument(Base):
     """Company-scoped supplier evidence files with immutable upload metadata."""
 

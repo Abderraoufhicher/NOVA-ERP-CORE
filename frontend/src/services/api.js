@@ -633,18 +633,57 @@ export async function getSuppliers(companyId, includeInactive = false) {
 
 export async function updateSupplier(companyId, supplierId, data) {
   const body = {};
-  const fields = ['organization_number', 'supplier_code', 'name', 'email', 'phone', 'whatsapp', 'country', 'address', 'notes'];
+  const fields = ['organization_number', 'supplier_code', 'name', 'email', 'phone', 'whatsapp', 'country', 'address', 'legal_name', 'tax_registration_number', 'default_currency', 'payment_terms_days', 'bank_name', 'bank_account_holder', 'bank_iban_last4', 'bank_swift_bic', 'certification_reference', 'certification_expiry_date', 'notes'];
   for (const field of fields) {
     if (!Object.prototype.hasOwnProperty.call(data, field)) continue;
     const value = data[field];
     body[field] = typeof value === 'string' ? (value.trim() || null) : value;
   }
   if (typeof body.country === 'string') body.country = body.country.toUpperCase();
+  if (typeof body.default_currency === 'string') body.default_currency = body.default_currency.toUpperCase();
+  if (typeof body.bank_swift_bic === 'string') body.bank_swift_bic = body.bank_swift_bic.toUpperCase();
   return patchJson(
     `/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}`,
     body
   );
-}export async function createSupplier(companyId, data) {
+}
+
+export async function reviewSupplierBankDetails(companyId, supplierId, decision) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/bank-verification`, decision);
+}
+
+export async function getSupplierDocuments(companyId, supplierId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents`);
+}
+
+export async function uploadSupplierDocument(companyId, supplierId, data) {
+  const body = new FormData();
+  body.append("document_type", data.document_type);
+  if (data.expires_on) body.append("expires_on", data.expires_on);
+  if (data.notes?.trim()) body.append("notes", data.notes.trim());
+  body.append("file", data.file);
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents`, { method: "POST", body });
+}
+
+export async function getSupplierDocumentFile(companyId, supplierId, documentId) {
+  const token = getToken();
+  const response = await fetch(`${API_BASE_URL}/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents/${encodeURIComponent(documentId)}/file`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const error = new Error("Unable to retrieve the supplier document. Please try again.");
+    error.status = response.status;
+    throw error;
+  }
+  return response.blob();
+}
+
+export async function deactivateSupplierDocument(companyId, supplierId, documentId) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/documents/${encodeURIComponent(documentId)}/deactivate`, {});
+}
+
+export async function createSupplier(companyId, data) {
   return postJson(
     `/procurement/companies/${encodeURIComponent(companyId)}/suppliers`,
     {
@@ -656,6 +695,16 @@ export async function updateSupplier(companyId, supplierId, data) {
       phone: data.phone?.trim() || null,
       whatsapp: data.whatsapp?.trim() || null,
       address: data.address?.trim() || null,
+      legal_name: data.legal_name?.trim() || null,
+      tax_registration_number: data.tax_registration_number?.trim() || null,
+      default_currency: data.default_currency?.trim().toUpperCase() || null,
+      payment_terms_days: data.payment_terms_days === "" || data.payment_terms_days == null ? null : Number(data.payment_terms_days),
+      bank_name: data.bank_name?.trim() || null,
+      bank_account_holder: data.bank_account_holder?.trim() || null,
+      bank_iban_last4: data.bank_iban_last4?.trim() || null,
+      bank_swift_bic: data.bank_swift_bic?.trim().toUpperCase() || null,
+      certification_reference: data.certification_reference?.trim() || null,
+      certification_expiry_date: data.certification_expiry_date || null,
       notes: data.notes?.trim() || null,
     }
   );
@@ -713,9 +762,86 @@ export async function createSupplierCategory(companyId, data) { return postJson(
 export async function getSupplierCategoryAssignments(companyId, supplierId) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/categories`); }
 export async function assignSupplierCategories(companyId, supplierId, categoryIds) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/suppliers/${encodeURIComponent(supplierId)}/categories`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category_ids: categoryIds }) }); }
 export async function getSuppliersInCategory(companyId, categoryId) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/supplier-categories/${encodeURIComponent(categoryId)}/suppliers`); }
+export async function getPurchaseApprovalPolicies(companyId) { return request(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-approval-policies`); }
+export async function createPurchaseApprovalPolicy(companyId, data) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-approval-policies`, {
+    name: data.name.trim(),
+    department: data.department?.trim() || null,
+    project_name: data.project_name?.trim() || null,
+    currency: String(data.currency || "AED").trim().toUpperCase(),
+    min_amount: Number(data.min_amount || 0),
+    max_amount: data.max_amount === "" || data.max_amount == null ? null : Number(data.max_amount),
+    approval_roles: data.approval_roles,
+    priority: Number(data.priority || 0),
+  });
+}
+export async function deactivatePurchaseApprovalPolicy(companyId, policyId) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-approval-policies/${encodeURIComponent(policyId)}/deactivate`, {});
+}
 export async function submitPurchaseRequest(companyId, requestId) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/submit`, {}); }
 export async function approvePurchaseRequest(companyId, requestId) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/approve`, {}); }
 export async function rejectPurchaseRequest(companyId, requestId, reason) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/reject`, { reason }); }
+
+
+export async function getProjects(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/projects`);
+}
+
+export async function getPurchaseOrderProjects(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/projects/purchase-order-options`);
+}
+
+export async function createProject(companyId, data) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/projects`, {
+    code: data.code?.trim() || null,
+    name: data.name.trim(),
+    description: data.description?.trim() || null,
+    status: data.status || "planned",
+    start_date: data.start_date || null,
+    end_date: data.end_date || null,
+    budget_amount: data.budget_amount === "" || data.budget_amount == null ? null : Number(data.budget_amount),
+    currency: (data.currency || "AED").toUpperCase(),
+  });
+}
+
+export async function updateProject(companyId, projectId, data) {
+  return patchJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}`,
+    data
+  );
+}
+
+export async function updateProjectMember(companyId, projectId, assignmentId, data) {
+  return patchJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(assignmentId)}`,
+    data
+  );
+}
+
+export async function assignProjectMember(companyId, projectId, data) {
+  return postJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/members`,
+    { membership_id: data.membership_id, project_role: data.project_role }
+  );
+}
+
+export async function getProjectMembers(companyId, projectId) {
+  return request(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/members`
+  );
+}
+
+export async function getProjectCostSummary(companyId, projectId) {
+  return request(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/cost-summary`
+  );
+}
+
+export async function getProjectEligibleMembers(companyId, projectId) {
+  return request(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/eligible-members`
+  );
+}
 
 // PURCHASE REQUESTS
 
@@ -737,6 +863,8 @@ export async function createPurchaseRequest(companyId, data) {
     `/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests`,
     {
       department: data.department?.trim() || null,
+      project_name: data.project_name?.trim() || null,
+      project_id: data.project_id || null,
       description: data.description?.trim() || null,
       priority: data.priority || "normal",
       required_date: data.required_date || null,
@@ -776,6 +904,7 @@ export async function createRFQ(companyId, data) {
       purchase_request_id: data.purchase_request_id,
       title: data.title.trim(),
       description: data.description?.trim() || null,
+      project_name: data.project_name?.trim() || null,
       currency: data.currency || "AED",
       delivery_location: data.delivery_location?.trim() || null,
       delivery_terms: data.delivery_terms?.trim() || null,
@@ -837,8 +966,31 @@ export async function createRFQQuotation(
   );
 }
 
-// Comparison API retained for compatibility.
-// The comparison feature remains deferred.
+// Weighted quotation comparison and reusable company scoring profiles.
+
+export async function getQuotationScoringProfiles(companyId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles`);
+}
+export async function createQuotationScoringProfile(companyId, data) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles`, {
+    name: data.name.trim(),
+    weights: data.weights,
+    is_default: Boolean(data.is_default),
+  });
+}
+export async function updateQuotationScoringProfile(companyId, profileId, data) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles/${encodeURIComponent(profileId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+export async function setDefaultQuotationScoringProfile(companyId, profileId) {
+  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles/${encodeURIComponent(profileId)}/set-default`, {});
+}
+export async function deleteQuotationScoringProfile(companyId, profileId) {
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/quotation-scoring-profiles/${encodeURIComponent(profileId)}`, { method: "DELETE" });
+}
 
 export async function compareRFQQuotations(
   companyId,
@@ -992,7 +1144,7 @@ export async function createChequeRequest(companyId, data) {
   const created = await postJson(`/procurement/companies/${encodeURIComponent(companyId)}/accounts/cheque-requests`, {
     invoice_id: data.invoice_id,
     installment_id: data.installment_id || null,
-    amount: Number(data.amount),
+    amount: String(data.amount),
     reason: data.reason.trim(),
   });
   if (data.file) {
@@ -1022,6 +1174,12 @@ export async function downloadChequeRequestAttachment(companyId, requestId) {
     throw error;
   }
   return response.blob();
+}
+
+export async function uploadChequeRequestAttachment(companyId, requestId, file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request(`/procurement/companies/${encodeURIComponent(companyId)}/accounts/cheque-requests/${encodeURIComponent(requestId)}/attachment`, { method: "POST", body: form });
 }
 
 export async function reviewChequeRequest(companyId, requestId, decision, note = "") {

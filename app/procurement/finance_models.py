@@ -422,6 +422,14 @@ class FixedAssetMaintenance(Base):
             ["procurement_suppliers.company_id", "procurement_suppliers.id"],
             name="fk_fixed_asset_maintenance_company_supplier",
             ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["company_id", "project_expense_id"],
+            ["project_expenses.company_id", "project_expenses.id"],
+            name="fk_fixed_asset_maintenance_company_expense",
+            ondelete="RESTRICT"),
+        UniqueConstraint(
+            "company_id", "project_expense_id",
+            name="uq_fixed_asset_maintenance_project_expense"),
         CheckConstraint("cost >= 0", name="ck_fixed_asset_maintenance_cost"),
         CheckConstraint(
             "status IN ('scheduled','completed','cancelled')",
@@ -438,6 +446,7 @@ class FixedAssetMaintenance(Base):
         Numeric(18, 4), default=Decimal("0"), server_default="0", nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     supplier_id: Mapped[str | None] = mapped_column(String(36))
+    project_expense_id: Mapped[str | None] = mapped_column(String(36), index=True)
     status: Mapped[str] = mapped_column(
         String(12), default="completed", server_default="completed", nullable=False)
     next_due_date: Mapped[date | None] = mapped_column(Date)

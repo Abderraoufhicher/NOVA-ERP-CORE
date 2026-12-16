@@ -521,7 +521,7 @@ def create_supplier(
         bank_iban_last4=payload.bank_iban_last4,
         bank_swift_bic=payload.bank_swift_bic,
         bank_verification_status="unverified",
-        bank_details_updated_by=(user.id if any((payload.bank_name, payload.bank_account_holder, payload.bank_iban_last4, payload.bank_swift_bic)) else None),
+        bank_details_updated_by=(user.id if any(getattr(payload, field) for field in _BANK_FIELDS) else None),
         bank_details_updated_at=(datetime.now(timezone.utc) if any((payload.bank_name, payload.bank_account_holder, payload.bank_iban_last4, payload.bank_swift_bic)) else None),
         certification_reference=payload.certification_reference,
         certification_expiry_date=payload.certification_expiry_date,

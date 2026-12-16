@@ -1756,6 +1756,8 @@ export async function getUpcomingFixedAssetMaintenance(companyId, days = 30) { r
 export async function getTelematicsProviders(companyId) { return request(fixedAssetsPath(companyId, "/telematics/providers")); }
 export async function getFixedAssetEvents(companyId, assetId) { return request(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/events`)); }
 export async function getFixedAssetMaintenance(companyId, assetId) { return request(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/maintenance`)); }
+export async function getFixedAssetUsage(companyId, assetId) { return request(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/usage`)); }
+export async function createFixedAssetUsage(companyId, assetId, payload) { return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/usage`), payload); }
 export async function createFixedAssetMaintenance(companyId, assetId, payload) { return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/maintenance`), payload); }
 export async function getFixedAssetDocuments(companyId, assetId) { return request(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/documents`)); }
 export async function createFixedAssetDocument(companyId, assetId, payload) { return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/documents`), payload); }

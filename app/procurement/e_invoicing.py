@@ -196,3 +196,21 @@ def assert_outbound_invoice_channel_ready(db: Session, company_id: str) -> None:
         409,
         "Electronic invoicing is enabled for this company, but its country plugin and ASP transport adapter are not connected yet. The invoice remains a draft; PDF-only issuance is blocked.",
     )
+
+
+def assert_incoming_supplier_invoice_channel_ready(db: Session, company_id: str) -> None:
+    """Prevent treating a PDF-only upload as an electronic supplier invoice.
+
+    The electronic inbound parser is a later adapter milestone. Until it is
+    installed, enabled companies must not silently register PDF-only AP source
+    documents as if they were compliant structured invoices.
+    """
+    row = db.scalar(select(CompanyEInvoicingSettings).where(
+        CompanyEInvoicingSettings.company_id == company_id
+    ))
+    if row is None or not row.e_invoicing_enabled:
+        return
+    raise HTTPException(
+        409,
+        "Electronic invoicing is enabled for this company, but incoming ASP document ingestion is not connected yet. PDF-only supplier invoice registration is blocked until the electronic receiver is available.",
+    )

@@ -157,13 +157,9 @@ def update_e_invoicing_settings(
         )
     if payload.environment == "production":
         raise HTTPException(409, "Production mode is unavailable until a real ASP adapter, secure company credentials, successful connectivity verification, and end-to-end certification are implemented.")
-    if payload.e_invoicing_enabled:
-        if country != "AE":
-            raise HTTPException(422, "No electronic-invoicing country plugin is installed for this jurisdiction yet.")
-        if standard != "UAE_PINT_AE":
-            raise HTTPException(422, "The UAE electronic-invoicing standard must be UAE_PINT_AE.")
-        if not provider:
-            raise HTTPException(422, "Select an accredited ASP before enabling electronic invoicing.")
+
+    provider_row = None
+    if provider:
         provider_row = db.scalar(select(EInvoicingProvider).where(
             EInvoicingProvider.provider_code == provider,
             EInvoicingProvider.country_code == country,
@@ -173,8 +169,16 @@ def update_e_invoicing_settings(
         if provider_row is None:
             raise HTTPException(422, "The selected ASP is not in the active accredited provider directory for this jurisdiction.")
         supported = json.loads(provider_row.supported_standards_json or "[]")
-        if standard not in supported:
+        if standard and standard not in supported:
             raise HTTPException(422, "The selected ASP has not been verified for the configured electronic-invoicing standard.")
+
+    if payload.e_invoicing_enabled:
+        if country != "AE":
+            raise HTTPException(422, "No electronic-invoicing country plugin is installed for this jurisdiction yet.")
+        if standard != "UAE_PINT_AE":
+            raise HTTPException(422, "The UAE electronic-invoicing standard must be UAE_PINT_AE.")
+        if not provider_row:
+            raise HTTPException(422, "Select an accredited ASP before enabling electronic invoicing.")
 
     row = db.scalar(select(CompanyEInvoicingSettings).where(
         CompanyEInvoicingSettings.company_id == company_id

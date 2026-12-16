@@ -113,7 +113,11 @@ from app.db import get_db
 from app.models import User
 from app.procurement.models import CompanyMembership
 from app.procurement.purchase_orders import PurchaseOrder, PurchaseOrderItem
-from app.procurement.inventory_models import InventoryReceipt, InventoryReceiptLine
+from app.procurement.inventory_models import (
+    InventoryReceipt, InventoryReceiptLine,
+    ManualInventoryReceipt, ManualInventoryReceiptLine,
+)
+from app.procurement.manual_purchase_orders import ManualPurchaseOrder, ManualPurchaseOrderItem
 from app.procurement.router import require_membership
 from app.security import get_current_user
 
@@ -433,6 +437,49 @@ def project_cost_summary(
         .order_by(PurchaseOrder.currency)
     ).all()
 
+    manual_committed_rows = db.execute(
+        select(ManualPurchaseOrder.currency, func.sum(ManualPurchaseOrder.total_amount))
+        .where(
+            ManualPurchaseOrder.company_id == company_id,
+            ManualPurchaseOrder.project_id == project_id,
+            ManualPurchaseOrder.status.in_(("issued", "received")),
+        )
+        .group_by(ManualPurchaseOrder.currency)
+        .order_by(ManualPurchaseOrder.currency)
+    ).all()
+
+    manual_received_rows = db.execute(
+        select(
+            ManualPurchaseOrder.currency,
+            func.sum(ManualInventoryReceiptLine.quantity * ManualPurchaseOrderItem.unit_price),
+        )
+        .join(
+            ManualPurchaseOrderItem,
+            (ManualPurchaseOrderItem.company_id == ManualPurchaseOrder.company_id)
+            & (ManualPurchaseOrderItem.purchase_order_id == ManualPurchaseOrder.id),
+        )
+        .join(
+            ManualInventoryReceipt,
+            (ManualInventoryReceipt.company_id == ManualPurchaseOrder.company_id)
+            & (ManualInventoryReceipt.purchase_order_id == ManualPurchaseOrder.id),
+        )
+        .join(
+            ManualInventoryReceiptLine,
+            (ManualInventoryReceiptLine.company_id == ManualInventoryReceipt.company_id)
+            & (ManualInventoryReceiptLine.receipt_id == ManualInventoryReceipt.id)
+            & (ManualInventoryReceiptLine.purchase_order_id == ManualPurchaseOrder.id)
+            & (ManualInventoryReceiptLine.purchase_order_item_id == ManualPurchaseOrderItem.id),
+        )
+        .where(
+            ManualPurchaseOrder.company_id == company_id,
+            ManualPurchaseOrder.project_id == project_id,
+            ManualPurchaseOrder.status.in_(("issued", "received")),
+            ManualInventoryReceipt.status == "posted",
+        )
+        .group_by(ManualPurchaseOrder.currency)
+        .order_by(ManualPurchaseOrder.currency)
+    ).all()
+
     received_rows = db.execute(
         select(
             PurchaseOrder.currency,
@@ -465,15 +512,22 @@ def project_cost_summary(
         .order_by(PurchaseOrder.currency)
     ).all()
 
+    committed_totals = {}
+    for currency, amount in [*committed_rows, *manual_committed_rows]:
+        committed_totals[currency] = committed_totals.get(currency, Decimal("0")) + (amount or Decimal("0"))
+    received_totals = {}
+    for currency, amount in [*received_rows, *manual_received_rows]:
+        received_totals[currency] = received_totals.get(currency, Decimal("0")) + (amount or Decimal("0"))
+
     return {
         "project_id": project_id,
         "committed_purchase_orders": [
-            {"currency": currency, "amount": str(amount or 0)}
-            for currency, amount in committed_rows
+            {"currency": currency, "amount": str(amount)}
+            for currency, amount in sorted(committed_totals.items())
         ],
         "received_merchandise_value": [
-            {"currency": currency, "amount": str(amount or 0)}
-            for currency, amount in received_rows
+            {"currency": currency, "amount": str(amount)}
+            for currency, amount in sorted(received_totals.items())
         ],
         "received_value_basis": "accepted posted receipt quantities multiplied by purchase-order item unit prices; excludes order-level tax, discounts, freight and posted supplier-invoice adjustments",
     }

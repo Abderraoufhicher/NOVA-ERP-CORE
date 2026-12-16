@@ -54,7 +54,9 @@ from app.procurement.general_ledger_models import (
 from app.procurement.manual_purchase_orders import ManualPurchaseOrder
 from app.procurement.models import Company, CompanyMembership, ProcurementSupplier
 from app.procurement.project_finance_models import ProjectExpense
-from app.procurement.project_models import CostCenter, Project, validate_project_id
+from app.procurement.project_models import (
+    CostCenter, Project, ProjectTeamAssignment, validate_project_id,
+)
 from app.procurement.purchase_orders import PurchaseOrder
 from app.procurement.telematics import registry as telematics_registry
 from app.security import get_current_user
@@ -2335,17 +2337,46 @@ def list_asset_usage(company_id: str, asset_id: str,
     ]
 
 
+def _usage_write_membership(db, company_id, user, asset, usage_date):
+    """Permit project-team usage entry without granting company-wide asset writes."""
+    try:
+        return _access(db, company_id, user, "fixed_assets", "update")
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+    membership = _access(db, company_id, user, "projects", "update")
+    if membership.role not in ("project_engineer", "project_manager"):
+        raise HTTPException(403, "Role may not record equipment usage")
+    if not asset.project_id:
+        raise HTTPException(403, "Equipment must be assigned to a project you are assigned to")
+    assignment = db.scalar(select(ProjectTeamAssignment).where(
+        ProjectTeamAssignment.company_id == company_id,
+        ProjectTeamAssignment.project_id == asset.project_id,
+        ProjectTeamAssignment.membership_id == membership.id,
+        ProjectTeamAssignment.is_active.is_(True),
+        or_(ProjectTeamAssignment.start_date.is_(None),
+            ProjectTeamAssignment.start_date <= usage_date),
+        or_(ProjectTeamAssignment.end_date.is_(None),
+            ProjectTeamAssignment.end_date >= usage_date),
+        ProjectTeamAssignment.role_on_project.in_(
+            ("project_manager", "engineer", "site_engineer", "supervisor")),
+    ))
+    if assignment is None:
+        raise HTTPException(403, "You must be actively assigned to this equipment project")
+    return membership
+
 @assets_router.post("/{asset_id}/usage", status_code=201)
 def create_asset_usage(company_id: str, asset_id: str,
                        payload: FixedAssetUsageCreate,
                        db: Session = Depends(get_db),
                        user: User = Depends(get_current_user)):
-    membership = _access(db, company_id, user, "fixed_assets", "update")
     asset = db.scalar(select(FixedAsset).where(
         FixedAsset.company_id == company_id,
         FixedAsset.id == asset_id).with_for_update())
     if asset is None:
         raise HTTPException(404, "Fixed asset not found")
+    membership = _usage_write_membership(
+        db, company_id, user, asset, payload.usage_date)
     if asset.status in ("disposed", "sold"):
         raise HTTPException(409, "Usage cannot be recorded for disposed or sold equipment")
     if payload.project_id and payload.project_id != asset.project_id:

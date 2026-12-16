@@ -1247,12 +1247,12 @@ def create_purchase_request(
     request = PurchaseRequest(
         company_id=company_id,
         project_id=payload.project_id,
-        project_name=(payload.project_name or (
+        project_name=(
             db.scalar(select(Project.name).where(
                 Project.id == payload.project_id,
                 Project.company_id == company_id,
-            )) if payload.project_id else None
-        )),
+            )) if payload.project_id else payload.project_name
+        ),
         request_number=(
             f"PR-{datetime.now(timezone.utc):%Y%m%d}-"
             f"{uuid4().hex[:8].upper()}"

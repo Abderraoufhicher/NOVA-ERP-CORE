@@ -23,6 +23,7 @@ from app.procurement import accounting_ai_audit as accounting_ai_audit_models  #
 from app.procurement import tax_models  # noqa: F401
 from app.procurement import ar_models  # noqa: F401
 from app.procurement import e_invoicing_models  # noqa: F401
+from app.procurement import e_invoicing_provider_models  # noqa: F401
 from app.procurement import bank_models  # noqa: F401
 from app.procurement import payroll_models  # noqa: F401
 from app.procurement import opening_balance_models  # noqa: F401

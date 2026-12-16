@@ -30,7 +30,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -2163,26 +2163,41 @@ def list_upcoming_maintenance(company_id: str,
     """List scheduled maintenance due within a bounded planning window."""
     _access(db, company_id, user, "fixed_assets", "read")
     today = date.today()
+    horizon = today + timedelta(days=days)
+    due_date = case(
+        (FixedAssetMaintenance.status == "scheduled",
+         FixedAssetMaintenance.maintenance_date),
+        else_=FixedAssetMaintenance.next_due_date,
+    )
     rows = db.execute(
-        select(FixedAssetMaintenance, FixedAsset)
+        select(FixedAssetMaintenance, FixedAsset, due_date.label("due_date"))
         .join(FixedAsset, and_(
             FixedAsset.company_id == FixedAssetMaintenance.company_id,
             FixedAsset.id == FixedAssetMaintenance.asset_id,
         ))
         .where(
             FixedAssetMaintenance.company_id == company_id,
-            FixedAssetMaintenance.status == "scheduled",
-            FixedAssetMaintenance.maintenance_date <= today + timedelta(days=days),
+            or_(
+                and_(
+                    FixedAssetMaintenance.status == "scheduled",
+                    FixedAssetMaintenance.maintenance_date <= horizon,
+                ),
+                and_(
+                    FixedAssetMaintenance.status == "completed",
+                    FixedAssetMaintenance.next_due_date.is_not(None),
+                    FixedAssetMaintenance.next_due_date <= horizon,
+                ),
+            ),
         )
-        .order_by(FixedAssetMaintenance.maintenance_date.asc())
+        .order_by(due_date.asc(), FixedAssetMaintenance.created_at.asc())
         .limit(500)
     ).all()
     return [
         {**_maintenance_out(maintenance),
+         "due_date": due.isoformat() if due else None,
          "asset_code": asset.asset_code, "asset_name": asset.name,
-         "due_state": ("overdue" if maintenance.maintenance_date < today
-                       else "upcoming")}
-        for maintenance, asset in rows
+         "due_state": ("overdue" if due < today else "upcoming")}
+        for maintenance, asset, due in rows
     ]
 
 

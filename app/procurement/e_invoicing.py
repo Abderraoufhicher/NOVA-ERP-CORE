@@ -102,6 +102,11 @@ def list_e_invoicing_providers(
         "providers": [{
             "provider_code": item.provider_code,
             "display_name": item.display_name,
+            "accreditation_number": item.accreditation_number,
+            "website_url": item.website_url,
+            "contact_email": item.contact_email,
+            "contact_phone": item.contact_phone,
+            "accreditation_status": item.accreditation_status,
             "supported_standards": json.loads(item.supported_standards_json or "[]"),
             "capabilities": json.loads(item.capabilities_json or "{}"),
             "official_source_url": item.official_source_url,
@@ -140,6 +145,8 @@ def update_e_invoicing_settings(
             409,
             "Electronic-invoicing jurisdiction must match the registered company country; use an approved company-jurisdiction change first.",
         )
+    if payload.environment == "production":
+        raise HTTPException(409, "Production mode is unavailable until a real ASP adapter, secure company credentials, successful connectivity verification, and end-to-end certification are implemented.")
     if payload.e_invoicing_enabled:
         if country != "AE":
             raise HTTPException(422, "No electronic-invoicing country plugin is installed for this jurisdiction yet.")

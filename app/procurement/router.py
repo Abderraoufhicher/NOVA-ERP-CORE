@@ -173,8 +173,8 @@ def _matching_purchase_approval_policy(db: Session, request: PurchaseRequest, it
         raise HTTPException(422, "A single currency and estimated unit price for every line are required while an approval matrix is active")
     currency = next(iter(currencies))
     amount = sum((Decimal(item.quantity) * Decimal(item.estimated_unit_price) for item in items), Decimal("0"))
-    project_name = None
-    if request.project_id:
+    project_name = request.project_name
+    if not project_name and request.project_id:
         from app.procurement.project_models import Project
         project = db.scalar(select(Project).where(
             Project.id == request.project_id,
@@ -1246,6 +1246,12 @@ def create_purchase_request(
     request = PurchaseRequest(
         company_id=company_id,
         project_id=payload.project_id,
+        project_name=(payload.project_name or (
+            db.scalar(select(Project.name).where(
+                Project.id == payload.project_id,
+                Project.company_id == company_id,
+            )) if payload.project_id else None
+        )),
         request_number=(
             f"PR-{datetime.now(timezone.utc):%Y%m%d}-"
             f"{uuid4().hex[:8].upper()}"

@@ -9,6 +9,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
   const ar = language === "ar", fr = language === "fr";
   const tr = (a,f,e) => ar ? a : fr ? f : e;
   const fullAdmin = userRole === "company_admin";
+  const canManageMemberships = ["company_admin", "company_admin_limited"].includes(userRole);
   const canManageEInvoicing = ["company_admin", "finance_manager"].includes(userRole);
   const canViewEInvoicing = ["company_admin", "finance_manager", "accounts_manager", "accounts_clerk", "general_manager", "internal_auditor"].includes(userRole);
   const canManageAwards = ["company_admin", "procurement_manager"].includes(userRole);
@@ -38,7 +39,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
       catch { setPermissionAudit([]); }
     }
   };
-  useEffect(() => { if(company?.id) refresh().catch(e=>setError(e.message)); }, [company?.id]);
+  useEffect(() => { if(company?.id && canManageMemberships) refresh().catch(e=>setError(e.message)); }, [company?.id, canManageMemberships]);
   const submit = async e => {
     e.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
@@ -73,6 +74,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
       <ShieldCheck size={24}/><div><h2 style={{margin:0,fontSize:20}}>{tr("إدارة الشركة","Administration de l’entreprise","Company Administration")}</h2><p style={{margin:"4px 0 0",color:"var(--muted)",fontSize:13}}>{company.name}</p></div>
     </header>
     {canViewEInvoicing && <EInvoicingSettingsPanel company={company} language={language} canManage={canManageEInvoicing} />}
+    {canManageMemberships && <>
     <div style={{padding:14,border:"1px solid var(--border)",borderRadius:12,background:"var(--surface-2)",fontSize:13,lineHeight:1.7}}>
       <strong>{tr("إدارة المسؤولين والصلاحيات","Gestion des administrateurs et des autorisations","Administrators & permissions")}</strong><br/>
       {tr("يمكن لمالك الشركة إضافة مسؤولين محدودي الصلاحيات. لا يمكنهم منح ملكية الشركة أو إدارة صلاحيات المسؤولين الآخرين أو الوصول إلى شركات أخرى.","Le propriétaire peut ajouter des administrateurs aux droits limités. Ils ne peuvent pas attribuer la propriété ni gérer les autres administrateurs ou accéder à d’autres entreprises.","The company owner can add limited administrators. They cannot grant company ownership, manage other administrators, or access other companies.")}
@@ -110,6 +112,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
       </article>)}
       {!members.length&&<p style={{color:"var(--muted)",fontSize:13}}>{tr("لا يوجد أعضاء لعرضهم.","Aucun membre à afficher.","No members to display.")}</p>}
     </div>
+    </>}
   {canManageAwards && permissionAudit.length > 0 && (
     <section style={{display:"grid",gap:8,padding:14,border:"1px solid var(--border)",borderRadius:10,background:"var(--surface)"}}>
       <h3 style={{margin:0,fontSize:15}}>{tr("سجل تغييرات الصلاحيات","Historique des autorisations","Permission change audit")}</h3>

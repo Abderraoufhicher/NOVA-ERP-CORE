@@ -155,11 +155,15 @@ def update_e_invoicing_settings(
             409,
             "Electronic-invoicing jurisdiction must match the registered company country; use an approved company-jurisdiction change first.",
         )
+    row = db.scalar(select(CompanyEInvoicingSettings).where(
+        CompanyEInvoicingSettings.company_id == company_id
+    ).with_for_update())
+
     if payload.environment == "production":
         raise HTTPException(409, "Production mode is unavailable until a real ASP adapter, secure company credentials, successful connectivity verification, and end-to-end certification are implemented.")
 
     provider_row = None
-    if provider:
+    if provider and (payload.e_invoicing_enabled or row is None or provider != row.provider_code):
         provider_row = db.scalar(select(EInvoicingProvider).where(
             EInvoicingProvider.provider_code == provider,
             EInvoicingProvider.country_code == country,
@@ -180,9 +184,6 @@ def update_e_invoicing_settings(
         if not provider_row:
             raise HTTPException(422, "Select an accredited ASP before enabling electronic invoicing.")
 
-    row = db.scalar(select(CompanyEInvoicingSettings).where(
-        CompanyEInvoicingSettings.company_id == company_id
-    ).with_for_update())
     now = datetime.now(timezone.utc)
     if row is not None and (row.provider_change_locked or row.e_invoicing_enabled) and provider != row.provider_code:
         raise HTTPException(409, "Changing this company’s ASP is locked after electronic invoicing has been activated. A controlled provider migration and pending-document reconciliation workflow is required; disabling the mode does not unlock the provider.")

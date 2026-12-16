@@ -38,7 +38,7 @@ def test_normalizes_device_event_with_explicit_provenance():
 
     assert event.source == "device"
     assert event.provider_code == "demo"
-    assert event.latitude == 25.2
+    assert str(event.latitude) == "25.2"
     assert event.observed_at.tzinfo is timezone.utc
     assert event.as_dict()["fuel_level"] == "64.2"
 

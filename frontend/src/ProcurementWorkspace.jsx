@@ -24,6 +24,9 @@ import {
   createPurchaseRequest,
   approvePurchaseRequest,
   rejectPurchaseRequest,
+  getPurchaseApprovalPolicies,
+  createPurchaseApprovalPolicy,
+  deactivatePurchaseApprovalPolicy,
 } from "./services/api";
 import RFQComposer from "./RFQComposer";
 import AISmartSearch, { matchesSmartFilters } from "./AISmartSearch";
@@ -51,7 +54,7 @@ const text = {
     remove: "حذف", saveRequest: "إنشاء طلب الشراء",
     status: "الحالة", created: "تاريخ الإنشاء",
     draft: "مسودة", submitted: "مرسل", approved: "معتمد",
-    rejected: "مرفوض", cancelled: "ملغى",
+    rejected: "مرفوض", cancelled: "ملغى", pending_approval: "بانتظار الموافقات",
     refresh: "تحديث", loading: "جارٍ تحميل البيانات...",
     saving: "جارٍ الحفظ...", supplierSaved: "تمت إضافة المورد بنجاح.",
     requestSaved: "تم إنشاء طلب الشراء بنجاح.",
@@ -66,6 +69,7 @@ const text = {
     requestNumber: "رقم الطلب", details: "تفاصيل الطلب",
     noDepartment: "غير محدد", currency: "العملة",
     cancel: "إلغاء", close: "إغلاق",
+    projectName: "اسم المشروع", approvalMatrix: "مصفوفة الموافقات", addPolicy: "إضافة قاعدة موافقات", policyName: "اسم القاعدة", minAmount: "من مبلغ", maxAmount: "إلى مبلغ (اختياري)", firstApprover: "المعتمد الأول", secondApprover: "المعتمد الثاني (اختياري)", managerRole: "مدير المشتريات", adminRole: "مدير الشركة", savePolicy: "حفظ القاعدة", policySaved: "تم حفظ قاعدة الموافقات.", deactivate: "تعطيل", approvalStep: "مرحلة الموافقة", stepOf: "من", policyHint: "تُطابق القواعد حسب القسم والمشروع والعملة والقيمة التقديرية. تُنفذ الموافقات بالتسلسل.",
     preview: "معاينة", supplierDetails: "تفاصيل المورد", requestDetails: "تفاصيل طلب الشراء", supplierInfo: "بيانات المورد", itemDetails: "تفاصيل الأصناف", requiredBy: "تاريخ الحاجة",
   },
   fr: {
@@ -90,7 +94,7 @@ const text = {
     remove: "Supprimer", saveRequest: "Créer la demande",
     status: "Statut", created: "Créée le",
     draft: "Brouillon", submitted: "Envoyée", approved: "Approuvée",
-    rejected: "Rejetée", cancelled: "Annulée",
+    rejected: "Rejetée", cancelled: "Annulée", pending_approval: "En attente d’approbations",
     refresh: "Actualiser", loading: "Chargement...",
     saving: "Enregistrement...", supplierSaved: "Fournisseur ajouté.",
     requestSaved: "Demande créée.",
@@ -105,6 +109,7 @@ const text = {
     requestNumber: "Numéro", details: "Détails",
     noDepartment: "Non défini", currency: "Devise",
     cancel: "Annuler", close: "Fermer",
+    projectName: "Nom du projet", approvalMatrix: "Matrice d’approbation", addPolicy: "Ajouter une règle", policyName: "Nom de la règle", minAmount: "Montant minimum", maxAmount: "Montant maximum (facultatif)", firstApprover: "Premier approbateur", secondApprover: "Deuxième approbateur (facultatif)", managerRole: "Responsable des achats", adminRole: "Administrateur de l’entreprise", savePolicy: "Enregistrer la règle", policySaved: "Règle enregistrée.", deactivate: "Désactiver", approvalStep: "Étape d’approbation", stepOf: "sur", policyHint: "Les règles correspondent au département, au projet, à la devise et au montant estimé. Les validations sont séquentielles.",
     preview: "Aperçu", supplierDetails: "Détails du fournisseur", requestDetails: "Détails de la demande", supplierInfo: "Informations fournisseur", itemDetails: "Détails des articles", requiredBy: "Date souhaitée",
   },
   en: {
@@ -129,7 +134,7 @@ const text = {
     remove: "Remove", saveRequest: "Create purchase request",
     status: "Status", created: "Created",
     draft: "Draft", submitted: "Submitted", approved: "Approved",
-    rejected: "Rejected", cancelled: "Cancelled",
+    rejected: "Rejected", cancelled: "Cancelled", pending_approval: "Pending approvals",
     refresh: "Refresh", loading: "Loading data...",
     saving: "Saving...", supplierSaved: "Supplier added successfully.",
     requestSaved: "Purchase request created successfully.",
@@ -144,6 +149,7 @@ const text = {
     requestNumber: "Request number", details: "Request details",
     noDepartment: "Not specified", currency: "Currency",
     cancel: "Cancel", close: "Close",
+    projectName: "Project name", approvalMatrix: "Approval matrix", addPolicy: "Add approval rule", policyName: "Rule name", minAmount: "Minimum amount", maxAmount: "Maximum amount (optional)", firstApprover: "First approver", secondApprover: "Second approver (optional)", managerRole: "Procurement manager", adminRole: "Company administrator", savePolicy: "Save rule", policySaved: "Approval rule saved.", deactivate: "Deactivate", approvalStep: "Approval step", stepOf: "of", policyHint: "Rules match department, project, currency and estimated amount. Approvals run sequentially.",
     preview: "Preview", supplierDetails: "Supplier details", requestDetails: "Purchase request details", supplierInfo: "Supplier information", itemDetails: "Item details", requiredBy: "Required by",
   },
 };
@@ -170,6 +176,7 @@ const statusClass = (status) => {
   const map = {
     draft: "draft",
     submitted: "submitted",
+    pending_approval: "submitted",
     approved: "approved",
     rejected: "rejected",
     cancelled: "cancelled",
@@ -194,6 +201,9 @@ export default function ProcurementWorkspace({ company, language = "ar", request
   const [tab, setTab] = useState("requests");
   const [suppliers, setSuppliers] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [approvalPolicies, setApprovalPolicies] = useState([]);
+  const [policyFormOpen, setPolicyFormOpen] = useState(false);
+  const [policyForm, setPolicyForm] = useState({ name: "", department: "", project_name: "", currency: company?.currency || "AED", min_amount: "0", max_amount: "", first_role: "procurement_manager", second_role: "company_admin", priority: "0" });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [supplierFormOpen, setSupplierFormOpen] = useState(false);
@@ -212,6 +222,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
 
   const [request, setRequest] = useState({
     department: "",
+    project_name: "",
     description: "",
     priority: "normal",
     required_date: "",
@@ -232,8 +243,9 @@ export default function ProcurementWorkspace({ company, language = "ar", request
         const result = await getSuppliers(company.id);
         setSuppliers(Array.isArray(result) ? result : []);
       } else {
-        const result = await getPurchaseRequests(company.id);
-        setRequests(Array.isArray(result) ? result : []);
+        const [requestResult, policyResult] = await Promise.all([getPurchaseRequests(company.id), getPurchaseApprovalPolicies(company.id)]);
+        setRequests(Array.isArray(requestResult) ? requestResult : []);
+        setApprovalPolicies(Array.isArray(policyResult) ? policyResult : []);
       }
     } catch (err) {
       setError(err.message || t.loadError);
@@ -296,7 +308,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
       title: (item.request_number || t.requestNumber) + " — " + t.requestDetails,
       language,
       autoPrint,
-      fields: [[t.requestNumber, item.request_number || item.id], [t.status, t[item.status] || item.status], [t.department, item.department || t.noDepartment], [t.priority, t[item.priority] || item.priority], [t.created, formatDate(item.created_at, language)], [t.requiredBy, formatDate(item.required_date, language)], [t.description, item.description || "—"]],
+      fields: [[t.requestNumber, item.request_number || item.id], [t.status, t[item.status] || item.status], [t.department, item.department || t.noDepartment], [t.projectName, item.project_name], [t.priority, t[item.priority] || item.priority], [t.created, formatDate(item.created_at, language)], [t.requiredBy, formatDate(item.required_date, language)], [t.description, item.description || "—"]],
       columns: [t.item, t.specification, t.quantity, t.unit, t.unitPrice],
       rows: (item.items || []).map((line) => [line.item_description, line.specification, line.quantity, line.unit, line.estimated_unit_price ?? "—"]),
     });
@@ -326,6 +338,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
   function resetRequestForm() {
     setRequest({
       department: "",
+      project_name: "",
       description: "",
       priority: "normal",
       required_date: "",
@@ -399,6 +412,39 @@ export default function ProcurementWorkspace({ company, language = "ar", request
     } finally {
       setSaving(false);
     }
+  }
+
+  async function submitApprovalPolicy(event) {
+    event.preventDefault();
+    setError(""); setNotice("");
+    const roles = [policyForm.first_role, policyForm.second_role].filter(Boolean);
+    if (!policyForm.name.trim() || !roles.length || new Set(roles).size !== roles.length) {
+      setError(t.saveError); return;
+    }
+    setSaving(true);
+    try {
+      await createPurchaseApprovalPolicy(company.id, {
+        name: policyForm.name, department: policyForm.department, project_name: policyForm.project_name,
+        currency: policyForm.currency, min_amount: policyForm.min_amount, max_amount: policyForm.max_amount,
+        approval_roles: roles, priority: policyForm.priority,
+      });
+      setPolicyFormOpen(false);
+      setPolicyForm({ name: "", department: "", project_name: "", currency: company?.currency || "AED", min_amount: "0", max_amount: "", first_role: "procurement_manager", second_role: "company_admin", priority: "0" });
+      const refreshed = await getPurchaseApprovalPolicies(company.id);
+      setApprovalPolicies(Array.isArray(refreshed) ? refreshed : []);
+      setNotice(t.policySaved);
+    } catch (err) { setError(err.message || t.saveError); }
+    finally { setSaving(false); }
+  }
+
+  async function disableApprovalPolicy(policyId) {
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await deactivatePurchaseApprovalPolicy(company.id, policyId);
+      const refreshed = await getPurchaseApprovalPolicies(company.id);
+      setApprovalPolicies(Array.isArray(refreshed) ? refreshed : []);
+    } catch (err) { setError(err.message || t.saveError); }
+    finally { setSaving(false); }
   }
 
   const styles = `
@@ -674,6 +720,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                 <Plus size={15} />
                 {t.newRequest}
               </button>
+              <button type="button" className="nova-proc-btn" onClick={() => setPolicyFormOpen((value) => !value)}>{t.approvalMatrix}</button>
             </div>
 
             <div className="nova-proc-searchbar">
@@ -685,6 +732,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                 <option value="all">{t.allStatuses}</option>
                 <option value="draft">{t.draft}</option>
                 <option value="submitted">{t.submitted}</option>
+                <option value="pending_approval">{t.pending_approval}</option>
                 <option value="approved">{t.approved}</option>
                 <option value="rejected">{t.rejected}</option>
                 <option value="cancelled">{t.cancelled}</option>
@@ -692,6 +740,33 @@ export default function ProcurementWorkspace({ company, language = "ar", request
               <button type="button" className="nova-proc-btn" aria-expanded={requestFiltersOpen} onClick={() => setRequestFiltersOpen(v=>!v)}>{rtl?"الفلاتر":language==="fr"?"Filtres":"Filters"}</button>
               <span className="nova-proc-count">{rtl?"النتائج":language==="fr"?"Résultats":"Results"}: {filteredRequests.length}</span>
             </div>
+            {policyFormOpen && (
+              <section className="nova-proc-panel" dir={rtl ? "rtl" : "ltr"}>
+                <div className="nova-proc-bar"><h3>{t.approvalMatrix}</h3><button type="button" className="nova-proc-btn" onClick={() => setPolicyFormOpen(false)}>{t.close}</button></div>
+                <p className="nova-proc-muted">{t.policyHint}</p>
+                <form onSubmit={submitApprovalPolicy}>
+                  <div className="nova-proc-grid">
+                    <label className="nova-proc-field"><span>{t.policyName} *</span><input required minLength={2} maxLength={120} value={policyForm.name} onChange={e=>setPolicyForm(v=>({...v,name:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.department}</span><input maxLength={120} value={policyForm.department} onChange={e=>setPolicyForm(v=>({...v,department:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.projectName}</span><input maxLength={250} value={policyForm.project_name} onChange={e=>setPolicyForm(v=>({...v,project_name:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.currency} *</span><input required minLength={3} maxLength={3} value={policyForm.currency} onChange={e=>setPolicyForm(v=>({...v,currency:e.target.value.toUpperCase()}))}/></label>
+                    <label className="nova-proc-field"><span>{t.minAmount} *</span><input type="number" min="0" step="0.0001" required value={policyForm.min_amount} onChange={e=>setPolicyForm(v=>({...v,min_amount:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.maxAmount}</span><input type="number" min="0" step="0.0001" value={policyForm.max_amount} onChange={e=>setPolicyForm(v=>({...v,max_amount:e.target.value}))}/></label>
+                    <label className="nova-proc-field"><span>{t.firstApprover} *</span><select value={policyForm.first_role} onChange={e=>setPolicyForm(v=>({...v,first_role:e.target.value,second_role:v.second_role===e.target.value?"":v.second_role}))}><option value="procurement_manager">{t.managerRole}</option><option value="company_admin">{t.adminRole}</option></select></label>
+                    <label className="nova-proc-field"><span>{t.secondApprover}</span><select value={policyForm.second_role} onChange={e=>setPolicyForm(v=>({...v,second_role:e.target.value}))}><option value="">{rtl?"بدون مرحلة ثانية":language==="fr"?"Aucune deuxième étape":"No second step"}</option><option value="procurement_manager" disabled={policyForm.first_role==="procurement_manager"}>{t.managerRole}</option><option value="company_admin" disabled={policyForm.first_role==="company_admin"}>{t.adminRole}</option></select></label>
+                    <label className="nova-proc-field"><span>{rtl?"أولوية القاعدة":language==="fr"?"Priorité de la règle":"Rule priority"}</span><input type="number" min="0" max="1000" value={policyForm.priority} onChange={e=>setPolicyForm(v=>({...v,priority:e.target.value}))}/></label>
+                  </div>
+                  <div className="nova-proc-bar"><button type="submit" className="nova-proc-btn primary" disabled={saving}>{saving?t.saving:t.savePolicy}</button></div>
+                </form>
+                <div className="nova-proc-list">
+                  {approvalPolicies.map(policy=><article className="nova-proc-card" key={policy.id}>
+                    <div className="nova-proc-card-top"><strong>{policy.name}</strong><span className={"nova-proc-tag "+(policy.is_active?"approved":"cancelled")}>{policy.is_active?t.active:t.cancelled}</span></div>
+                    <div className="nova-proc-meta"><span>{policy.department || t.noDepartment}</span><span>{policy.project_name || "—"}</span><span>{policy.min_amount} – {policy.max_amount ?? "∞"} {policy.currency}</span><span>{(policy.approval_roles || []).map(role=>role==="company_admin"?t.adminRole:t.managerRole).join(" → ")}</span></div>
+                    {policy.is_active && <div className="nova-proc-bar"><button type="button" className="nova-proc-btn" disabled={saving} onClick={()=>disableApprovalPolicy(policy.id)}>{t.deactivate}</button></div>}
+                  </article>)}
+                </div>
+              </section>
+            )}
             <AISmartSearch rows={requests} kind="requests" language={language} onFiltersChange={setSmartFilters}/>
             {requestFiltersOpen && <div className="nova-proc-request-filters" dir={rtl?"rtl":"ltr"}>
               {[
@@ -710,6 +785,10 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                   <div className="nova-proc-field">
                     <label>{t.department}</label>
                     <input value={request.department} onChange={(e) => setRequestField("department", e.target.value)} maxLength={120} />
+                  </div>
+                  <div className="nova-proc-field">
+                    <label>{t.projectName}</label>
+                    <input value={request.project_name} onChange={(e) => setRequestField("project_name", e.target.value)} maxLength={250} />
                   </div>
                   <div className="nova-proc-field">
                     <label>{t.priority}</label>
@@ -835,14 +914,16 @@ export default function ProcurementWorkspace({ company, language = "ar", request
 
                     <div className="nova-proc-meta">
                       <span>{t.department}: {item.department || t.noDepartment}</span>
+                      {item.project_name && <span>{t.projectName}: {item.project_name}</span>}
                       <span>{t.priority}: <strong className={`nova-proc-priority ${priorityClass(item.priority)}`}>{t[item.priority] || item.priority || "—"}</strong></span>
                       <span><Package size={13} style={{ verticalAlign: "middle" }} /> {t.itemCount}: {item.items?.length || 0}</span>
                     </div>
+                    {item.status === "pending_approval" && item.approval_steps?.length > 0 && <div className="nova-proc-meta"><span>{t.approvalStep}: {Math.min(item.approval_steps.filter(step=>step.status==="approved").length + 1, item.approval_steps.length)} {t.stepOf} {item.approval_steps.length}</span><span>{(() => { const step=item.approval_steps.find(value=>value.status==="pending"); return step?.approver_role==="company_admin"?t.adminRole:step?.approver_role==="procurement_manager"?t.managerRole:"—"; })()}</span></div>}
                     <div className="nova-proc-bar">
                       <span className="nova-proc-muted">{t.created}: {formatDate(item.created_at, language)}</span>
                       
-                      {item.status === "submitted" && <button type="button" className="nova-proc-btn primary" disabled={saving} onClick={async () => { setSaving(true); setError(""); try { await approvePurchaseRequest(company.id, item.id); await loadCurrentTab(); setNotice(rtl ? "تمت الموافقة على الطلب." : language === "fr" ? "Demande approuvée." : "Purchase request approved."); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "موافقة المدير" : language === "fr" ? "Approuver" : "Manager approve"}</button>}
-                      {item.status === "submitted" && <button type="button" className="nova-proc-btn" disabled={saving} onClick={async () => { const reason = window.prompt(rtl ? "سبب الرفض (إلزامي)" : language === "fr" ? "Motif du rejet (obligatoire)" : "Rejection reason (required)"); if (!reason || reason.trim().length < 3) return; setSaving(true); setError(""); try { await rejectPurchaseRequest(company.id, item.id, reason); await loadCurrentTab(); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "رفض" : language === "fr" ? "Rejeter" : "Reject"}</button>}
+                      {["submitted","pending_approval"].includes(item.status) && <button type="button" className="nova-proc-btn primary" disabled={saving} onClick={async () => { setSaving(true); setError(""); try { await approvePurchaseRequest(company.id, item.id); await loadCurrentTab(); setNotice(rtl ? "تمت الموافقة على الطلب." : language === "fr" ? "Demande approuvée." : "Purchase request approved."); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "اعتماد المرحلة الحالية" : language === "fr" ? "Approuver l’étape" : "Approve current step"}</button>}
+                      {["submitted","pending_approval"].includes(item.status) && <button type="button" className="nova-proc-btn" disabled={saving} onClick={async () => { const reason = window.prompt(rtl ? "سبب الرفض (إلزامي)" : language === "fr" ? "Motif du rejet (obligatoire)" : "Rejection reason (required)"); if (!reason || reason.trim().length < 3) return; setSaving(true); setError(""); try { await rejectPurchaseRequest(company.id, item.id, reason); await loadCurrentTab(); } catch (err) { setError(err.message || t.saveError); } finally { setSaving(false); } }}>{rtl ? "رفض" : language === "fr" ? "Rejeter" : "Reject"}</button>}
                     </div>
                     {item.status === "approved" && <RFQComposer company={company} request={item} language={language} />}
                   </article>
@@ -873,7 +954,7 @@ export default function ProcurementWorkspace({ company, language = "ar", request
                   <div className="nova-proc-preview-section">
                     <h4>{t.requestDetails}</h4>
                     <div className="nova-proc-preview-grid">
-                      {[[t.requestNumber,previewRecord.data.request_number || previewRecord.data.id],[t.status,t[previewRecord.data.status] || previewRecord.data.status],[t.department,previewRecord.data.department],[t.description,previewRecord.data.description],[t.priority,t[previewRecord.data.priority] || previewRecord.data.priority],[t.created,formatDate(previewRecord.data.created_at,language)],[t.requiredBy,formatDate(previewRecord.data.required_date,language)]].map(([label,value]) => (
+                      {[[t.requestNumber,previewRecord.data.request_number || previewRecord.data.id],[t.projectName,previewRecord.data.project_name],[t.status,t[previewRecord.data.status] || previewRecord.data.status],[t.department,previewRecord.data.department],[t.description,previewRecord.data.description],[t.priority,t[previewRecord.data.priority] || previewRecord.data.priority],[t.created,formatDate(previewRecord.data.created_at,language)],[t.requiredBy,formatDate(previewRecord.data.required_date,language)]].map(([label,value]) => (
                         <div className="nova-proc-preview-field" key={label}><div className="nova-proc-preview-label">{label}</div><div className="nova-proc-preview-value">{value || "—"}</div></div>
                       ))}
                     </div>

@@ -128,7 +128,7 @@ def add_membership(active_user, company_id, user_id, role):
         return membership.id
 
 
-def prepare_closed_rfq_with_quotation(client, with_project=False):
+def prepare_closed_rfq_with_quotation(client, with_project=False, active_user=None):
     company_response = client.post(
         "/procurement/companies",
         json={
@@ -149,6 +149,7 @@ def prepare_closed_rfq_with_quotation(client, with_project=False):
         )
         assert project_response.status_code == 201, project_response.text
         project = project_response.json()
+        assert active_user is not None, "active_user is required for project-linked procurement tests"
         with active_user["session_factory"]() as db:
             owner_membership = db.scalar(select(CompanyMembership).where(
                 CompanyMembership.company_id == company_id,
@@ -360,7 +361,7 @@ def test_create_purchase_order_from_approved_award(
     client, active_user, user_one, user_two, user_three, user_four = (
         purchase_order_client
     )
-    data = prepare_closed_rfq_with_quotation(client, with_project=True)
+    data = prepare_closed_rfq_with_quotation(client, with_project=True, active_user=active_user)
 
     approve_award(client, active_user, user_two, data)
     active_user["user"] = user_one

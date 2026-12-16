@@ -4410,8 +4410,10 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     row.executed_at = executed_at
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        if _is_cheque_number_unique_violation(exc):
+            raise HTTPException(409, "This cheque number has already been used by another request in this company")
         settled = db.scalar(select(AccountsInstallmentPayment.id).where(
             AccountsInstallmentPayment.company_id == company_id,
             AccountsInstallmentPayment.invoice_id == row.invoice_id,

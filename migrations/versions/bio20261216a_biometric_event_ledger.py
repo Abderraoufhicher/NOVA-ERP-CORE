@@ -46,15 +46,13 @@ def upgrade() -> None:
 
     if bind.dialect.name == "postgresql":
         row = bind.execute(sa.text(
-            "SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass(:table_name)"
-        ), {"table_name": TABLE}).scalar_one_or_none()
-        if not row:
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+            "WHERE oid = to_regclass(:table_name)"
+        ), {"table_name": TABLE}).first()
+        if row is None or not row[0]:
             op.execute(f'ALTER TABLE "{TABLE}" ENABLE ROW LEVEL SECURITY')
+        if row is None or not row[1]:
             op.execute(f'ALTER TABLE "{TABLE}" FORCE ROW LEVEL SECURITY')
-        policies = {
-            item.get("name")
-            for item in sa.inspect(bind).get_check_constraints(TABLE)
-        }
         # PostgreSQL policy inspection is separate from check-constraint inspection.
         policy_exists = bind.execute(sa.text(
             "SELECT 1 FROM pg_policies WHERE schemaname = current_schema() "

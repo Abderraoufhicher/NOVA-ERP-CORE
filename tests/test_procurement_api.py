@@ -80,7 +80,7 @@ def procurement_client():
         engine.dispose()
 
 
-def create_company(client):
+def create_company(client, name="NOVA Test Company"):
     suffix = uuid4().hex[:8].upper()
     response = client.post(
         "/procurement/companies",
@@ -1389,7 +1389,7 @@ def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procuremen
     )
     assert null_name.status_code == 422
 
-    other_company = create_company(client)
+    other_company = create_company(client, "NOVA Scoring Tenant")
     other_rows = client.get(
         f"/procurement/companies/{other_company['id']}/quotation-scoring-profiles"
     )
@@ -1590,7 +1590,7 @@ def test_supplier_evidence_documents_are_tenant_scoped_integrity_checked_and_arc
     assert downloaded.headers["x-content-type-options"] == "nosniff"
     assert downloaded.headers["cache-control"] == "private, no-store"
 
-    other_company = create_company(client)
+    other_company = create_company(client, "NOVA Evidence Tenant")
     cross_tenant = client.get(f"/procurement/companies/{other_company['id']}/suppliers/{supplier['id']}/documents")
     assert cross_tenant.status_code == 404
 
@@ -1835,7 +1835,7 @@ def test_supplier_evidence_documents_are_company_scoped_validated_and_archivable
     )
     assert unsupported_document_type.status_code == 422
 
-    other_company = create_company(client)
+    other_company = create_company(client, "NOVA Evidence Tenant Two")
     other_supplier = create_supplier(client, other_company["id"])
     other_docs = client.get(
         f"/procurement/companies/{other_company['id']}/suppliers/{other_supplier.json()['id']}/documents"

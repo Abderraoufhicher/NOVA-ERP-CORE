@@ -87,6 +87,7 @@ function normalizePayload(payload) {
     supplier_id: payload.supplier_id,
     currency: (payload.currency || "AED").toUpperCase(),
 
+    project_id: payload.project_id || null,
     project_name: payload.project_name?.trim() || null,
     cost_center: payload.cost_center?.trim() || null,
 

@@ -43,6 +43,8 @@ from app.procurement.ar import router as accounts_receivable_router
 from app.procurement.banking import router as banking_router
 from app.procurement.bank_fx_revaluation import router as bank_fx_revaluation_router
 from app.procurement.tax import router as tax_router
+from app.procurement.e_invoicing import router as e_invoicing_router
+from app.procurement import e_invoicing_models as e_invoicing_models  # noqa: F401
 from app.procurement.payroll import router as payroll_router
 from app.procurement.opening_balances import router as opening_balances_router
 from app.procurement import tax_models as tax_models  # noqa: F401
@@ -213,6 +215,7 @@ app.include_router(accounts_receivable_router)
 app.include_router(banking_router)
 app.include_router(bank_fx_revaluation_router)
 app.include_router(tax_router)
+app.include_router(e_invoicing_router)
 app.include_router(payroll_router)
 app.include_router(opening_balances_router)
 app.include_router(email_senders_router)

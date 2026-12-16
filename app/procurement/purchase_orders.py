@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
-    Boolean, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
+    Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, JSON, Numeric, String, Text,
     UniqueConstraint, select,
 )
 from sqlalchemy.exc import IntegrityError

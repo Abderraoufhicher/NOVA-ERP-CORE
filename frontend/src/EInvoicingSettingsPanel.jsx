@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { getEInvoicingSettings, updateEInvoicingSettings } from "./services/api";
+import { getEInvoicingProviders, getEInvoicingSettings, updateEInvoicingSettings } from "./services/api";
 
 export default function EInvoicingSettingsPanel({ company, language = "en", canManage = false }) {
   const ar = language === "ar";
   const fr = language === "fr";
   const tr = (a, f, e) => ar ? a : fr ? f : e;
   const [settings, setSettings] = useState(null);
+  const [providers, setProviders] = useState([]);
   const [form, setForm] = useState({
     e_invoicing_enabled: false,
     country_code: company?.country || "AE",
@@ -20,8 +21,9 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
   const load = useCallback(async () => {
     if (!company?.id) return;
     setError("");
-    const result = await getEInvoicingSettings(company.id);
+    const [result, providerResult] = await Promise.all([getEInvoicingSettings(company.id), getEInvoicingProviders(company.id)]);
     setSettings(result);
+    setProviders(providerResult.providers || []);
     setForm({
       e_invoicing_enabled: Boolean(result.e_invoicing_enabled),
       country_code: result.country_code || company?.country || "AE",
@@ -74,7 +76,7 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
             <input value={form.standard_code} disabled={!canManage || busy} placeholder="UAE_PINT_AE" onChange={e=>setForm(v=>({...v,standard_code:e.target.value}))}/>
           </label>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("رمز مزود الخدمة ASP","Code du prestataire ASP","ASP provider code")}
-            <input value={form.provider_code} disabled={!canManage || busy} placeholder="Provider code" onChange={e=>setForm(v=>({...v,provider_code:e.target.value}))}/>
+            <select value={form.provider_code} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,provider_code:e.target.value}))}><option value="">{tr("اختر مزوداً معتمداً","Choisir un prestataire agréé","Choose an accredited provider")}</option>{providers.map(p=><option key={p.provider_code} value={p.provider_code}>{p.display_name}</option>)}</select>
           </label>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("بيئة التشغيل","Environnement","Environment")}
             <select value={form.environment} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,environment:e.target.value}))}>
@@ -82,6 +84,7 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
             </select>
           </label>
         </div>
+        {providers.length === 0 && <p style={{margin:0,color:"var(--muted)",fontSize:12,lineHeight:1.6}}>{tr("لا توجد حالياً مزودات معتمدة ومفعلة في دليل NOVA لهذه الدولة. لن نقبل رمز مزود يدوي غير موثق. سيتم تحديث الدليل بعد التحقق من المصدر الرسمي.","Aucun prestataire agréé et activé n’est actuellement disponible dans le répertoire NOVA pour ce pays. Les codes saisis manuellement ne sont pas acceptés.","No currently verified and enabled ASPs are available in NOVA's directory for this country. Unverified manual provider codes are not accepted.")}</p>}
         {settings?.e_invoicing_enabled && (
           <p role="status" style={{margin:0,padding:10,borderRadius:8,background:"var(--surface-2)",fontSize:12,lineHeight:1.6}}>
             {tr("التفعيل محفوظ، لكن قناة الإرسال الإلكتروني لم تصبح جاهزة بعد. سيمنع النظام إصدار فاتورة مبيعات إلكترونية كفاتورة PDF عادية حتى ربط إضافة الدولة ومزود ASP فعلياً.","L’activation est enregistrée, mais le canal électronique n’est pas encore opérationnel. L’émission PDF standard sera bloquée jusqu’à l’intégration du plugin pays et du prestataire ASP.","The mode is saved, but the electronic transport is not operational yet. PDF-only sales issuance and PDF-only supplier invoice registration are blocked until the country plugin and ASP adapter are connected.")}

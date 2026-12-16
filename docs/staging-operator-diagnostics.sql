@@ -2,7 +2,7 @@
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
 -- Branch enterprise-expansion (record `git rev-parse --short HEAD`
 -- of the checkout you run this from and include it with the output;
--- no commit hash is hardcoded here). Target head: rqi20261215b
+-- no commit hash is hardcoded here). Target head: fau20261216a
 --
 -- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
 --   set -o pipefail
@@ -24,8 +24,8 @@
 -- supplier evidence, quotation scoring and receipt-quality tables from
 -- rqi20261215b (all company_id,
 -- fail-closed RLS; global
--- tables such as password_history are excluded) = 200
--- (189 company_id tables + companies). Valid membership roles =
+-- tables such as password_history are excluded) = 201
+-- (190 company_id tables + companies). Valid membership roles =
 -- ck_company_membership_role at pm20261215c (KNOWN_ROLES incl.
 -- enterprise + production + customer service + project engineer
 -- roles, plus 4 legacy).
@@ -34,7 +34,7 @@
 \else
 \set app_role ''
 \endif
-\echo === 0. Alembic version (target head rqi20261215b) ===
+\echo === 0. Alembic version (target head fau20261216a) ===
 BEGIN TRANSACTION READ ONLY;
 DO $diag$
 DECLARE v text;
@@ -66,7 +66,7 @@ LEFT JOIN pg_database d ON d.oid = s.setdatabase
 CROSS JOIN LATERAL unnest(s.setconfig) AS cfg
 WHERE split_part(cfg, '=', 1) IN ('app.company_id', 'app.platform_access');
 
-\echo === 2. RLS inventory summary (expect 200 ENABLED_FORCED) ===
+\echo === 2. RLS inventory summary (expect 201 ENABLED_FORCED) ===
 WITH expected(table_name) AS (VALUES
     ('accounting_ai_audit_agent_reports'),
     ('accounting_ai_audit_findings'),
@@ -144,6 +144,7 @@ WITH expected(table_name) AS (VALUES
     ('fixed_asset_documents'),
     ('fixed_asset_events'),
     ('fixed_asset_maintenance'),
+    ('fixed_asset_usage_records'),
     ('fixed_assets'),
     ('inventory_balances'),
     ('inventory_bins'),
@@ -360,6 +361,7 @@ WITH expected(table_name) AS (VALUES
     ('fixed_asset_documents'),
     ('fixed_asset_events'),
     ('fixed_asset_maintenance'),
+    ('fixed_asset_usage_records'),
     ('fixed_assets'),
     ('inventory_balances'),
     ('inventory_bins'),
@@ -581,6 +583,7 @@ WITH expected(table_name) AS (VALUES
     ('fixed_asset_documents'),
     ('fixed_asset_events'),
     ('fixed_asset_maintenance'),
+    ('fixed_asset_usage_records'),
     ('fixed_assets'),
     ('inventory_balances'),
     ('inventory_bins'),
@@ -865,6 +868,7 @@ WITH expected(table_name) AS (VALUES
     ('fixed_asset_documents'),
     ('fixed_asset_events'),
     ('fixed_asset_maintenance'),
+    ('fixed_asset_usage_records'),
     ('fixed_assets'),
     ('inventory_balances'),
     ('inventory_bins'),
@@ -1209,6 +1213,7 @@ WITH expected(table_name) AS (VALUES
     ('fixed_asset_documents'),
     ('fixed_asset_events'),
     ('fixed_asset_maintenance'),
+    ('fixed_asset_usage_records'),
     ('fixed_assets'),
     ('inventory_balances'),
     ('inventory_bins'),

@@ -653,7 +653,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   )?.role || "viewer";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "sales_manager", "sales_user", "production_manager", "production_planner", "customer_service_manager", "customer_service_agent", "project_manager"].includes(currentMembershipRole);
+  const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_clerk", "accounts_manager", "sales_manager", "sales_user", "production_manager", "production_planner", "customer_service_manager", "customer_service_agent", "project_manager"].includes(currentMembershipRole);
   // Projects read roles from the permission matrix (HR/sales_user/etc. excluded).
   const canViewFixedAssets = ["company_admin", "company_admin_limited", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   // Quality read roles from the permission matrix (sales/HR excluded).
@@ -670,7 +670,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   const canViewProcurement = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "quality_manager", "project_manager"].includes(currentMembershipRole);
   // Inventory nav: backend INVENTORY_READ_ROLES = matrix inventory-read
   // union procurement READ_ROLES, minus viewer (accounts_clerk included).
-  const canViewInventory = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_clerk", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
+  const canViewInventory = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_clerk", "accounts_manager", "sales_manager", "sales_user", "quality_manager", "quality_user", "production_manager", "production_planner", "production_supervisor", "production_operator", "customer_service_manager", "customer_service_agent", "project_manager", "warehouse_manager", "warehouse_user"].includes(currentMembershipRole);
   // Employees: membership managers plus hr_manager (read-only member list).
   const canViewEmployees = ["company_admin", "company_admin_limited", "procurement_manager", "hr_manager"].includes(currentMembershipRole);
   // Human Resources holds sensitive HR/payroll registers; the backend

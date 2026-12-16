@@ -1,0 +1,161 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+import app.main  # noqa: F401
+from app.db import Base
+from app.models import User
+from app.procurement.models import Company, CompanyMembership
+from app.procurement.e_invoicing import (
+    EInvoicingSettingsUpdate,
+    assert_outbound_invoice_channel_ready,
+    get_e_invoicing_settings,
+    update_e_invoicing_settings,
+)
+from app.procurement.e_invoicing_models import (
+    CompanyEInvoicingAuditEvent,
+    CompanyEInvoicingSettings,
+)
+
+
+@pytest.fixture
+def e_invoicing_context():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    db = Session(engine, expire_on_commit=False)
+    owner = User(
+        phone="+971500000041",
+        full_name="E-Invoicing Owner",
+        hashed_password="test-password",
+        role="client",
+    )
+    company = Company(name="E-Invoicing Test Company", country="AE", currency="AED")
+    db.add_all([owner, company])
+    db.flush()
+    db.add(CompanyMembership(
+        company_id=company.id,
+        user_id=owner.id,
+        role="company_admin",
+        is_active=True,
+    ))
+    db.commit()
+    yield {"db": db, "owner": owner, "company": company}
+    db.close()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def test_company_without_e_invoicing_settings_uses_standard_mode(e_invoicing_context):
+    ctx = e_invoicing_context
+    result = get_e_invoicing_settings(ctx["company"].id, ctx["owner"], ctx["db"])
+    assert result["e_invoicing_enabled"] is False
+    assert result["mode"] == "DISABLED"
+    assert result["country_code"] == "AE"
+    # No electronic settings row is required for existing companies.
+    assert ctx["db"].scalar(select(CompanyEInvoicingSettings)) is None
+    # Standard issuance is not intercepted.
+    assert_outbound_invoice_channel_ready(ctx["db"], ctx["company"].id)
+
+
+def test_enabled_company_is_fail_closed_until_country_and_asp_transport_are_connected(e_invoicing_context):
+    ctx = e_invoicing_context
+    result = update_e_invoicing_settings(
+        ctx["company"].id,
+        EInvoicingSettingsUpdate(
+            e_invoicing_enabled=True,
+            country_code="AE",
+            standard_code="UAE_PINT_AE",
+            provider_code="TEST_ASP",
+            environment="sandbox",
+        ),
+        ctx["owner"],
+        ctx["db"],
+    )
+    assert result["e_invoicing_enabled"] is True
+    assert result["mode"] == "ENABLED"
+    assert result["integration_ready"] is False
+    assert result["readiness_status"] == "provider_adapter_not_connected"
+    with pytest.raises(HTTPException) as exc:
+        assert_outbound_invoice_channel_ready(ctx["db"], ctx["company"].id)
+    assert exc.value.status_code == 409
+    assert "PDF-only issuance is blocked" in exc.value.detail
+
+
+def test_enabled_mode_requires_supported_standard_and_provider_code(e_invoicing_context):
+    ctx = e_invoicing_context
+    with pytest.raises(HTTPException) as missing_provider:
+        update_e_invoicing_settings(
+            ctx["company"].id,
+            EInvoicingSettingsUpdate(
+                e_invoicing_enabled=True,
+                country_code="AE",
+                standard_code="UAE_PINT_AE",
+                provider_code=None,
+                environment="sandbox",
+            ),
+            ctx["owner"],
+            ctx["db"],
+        )
+    assert missing_provider.value.status_code == 422
+
+    with pytest.raises(HTTPException) as wrong_standard:
+        update_e_invoicing_settings(
+            ctx["company"].id,
+            EInvoicingSettingsUpdate(
+                e_invoicing_enabled=True,
+                country_code="AE",
+                standard_code="OTHER",
+                provider_code="TEST_ASP",
+                environment="sandbox",
+            ),
+            ctx["owner"],
+            ctx["db"],
+        )
+    assert wrong_standard.value.status_code == 422
+
+
+def test_mode_changes_are_audited_and_disable_restores_standard_channel(e_invoicing_context):
+    ctx = e_invoicing_context
+    enabled = update_e_invoicing_settings(
+        ctx["company"].id,
+        EInvoicingSettingsUpdate(
+            e_invoicing_enabled=True,
+            country_code="AE",
+            standard_code="UAE_PINT_AE",
+            provider_code="TEST_ASP",
+            environment="sandbox",
+        ),
+        ctx["owner"],
+        ctx["db"],
+    )
+    assert enabled["e_invoicing_enabled"] is True
+
+    disabled = update_e_invoicing_settings(
+        ctx["company"].id,
+        EInvoicingSettingsUpdate(
+            e_invoicing_enabled=False,
+            country_code="AE",
+            standard_code="UAE_PINT_AE",
+            provider_code="TEST_ASP",
+            environment="sandbox",
+        ),
+        ctx["owner"],
+        ctx["db"],
+    )
+    assert disabled["e_invoicing_enabled"] is False
+    assert disabled["mode"] == "DISABLED"
+    assert_outbound_invoice_channel_ready(ctx["db"], ctx["company"].id)
+    events = ctx["db"].scalars(select(CompanyEInvoicingAuditEvent).order_by(
+        CompanyEInvoicingAuditEvent.created_at
+    )).all()
+    assert len(events) == 2
+    assert events[0].actor_id == ctx["owner"].id
+    assert events[0].action == "settings_updated"

@@ -353,6 +353,7 @@ class PurchaseRequestItemCreate(BaseModel):
 
 class PurchaseRequestCreate(BaseModel):
     project_id: str | None = Field(default=None, max_length=36)
+    project_name: str | None = Field(default=None, max_length=200)
     department: str | None = Field(default=None, max_length=120)
     description: str | None = None
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
@@ -397,6 +398,7 @@ class PurchaseRequestOut(BaseModel):
     request_number: str
     requested_by: int
     project_id: str | None = None
+    project_name: str | None = None
     department: str | None
     description: str | None
     priority: str
@@ -423,6 +425,7 @@ class PurchaseRequestOut(BaseModel):
     final_approved_at: datetime | None = None
     transferred_at: datetime | None = None
     items: list[PurchaseRequestItemOut]
+    approval_steps: list[PurchaseRequestApprovalStepOut] = Field(default_factory=list)
 
 
 class PurchaseRequestApprovalStepOut(BaseModel):
@@ -435,26 +438,6 @@ class PurchaseRequestApprovalStepOut(BaseModel):
     decided_by: int | None = None
     decided_at: datetime | None = None
     comment: str | None = None
-
-
-class PurchaseRequestOut(BaseModel):
-    id: str
-    company_id: str
-    request_number: str
-    requested_by: int
-    department: str | None
-    project_name: str | None = None
-    project_id: str | None = None
-    description: str | None
-    priority: str
-    status: str
-    required_date: datetime | None
-    created_at: datetime
-    reviewed_by: int | None = None
-    reviewed_at: datetime | None = None
-    rejection_reason: str | None = None
-    approval_steps: list[PurchaseRequestApprovalStepOut] = Field(default_factory=list)
-    items: list[PurchaseRequestItemOut]
 
 
 class PurchaseApprovalPolicyCreate(BaseModel):

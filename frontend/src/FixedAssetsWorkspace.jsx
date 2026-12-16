@@ -55,7 +55,7 @@ const labels = {
 };
 
 const WRITE_ROLES = ["company_admin", "finance_manager", "accounts_manager"];
-const USAGE_WRITE_ROLES = WRITE_ROLES;
+const USAGE_WRITE_ROLES = [...WRITE_ROLES, "project_engineer", "project_manager"];
 
 export default function FixedAssetsWorkspace({ company, language = "en", userRole }) {
   const t = labels[language] || labels.en;
@@ -320,7 +320,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
               <div style={{ border: "1px solid rgba(127,127,127,.3)", borderRadius: 10, padding: 10, display: "grid", gap: 4 }}><small>{t.totalFuelCost}</small><strong>{usageRows.reduce((sum, row) => sum + Number(row.fuel_total_cost || 0), 0).toFixed(2)} {selectedAsset.currency}</strong></div>
             </div>
             <small style={{ opacity: 0.75 }}>{t.usageSummaryScope}</small>
-            {WRITE_ROLES.includes(userRole) && (
+            {USAGE_WRITE_ROLES.includes(userRole) && (
               <form onSubmit={(event) => {
                 event.preventDefault();
                 run(async () => {

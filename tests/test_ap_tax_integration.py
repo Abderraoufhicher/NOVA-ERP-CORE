@@ -2742,3 +2742,313 @@ def test_ap_installment_carrying_value_allocation_absorbs_cumulative_rounding(ap
         ),
         Decimal("0"),
     ) == Decimal("1.2342")
+
+def test_supplier_invoice_reversal_retires_grni_settlement_only_when_posted(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    db, company, maker = c["db"], c["company"], c["maker"]
+    c["invoice"].status = "approved"
+    invoice_line = accounts._persist_invoice_lines(
+        db, company.id, c["invoice"],
+        accounts.InvoiceLinesCreate(lines=[accounts.InvoiceLineInput(
+            manual_purchase_order_item_id=c["po_line"].id,
+            quantity=Decimal("2"), unit="hour", unit_price=Decimal("50"),
+            tax_code_id=c["code"].id,
+        )]),
+    )[0]
+    item = InventoryItem(
+        company_id=company.id, sku="REV-GRNI-ITEM", name="GRNI reversal item",
+        unit="EA", minimum_stock=Decimal("0"), tracking_mode="none",
+        created_by=maker.id, is_active=True,
+    )
+    period = FiscalPeriod(
+        company_id=company.id, name="FY-GRNI-REVERSAL",
+        start_date=date.today() - timedelta(days=1),
+        end_date=date.today() + timedelta(days=1), status="open",
+    )
+    db.add_all([item, period])
+    db.flush()
+
+    original = JournalEntry(
+        company_id=company.id, period_id=period.id,
+        entry_number="JE-GRNI-REVERSAL-SOURCE", entry_date=date.today(),
+        description="Posted supplier invoice for GRNI reversal test",
+        currency="AED", base_currency="AED", exchange_rate=Decimal("1"),
+        status="posted", reference_type="supplier_invoice",
+        reference_id=c["invoice"].id, idempotency_key="grni-reversal-source",
+        request_hash="a" * 64, created_by=maker.id,
+    )
+    db.add(original)
+    db.flush()
+    db.add_all([
+        JournalLine(
+            company_id=company.id, entry_id=original.id, account_id=c["cost"].id,
+            description="Supplier invoice cost", debit=Decimal("100"),
+            credit=Decimal("0"), base_debit=Decimal("100"), base_credit=Decimal("0"),
+        ),
+        JournalLine(
+            company_id=company.id, entry_id=original.id, account_id=c["payable"].id,
+            description="Supplier payable", debit=Decimal("0"),
+            credit=Decimal("100"), base_debit=Decimal("0"), base_credit=Decimal("100"),
+        ),
+    ])
+    settlement = InventoryInvoiceCostSettlement(
+        company_id=company.id, invoice_id=c["invoice"].id,
+        invoice_line_id=invoice_line.id, po_line_id=c["po_line"].id,
+        manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id,
+        item_id=item.id, quantity=Decimal("2"), currency="AED",
+        exchange_rate=Decimal("1"), receipt_cost_allocations=[],
+        grni_amount_base=Decimal("100"), invoice_amount_base=Decimal("100"),
+        price_variance_base=Decimal("0"), journal_entry_id=original.id,
+        created_by=maker.id,
+    )
+    db.add(settlement)
+    db.commit()
+
+    reversal = general_ledger.reverse_entry(
+        company.id, original.id,
+        general_ledger.ReverseEntryInput(
+            period_id=period.id, entry_date=date.today(),
+        ),
+        maker, db,
+    )
+    assert reversal["status"] == "draft"
+    db.refresh(settlement)
+    assert settlement.is_reversed is False
+
+    general_ledger.post_entry(company.id, reversal["id"], maker, db)
+    db.refresh(settlement)
+    db.refresh(c["invoice"])
+    assert settlement.is_reversed is True
+    assert c["invoice"].status == "reversed"
+
+@pytest.mark.asyncio
+async def test_cheque_attachment_upload_requires_request_still_pending(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    db = c["db"]
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    installment = AccountsInstallment(
+        invoice_id=invoice.id,
+        amount=Decimal("105.0000"),
+        due_date=date.today() + timedelta(days=30),
+        status="planned",
+    )
+    db.add(installment)
+    db.flush()
+    request = ChequeRequest(
+        company_id=c["company"].id,
+        invoice_id=invoice.id,
+        installment_id=installment.id,
+        request_number="CHQ-ATTACHMENT-STATE",
+        supplier_name_snapshot=c["supplier"].name,
+        invoice_number_snapshot=invoice.invoice_number,
+        amount=Decimal("105.0000"),
+        currency="AED",
+        reason="Supplier payment by cheque",
+        status="approved",
+        created_by=c["maker"].id,
+    )
+    db.add(request)
+    db.commit()
+    monkeypatch.setattr(
+        accounts,
+        "require_company_access",
+        lambda *args, **kwargs: type("Member", (), {"role": "company_admin"})(),
+    )
+
+    class PdfUpload:
+        filename = "support.pdf"
+        content_type = "application/pdf"
+
+        async def read(self, size):
+            return b"%PDF-1.4\\nvalid test fixture"
+
+    with pytest.raises(HTTPException) as conflict:
+        await accounts.upload_cheque_request_attachment(
+            c["company"].id, request.id, PdfUpload(), db, c["maker"],
+        )
+    assert conflict.value.status_code == 403
+    assert db.scalar(select(func.count()).select_from(accounts.ChequeRequestAttachment)) == 0
+
+def test_legacy_payment_journal_preparation_rejects_pending_invoice_reversal(ap_tax_context):
+    c = ap_tax_context
+    db = c["db"]
+    today = date.today()
+    invoice = c["invoice"]
+    invoice.status = "approved"
+    invoice.total_amount = Decimal("100.0000")
+    period = FiscalPeriod(
+        company_id=c["company"].id, name="FY-AP-PREPARE-PENDING-REVERSAL",
+        start_date=today-timedelta(days=5), end_date=today+timedelta(days=5),
+        status="open",
+    )
+    db.add(period)
+    db.flush()
+    invoice_journal = JournalEntry(
+        company_id=c["company"].id, period_id=period.id,
+        entry_number="JE-AP-PREPARE-PENDING-REVERSAL-INV", entry_date=today,
+        description="Supplier invoice", currency="AED", base_currency="AED",
+        exchange_rate=Decimal("1"), status="posted",
+        reference_type="supplier_invoice", reference_id=invoice.id,
+        request_hash="7"*64, created_by=c["maker"].id,
+    )
+    installment = AccountsInstallment(
+        invoice_id=invoice.id, amount=Decimal("100.0000"),
+        due_date=today+timedelta(days=30), status="payment_pending_ledger",
+        external_payment_reference="LEGACY-PENDING-REVERSAL-PAYMENT",
+        paid_at=datetime.now(timezone.utc), recorded_by=c["maker"].id,
+    )
+    db.add_all([invoice_journal, installment])
+    db.flush()
+    pending_reversal = JournalEntry(
+        company_id=c["company"].id, period_id=period.id,
+        entry_number="JE-AP-PREPARE-PENDING-REVERSAL-DRAFT", entry_date=today,
+        description="Pending supplier invoice reversal", currency="AED",
+        base_currency="AED", exchange_rate=Decimal("1"), status="draft",
+        reference_type="reversal", reference_id=invoice_journal.id,
+        request_hash="8"*64, created_by=c["maker"].id,
+    )
+    db.add(pending_reversal)
+    cash_account = LedgerAccount(
+        company_id=c["company"].id, code="1010", name="Cash at Bank",
+        account_type="asset", normal_balance="debit", system_key="cash", is_active=True,
+    )
+    db.add(cash_account)
+    db.commit()
+
+    with pytest.raises(HTTPException) as conflict:
+        accounts.prepare_installment_ledger_payment(
+            c["company"].id, invoice.id, installment.id,
+            accounts.InstallmentLedgerPosting(
+                period_id=period.id,
+                payable_account_id=c["payable"].id,
+                cash_account_id=cash_account.id,
+                exchange_rate=Decimal("1"),
+            ),
+            db, c["maker"],
+        )
+    assert conflict.value.status_code == 409
+    assert db.scalar(select(func.count(JournalEntry.id)).where(
+        JournalEntry.company_id == c["company"].id,
+        JournalEntry.reference_type == "supplier_payment",
+        JournalEntry.reference_id == installment.id,
+    )) == 0
+
+def test_invoice_upload_checks_cumulative_po_total_without_line_details(ap_tax_context):
+    c = ap_tax_context
+    # Existing pending invoice consumes 40 of the 100 PO total.
+    c["invoice"].subtotal = Decimal("40.0000")
+    c["invoice"].tax_amount = Decimal("0.0000")
+    c["invoice"].total_amount = Decimal("40.0000")
+    c["db"].commit()
+
+    class PDFUpload:
+        filename = "supplier-invoice.pdf"
+        content_type = "application/pdf"
+
+        async def read(self, limit):
+            return b"%PDF-1.7 test invoice"
+
+    created = asyncio.run(accounts.upload_invoice(
+        c["company"].id, "SUP-CUMULATIVE-NO-LINES-001", c["supplier"].id, "AED",
+        Decimal("70.0000"), Decimal("0.0000"), Decimal("70.0000"),
+        c["po"].id, "manual", None, None, PDFUpload(), c["db"], c["maker"],
+    ))
+
+    assert created["status"] == "pending_review"
+    assert created["match_status"] == "exception"
+    assert "Cumulative supplier invoices exceed" in created["match_notes"]
+
+
+def test_invoice_match_caps_gross_po_value_before_withholding(ap_tax_context):
+    c = ap_tax_context
+    invoice = c["invoice"]
+    invoice.subtotal = Decimal("105.0000")
+    invoice.tax_amount = Decimal("0.0000")
+    invoice.total_amount = Decimal("95.0000")
+
+    # Withholding reduces the supplier payable, not the gross procurement cost.
+    c["db"].add(AccountsInvoiceLine(
+        company_id=c["company"].id,
+        invoice_id=invoice.id,
+        manual_purchase_order_id=c["po"].id,
+        manual_purchase_order_item_id=c["po_line"].id,
+        description="Professional service",
+        quantity=Decimal("2.0000"),
+        unit="hour",
+        unit_price=Decimal("52.5000"),
+        line_subtotal=Decimal("105.0000"),
+        tax_amount=Decimal("0.0000"),
+        withholding_amount=Decimal("10.0000"),
+        line_total=Decimal("105.0000"),
+    ))
+    c["db"].commit()
+
+    accounts._refresh_match(c["db"], invoice)
+
+    assert invoice.match_status == "exception"
+    assert "Cumulative supplier invoices exceed" in invoice.match_notes
+
+def test_cheque_execution_integrity_error_only_maps_duplicate_cheque_number():
+    duplicate = IntegrityError(
+        "UPDATE accounts_cheque_requests",
+        {},
+        Exception(
+            "UNIQUE constraint failed: accounts_cheque_requests.company_id, "
+            "accounts_cheque_requests.cheque_number"
+        ),
+    )
+    unrelated = IntegrityError(
+        "UPDATE accounts_cheque_requests",
+        {},
+        Exception("NOT NULL constraint failed: accounts_cheque_requests.executed_by"),
+    )
+
+    assert accounts._is_cheque_number_unique_violation(duplicate) is True
+    assert accounts._is_cheque_number_unique_violation(unrelated) is False
+
+def test_company_full_viewer_can_read_cheque_request_history(ap_tax_context, monkeypatch):
+    c = ap_tax_context
+    monkeypatch.setattr(
+        accounts,
+        "require_company_access",
+        lambda *args, **kwargs: SimpleNamespace(role="company_full_viewer"),
+    )
+
+    result = accounts.list_cheque_requests(c["company"].id, c["db"], c["maker"])
+
+    assert result == []
+
+def test_cheque_request_creator_cannot_approve_own_request(ap_tax_context):
+    context = ap_tax_context
+    invoice = context["invoice"]
+    request = ChequeRequest(
+        company_id=context["company"].id,
+        invoice_id=invoice.id,
+        request_number="CHQ-SELF-APPROVAL-TEST",
+        supplier_name_snapshot=context["supplier"].name,
+        invoice_number_snapshot=invoice.invoice_number,
+        amount=Decimal("10.0000"),
+        currency=invoice.currency,
+        reason="Supplier payment approval test",
+        status="pending_procurement_approval",
+        created_by=context["maker"].id,
+    )
+    context["db"].add(request)
+    context["db"].commit()
+
+    with pytest.raises(HTTPException) as forbidden:
+        accounts._review_cheque_request(
+            context["company"].id,
+            request.id,
+            accounts.ChequeRequestReview(note="Self approval attempt"),
+            context["db"],
+            context["maker"],
+            "approved",
+        )
+
+    assert forbidden.value.status_code == 403
+    context["db"].refresh(request)
+    assert request.status == "pending_procurement_approval"
+    assert request.reviewed_by is None

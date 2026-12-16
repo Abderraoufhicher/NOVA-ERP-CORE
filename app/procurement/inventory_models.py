@@ -294,7 +294,10 @@ class InventoryReceiptLine(Base):
         Numeric(18, 4), nullable=False
     )
     unit: Mapped[str] = mapped_column(String(30), nullable=False)
-    notes: Mapped[str | None] = mapped_column(Text)class InventoryMovement(Base):
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
 
     __table_args__ = (
@@ -379,7 +382,10 @@ class InventoryReceiptLine(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=inventory_now,
         nullable=False, index=True
-    )class ManualInventoryReceipt(Base):
+    )
+
+
+class ManualInventoryReceipt(Base):
     """Posted receipt linked to a manual purchase order."""
 
     __tablename__ = "manual_inventory_receipts"
@@ -705,7 +711,10 @@ class InventoryValuationBalance(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
     total_cost: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=Decimal("0"), nullable=False)
     average_unit_cost: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, onupdate=inventory_now, nullable=False)class InventoryCostTransaction(Base):
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, onupdate=inventory_now, nullable=False)
+
+
+class InventoryCostTransaction(Base):
     """Immutable valuation ledger entry linked one-to-one to a stock movement."""
     __tablename__ = "inventory_cost_transactions"
     __table_args__ = (
@@ -821,7 +830,10 @@ class InventoryCostAdjustment(Base):
     source_receipt_cost_allocations: Mapped[list] = mapped_column(JSON, nullable=False)
     journal_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)class InventoryWACReplayAdjustment(Base):
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=inventory_now, nullable=False)
+
+
+class InventoryWACReplayAdjustment(Base):
     """Immutable audit of a historical WAC replay used to split AP tax capitalization."""
     __tablename__ = "inventory_wac_replay_adjustments"
     __table_args__ = (

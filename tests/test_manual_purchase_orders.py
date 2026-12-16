@@ -19,7 +19,10 @@ from app.procurement.models import (
     CompanyMembership,
     ProcurementSupplier,
 )
-from app.procurement.projects import Project
+from app.procurement.projects import (
+    Project, ProjectMembership, ProjectUpdate, ProjectMemberUpdate,
+    update_project, update_project_member,
+)
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine
 from app.procurement.accounts import (
@@ -1655,3 +1658,58 @@ def test_manual_purchase_order_rejects_closed_project(procurement_db):
             db=context["db"],
         )
     assert error.value.status_code == 409
+
+
+
+def test_project_lifecycle_can_be_updated_and_reopened_by_company_manager(procurement_db):
+    context = procurement_db
+    project = context["project"]
+
+    completed = update_project(
+        company_id=context["company"].id,
+        project_id=project.id,
+        payload=ProjectUpdate(status="completed", description="Work completed"),
+        db=context["db"],
+        user=context["manager"],
+    )
+    assert completed.status == "completed"
+
+    reopened = update_project(
+        company_id=context["company"].id,
+        project_id=project.id,
+        payload=ProjectUpdate(status="active"),
+        db=context["db"],
+        user=context["manager"],
+    )
+    assert reopened.status == "active"
+
+
+def test_project_team_cannot_remove_last_active_project_manager(procurement_db):
+    context = procurement_db
+    assignment = ProjectMembership(
+        company_id=context["company"].id,
+        project_id=context["project"].id,
+        membership_id=context["db"].scalar(
+            select(CompanyMembership.id).where(
+                CompanyMembership.company_id == context["company"].id,
+                CompanyMembership.user_id == context["manager"].id,
+            )
+        ),
+        project_role="project_manager",
+        is_active=True,
+        assigned_by=context["manager"].id,
+    )
+    context["db"].add(assignment)
+    context["db"].commit()
+
+    with pytest.raises(HTTPException) as error:
+        update_project_member(
+            company_id=context["company"].id,
+            project_id=context["project"].id,
+            membership_id=assignment.id,
+            payload=ProjectMemberUpdate(is_active=False),
+            db=context["db"],
+            user=context["manager"],
+        )
+    assert error.value.status_code == 409
+    assert "at least one active project manager" in str(error.value.detail).lower()

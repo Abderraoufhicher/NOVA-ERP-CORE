@@ -19,7 +19,7 @@ def upgrade():
         sa.Column("accreditation_number", sa.String(120)),
         sa.Column("website_url", sa.String(1000)),
         sa.Column("contact_email", sa.String(254)),
-        sa.Column("contact_phone", sa.String(40)),
+        sa.Column("contact_phone", sa.String(120)),
         sa.Column("official_source_url", sa.String(1000)),
         sa.Column("last_verified_at", sa.DateTime(timezone=True)),
         sa.Column("supported_standards_json", sa.Text(), nullable=False),

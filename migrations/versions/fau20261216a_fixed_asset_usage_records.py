@@ -79,6 +79,14 @@ def upgrade():
                 "fuel_total_cost IS NULL OR fuel_total_cost >= 0",
                 name="ck_fixed_asset_usage_fuel_total_cost"),
             sa.CheckConstraint(
+                "fuel_quantity IS NULL OR "
+                "(fuel_unit_price IS NOT NULL AND fuel_total_cost IS NOT NULL)",
+                name="ck_fixed_asset_usage_fuel_cost_complete"),
+            sa.CheckConstraint(
+                "(source = 'manual' AND provider_code IS NULL AND device_id IS NULL) OR "
+                "(source = 'device' AND provider_code IS NOT NULL AND device_id IS NOT NULL)",
+                name="ck_fixed_asset_usage_source_identity"),
+            sa.CheckConstraint(
                 "fuel_quantity IS NOT NULL OR "
                 "(engine_hours_start IS NOT NULL AND engine_hours_end IS NOT NULL)",
                 name="ck_fixed_asset_usage_has_measurement"),

@@ -83,11 +83,13 @@ def procurement_client():
 
 def create_company(client, name="NOVA Test Company"):
     suffix = uuid4().hex[:8].upper()
+    words = name.split()
+    unique_name = " ".join([f"{words[0]}-{suffix}", *words[1:]])
     response = client.post(
         "/procurement/companies",
         json={
-            "name": f"NOVA Test Company {suffix}",
-            "legal_name": f"NOVA Test Company {suffix} LLC",
+            "name": unique_name,
+            "legal_name": f"{unique_name} LLC",
             "country": "AE",
             "currency": "AED",
         },

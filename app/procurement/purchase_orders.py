@@ -665,6 +665,7 @@ def create_purchase_order(
                 company_id=company_id,
                 rfq_id=rfq_id,
                 purchase_order_id=order.id,
+                source_quotation_id=quotation.id,
                 source_quotation_item_id=quoted_item.id,
                 item_description=quoted_item.quoted_description or rfq_item.item_description,
                 specification=quoted_item.quoted_specification or rfq_item.specification,

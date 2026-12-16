@@ -2953,9 +2953,21 @@ def test_invoice_upload_checks_cumulative_po_total_without_line_details(ap_tax_c
             return b"%PDF-1.7 test invoice"
 
     created = asyncio.run(accounts.upload_invoice(
-        c["company"].id, "SUP-CUMULATIVE-NO-LINES-001", c["supplier"].id, "AED",
-        Decimal("70.0000"), Decimal("0.0000"), Decimal("70.0000"),
-        c["po"].id, "manual", None, None, PDFUpload(), c["db"], c["maker"],
+        company_id=c["company"].id,
+        invoice_number="SUP-CUMULATIVE-NO-LINES-001",
+        supplier_id=c["supplier"].id,
+        currency="AED",
+        subtotal=Decimal("70.0000"),
+        tax_amount=Decimal("0.0000"),
+        total_amount=Decimal("70.0000"),
+        purchase_order_id=c["po"].id,
+        purchase_order_type="manual",
+        project_id=None,
+        invoice_date=None,
+        lines_json=None,
+        file=PDFUpload(),
+        db=c["db"],
+        user=c["maker"],
     ))
 
     assert created["status"] == "pending_review"

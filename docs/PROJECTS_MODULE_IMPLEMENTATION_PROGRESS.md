@@ -73,3 +73,12 @@ Implemented on the feature branch:
 - Added project team role/deactivation API with a guard preventing removal/demotion of the last active project manager.
 - Added edit and team-removal controls to the Projects workspace; project managers can edit details but lifecycle status control is reserved for company administrators/procurement managers.
 - Manual PO editor now offers a linked-project selector while preserving the legacy free-text project label path.
+
+
+## Migration idempotency correction and latest verification — 2026-12-16
+
+- The migration-safety run exposed that the historical `f5a8c2d91e40` migration creates manual PO tables from current SQLAlchemy metadata. Since the model now contains `project_id`, fresh databases already receive the nullable column, index and composite FK before the new project-link revision runs.
+- Updated `prj20261216d` to inspect existing columns, indexes and foreign keys before creating them. This supports both fresh databases (where metadata already created the objects) and existing databases (where the new revision must add them).
+- Migration safety passed on commit `3aa719fb119acf8607b7b94a6e94d01ad511ab9b`.
+- Latest frontend build passed on commit `1a0a87520e376081fcb905264b52056968d7b797`.
+- Python tests, migration safety and self-hosted container build were still running on the latest commit at the time of this update; final conclusions are not yet available.

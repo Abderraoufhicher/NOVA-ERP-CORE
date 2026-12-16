@@ -60,7 +60,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import get_db, set_tenant_context
 from app.enterprise_foundation import log_audit, notify, notify_roles
 from app.models import User
 from app.permissions import require_module_access, role_has_access
@@ -1362,6 +1362,7 @@ def purchase_order_project_options(
     Procurement users receive only the fields needed to link a PO; this
     does not grant access to project financials, documents, or detail APIs.
     """
+    set_tenant_context(db, company_id)
     membership = db.scalar(select(CompanyMembership).where(
         CompanyMembership.company_id == company_id,
         CompanyMembership.user_id == user.id,

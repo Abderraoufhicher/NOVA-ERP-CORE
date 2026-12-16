@@ -615,6 +615,20 @@ def test_approved_request_builds_idempotent_company_only_sandbox_module(develope
     })
     assert check_out.status_code == 201, check_out.text
     assert check_out.json()["record"]["data"]["check_out"] == "17:05:00"
+    duplicate_employee = client.post(
+        f"/procurement/companies/{ids['a']}/developer/modules/{module_id}/records",
+        json={"data": {
+            "employee_name": "Duplicate Employee", "employee_code": "E-001",
+            "email": "duplicate@example.com", "annual_leave_balance": 5,
+            "employment_status": "Active",
+        }},
+    )
+    assert duplicate_employee.status_code == 201
+    ambiguous_employee = client.post(punch_url, headers={"X-Company-Device-Token": device_token}, json={
+        **check_in_payload, "employee_code": "E-001", "event_id": "evt-ambiguous-employee",
+        "timestamp": "2026-12-10T09:00:00+04:00",
+    })
+    assert ambiguous_employee.status_code == 409
     auth(client, tokens["owner"])
 
     repeated = client.post(

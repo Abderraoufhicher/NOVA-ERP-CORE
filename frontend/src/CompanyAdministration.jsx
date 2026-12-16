@@ -70,6 +70,7 @@ export default function CompanyAdministration({ company, language = "en", userRo
     <header style={{display:"flex",alignItems:"center",gap:10}}>
       <ShieldCheck size={24}/><div><h2 style={{margin:0,fontSize:20}}>{tr("إدارة الشركة","Administration de l’entreprise","Company Administration")}</h2><p style={{margin:"4px 0 0",color:"var(--muted)",fontSize:13}}>{company.name}</p></div>
     </header>
+    {fullAdmin && <EInvoicingSettingsPanel company={company} language={language} canManage={fullAdmin} />}
     <div style={{padding:14,border:"1px solid var(--border)",borderRadius:12,background:"var(--surface-2)",fontSize:13,lineHeight:1.7}}>
       <strong>{tr("إدارة المسؤولين والصلاحيات","Gestion des administrateurs et des autorisations","Administrators & permissions")}</strong><br/>
       {tr("يمكن لمالك الشركة إضافة مسؤولين محدودي الصلاحيات. لا يمكنهم منح ملكية الشركة أو إدارة صلاحيات المسؤولين الآخرين أو الوصول إلى شركات أخرى.","Le propriétaire peut ajouter des administrateurs aux droits limités. Ils ne peuvent pas attribuer la propriété ni gérer les autres administrateurs ou accéder à d’autres entreprises.","The company owner can add limited administrators. They cannot grant company ownership, manage other administrators, or access other companies.")}

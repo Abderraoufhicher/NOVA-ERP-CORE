@@ -1,7 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Save, X } from "lucide-react";
-import { getSuppliers, getProjects, getMaterialCatalog, createMaterialCatalogItem } from "./services/api";
+import { getSuppliers, getPurchaseOrderProjects, getMaterialCatalog, createMaterialCatalogItem } from "./services/api";
 import { loadSharedMaterialCatalog } from "./services/materialCatalog";
 import { loadSharedPaymentTerms } from "./services/sharedSettings";
 import { createManualPurchaseOrder, updateManualPurchaseOrder } from "./services/manualPurchaseOrders";
@@ -243,7 +243,7 @@ export default function ManualPurchaseOrderForm({
   useEffect(() => {
     let active = true;
     if (!company?.id) { setProjects([]); return () => { active = false; }; }
-    getProjects(company.id).then((rows) => {
+    getPurchaseOrderProjects(company.id).then((rows) => {
       if (active) setProjects(Array.isArray(rows) ? rows.filter((project) => !["completed", "cancelled"].includes(project.status)) : []);
     }).catch(() => { if (active) setProjects([]); });
     return () => { active = false; };

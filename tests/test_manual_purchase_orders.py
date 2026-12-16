@@ -21,7 +21,7 @@ from app.procurement.models import (
 )
 from app.procurement.projects import (
     Project, ProjectMembership, ProjectUpdate, ProjectMemberUpdate,
-    update_project, update_project_member,
+    update_project, update_project_member, project_cost_summary,
 )
 from app.procurement.materials import MaterialCatalogItem
 from app.procurement.accounts_models import AccountsInvoice, AccountsInvoiceLine
@@ -1713,3 +1713,57 @@ def test_project_team_cannot_remove_last_active_project_manager(procurement_db):
         )
     assert error.value.status_code == 409
     assert "at least one active project manager" in str(error.value.detail).lower()
+
+
+
+def test_project_cost_summary_includes_manual_po_commitment_and_posted_receipt(procurement_db):
+    context = procurement_db
+    db = context["db"]
+    payload = create_payload(context["supplier"].id, context["project"].id)
+    created = create_manual_purchase_order(
+        company_id=context["company"].id,
+        payload=payload,
+        user=context["manager"],
+        db=db,
+    )
+    issued = issue_manual_purchase_order(
+        company_id=context["company"].id,
+        order_id=created["id"],
+        payload=IssueManualPurchaseOrderRequest(comment="Issue linked project purchase order"),
+        user=context["manager"],
+        db=db,
+    )
+    warehouse = InventoryWarehouse(
+        company_id=context["company"].id,
+        warehouse_code="PROJECT-COST",
+        name="Project cost test warehouse",
+        created_by=context["manager"].id,
+        is_active=True,
+    )
+    db.add(warehouse)
+    db.commit()
+
+    receive_purchase_order(
+        company_id=context["company"].id,
+        data=ReceiptCreate(
+            warehouse_id=warehouse.id,
+            purchase_order_id=issued["id"],
+            purchase_order_type="manual",
+            receipt_number="GRN-PROJECT-COST-001",
+            lines=[{
+                "purchase_order_item_id": issued["items"][0]["id"],
+                "quantity": "1.50",
+            }],
+        ),
+        user=context["manager"],
+        db=db,
+    )
+
+    summary = project_cost_summary(
+        company_id=context["company"].id,
+        project_id=context["project"].id,
+        db=db,
+        user=context["manager"],
+    )
+    assert summary["committed_purchase_orders"] == [{"currency": "AED", "amount": "405.0000"}]
+    assert summary["received_merchandise_value"] == [{"currency": "AED", "amount": "150.0000"}]

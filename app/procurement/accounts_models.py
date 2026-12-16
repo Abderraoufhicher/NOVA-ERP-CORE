@@ -341,7 +341,10 @@ class ChequeRequest(Base):
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cheque_number: Mapped[str | None] = mapped_column(String(100))
     execution_note: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)class ChequeRequestAttachment(Base):
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class ChequeRequestAttachment(Base):
     """A single company-scoped PDF/image attachment for a cheque request."""
     __tablename__ = "accounts_cheque_request_attachments"
     __table_args__ = (

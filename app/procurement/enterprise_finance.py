@@ -55,6 +55,7 @@ from app.procurement.manual_purchase_orders import ManualPurchaseOrder
 from app.procurement.models import Company, CompanyMembership, ProcurementSupplier
 from app.procurement.project_models import CostCenter, Project, validate_project_id
 from app.procurement.purchase_orders import PurchaseOrder
+from app.procurement.telematics import registry as telematics_registry
 from app.security import get_current_user
 
 finance_router = APIRouter(
@@ -2099,6 +2100,25 @@ def dispose_asset(company_id: str, asset_id: str,
         "message": ("Draft disposal journal prepared (proceeds + "
                     "accumulated depreciation + loss / asset cost + "
                     "gain); post it in General Ledger."),
+    }
+
+
+@assets_router.get("/telematics/providers")
+def list_telematics_providers(company_id: str,
+                              db: Session = Depends(get_db),
+                              user: User = Depends(get_current_user)):
+    """Expose only registered adapter capabilities; never imply device connectivity."""
+    _access(db, company_id, user, "fixed_assets", "read")
+    providers = list(telematics_registry.providers())
+    return {
+        "providers": providers,
+        "adapter_available": bool(providers),
+        "live_tracking_enabled": False,
+        "message": (
+            "No telematics provider adapter is registered"
+            if not providers else
+            "Adapters are registered; device connection health must be checked separately"
+        ),
     }
 
 

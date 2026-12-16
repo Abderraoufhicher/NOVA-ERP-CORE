@@ -40,7 +40,7 @@ const copy = {
     unit: "Unit", send: "Send purchase request", empty: "No projects yet",
     loading: "Loading...", refresh: "Refresh", success: "Saved successfully",
     error: "The operation could not be completed", select: "Select a project",
-    noMembers: "Employee directory is unavailable for this account", costSummary: "Purchasing costs", committed: "Committed purchase orders", received: "Received merchandise value", teamEmpty: "No team members assigned yet",
+    noMembers: "Employee directory is unavailable for this account", costSummary: "Purchasing overview", committed: "Committed purchase orders", received: "Received merchandise value", basisNote: "Receipt value uses accepted posted quantities × PO unit prices. It excludes order discounts, tax, freight and supplier-invoice adjustments; it is not final accounting cost.", teamEmpty: "No team members assigned yet",
   },
   fr: {
     title: "Projets", subtitle: "Projets, équipes et demandes de matériaux",
@@ -55,7 +55,7 @@ const copy = {
     unit: "Unité", send: "Envoyer la demande d'achat", empty: "Aucun projet",
     loading: "Chargement...", refresh: "Actualiser", success: "Enregistré",
     error: "L'opération a échoué", select: "Choisir un projet",
-    noMembers: "L'annuaire des employés n'est pas disponible", costSummary: "Coûts des achats", committed: "Commandes engagées", received: "Valeur des marchandises reçues", teamEmpty: "Aucun membre affecté",
+    noMembers: "L'annuaire des employés n'est pas disponible", costSummary: "Aperçu des achats", committed: "Engagements des commandes", received: "Valeur des marchandises reçues", basisNote: "La valeur reçue utilise les quantités acceptées des réceptions validées × le prix unitaire du bon. Elle exclut remises, taxes, fret et ajustements de factures fournisseurs; ce n’est pas le coût comptable final.", teamEmpty: "Aucun membre affecté",
   },
 };
 
@@ -294,7 +294,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
                 </div>
               )) : <p>{t.teamEmpty}</p>}
             </div>
-            <div className="nova-projects-costs"><h4>{t.costSummary}</h4><p>{t.committed}</p>{(costSummary?.committed_purchase_orders || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<p>{t.received}</p>{(costSummary?.received_merchandise_value || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}</div>
+            <div className="nova-projects-costs"><h4>{t.costSummary}</h4><p>{t.committed}</p>{(costSummary?.committed_purchase_orders || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<p>{t.received}</p>{(costSummary?.received_merchandise_value || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<small>{t.basisNote}</small></div>
             {canRequestMaterials && <form onSubmit={submitMaterial} className="nova-projects-form">
               <h4><ClipboardList size={17} /> {t.request}</h4>
               <input value={material.item_description} onChange={(e) => setMaterial({ ...material, item_description: e.target.value })} placeholder={t.item} required />

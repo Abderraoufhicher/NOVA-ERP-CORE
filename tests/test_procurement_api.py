@@ -1911,7 +1911,7 @@ def test_procurement_user_can_list_active_projects_for_manual_purchase_orders(pr
     assert options_response.status_code == 200, options_response.text
     assert options_response.json() == [{
         "id": project["id"],
-        "code": project["code"],
+        "code": project["project_code"],
         "name": "Purchasing Access Project",
         "status": "active",
     }]

@@ -19,6 +19,7 @@ from app.procurement.e_invoicing_models import (
     CompanyEInvoicingSettings,
 )
 from app.procurement.e_invoicing_provider_models import EInvoicingProvider
+from app.procurement.e_invoicing_adapters import get_adapter
 from app.security import get_current_user
 
 router = APIRouter(
@@ -59,11 +60,17 @@ def _settings_out(company: Company, row: CompanyEInvoicingSettings | None) -> di
     standard = row.standard_code if row else None
     provider = row.provider_code if row else None
     environment = row.environment if row else "sandbox"
-    # No ASP adapter is registered in this foundation commit. Never imply
-    # that a saved switch alone makes a legal electronic channel operational.
+    # Adapter availability alone is insufficient: company-specific secrets,
+    # onboarding and a successful provider health check are also required.
+    adapter = get_adapter(provider) if provider else None
+    adapter_available = bool(
+        adapter is not None
+        and adapter.country_code.upper() == country
+        and adapter.standard_code == standard
+    )
     integration_ready = False
     if enabled:
-        readiness = "provider_adapter_not_connected"
+        readiness = "company_credentials_or_health_check_missing" if adapter_available else "provider_adapter_not_connected"
     elif country == "AE":
         readiness = "available_after_setup"
     else:
@@ -77,6 +84,7 @@ def _settings_out(company: Company, row: CompanyEInvoicingSettings | None) -> di
         "provider_code": provider,
         "environment": environment,
         "integration_ready": integration_ready,
+        "adapter_available": adapter_available,
         "readiness_status": readiness,
         "accounting_engine": "existing_ap_ar_general_ledger",
     }

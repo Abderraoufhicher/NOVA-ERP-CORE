@@ -783,33 +783,12 @@ export async function approvePurchaseRequest(companyId, requestId) { return post
 export async function rejectPurchaseRequest(companyId, requestId, reason) { return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/purchase-requests/${encodeURIComponent(requestId)}/reject`, { reason }); }
 
 
-export async function getProjects(companyId) {
-  return request(`/procurement/companies/${encodeURIComponent(companyId)}/projects`);
-}
 
 export async function getPurchaseOrderProjects(companyId) {
   return request(`/procurement/companies/${encodeURIComponent(companyId)}/projects/purchase-order-options`);
 }
 
-export async function createProject(companyId, data) {
-  return postJson(`/procurement/companies/${encodeURIComponent(companyId)}/projects`, {
-    code: data.code?.trim() || null,
-    name: data.name.trim(),
-    description: data.description?.trim() || null,
-    status: data.status || "planned",
-    start_date: data.start_date || null,
-    end_date: data.end_date || null,
-    budget_amount: data.budget_amount === "" || data.budget_amount == null ? null : Number(data.budget_amount),
-    currency: (data.currency || "AED").toUpperCase(),
-  });
-}
 
-export async function updateProject(companyId, projectId, data) {
-  return patchJson(
-    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}`,
-    data
-  );
-}
 
 export async function updateProjectMember(companyId, projectId, assignmentId, data) {
   return patchJson(

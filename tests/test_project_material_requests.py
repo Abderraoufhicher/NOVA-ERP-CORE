@@ -711,7 +711,7 @@ def test_migration_and_diagnostics_shape():
         .read_text()
     for name in PMR_TABLES + ("purchase_request_items",):
         assert diagnostics.count(f"('{name}')") == 5, name
-    assert "expect 200 ENABLED_FORCED" in diagnostics
+    assert "expect 201 ENABLED_FORCED" in diagnostics
     assert "pm20261215c" in diagnostics
     from alembic.config import Config
     from alembic.script import ScriptDirectory

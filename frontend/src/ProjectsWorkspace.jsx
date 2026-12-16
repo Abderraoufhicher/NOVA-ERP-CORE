@@ -151,6 +151,17 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
     finally { setBusy(false); }
   }
 
+  async function changeProjectMemberRole(member, project_role) {
+    if (!selected || !project_role || project_role === member.project_role) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await updateProjectMember(companyId, selected.id, member.id, { project_role });
+      setTeamMembers(await getProjectMembers(companyId, selected.id));
+      setNotice(t.success);
+    } catch (err) { setError(err.message || t.error); }
+    finally { setBusy(false); }
+  }
+
   async function removeProjectMember(member) {
     if (!selected) return;
     setBusy(true); setError(""); setNotice("");
@@ -267,7 +278,22 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
               </select>
               <button type="submit" disabled={busy || !assignment.membership_id}><Plus size={16} /> {t.assign}</button>
             </form>}
-            <div className="nova-projects-team"><h4>{t.team}</h4>{teamMembers.length ? teamMembers.map((member) => <div key={member.id}>{member.member_name || member.member_email || member.membership_id} · {t[member.project_role] || member.project_role}{canManageProject && <button type="button" disabled={busy || member.project_role === "project_manager" && teamMembers.filter((item) => item.is_active && item.project_role === "project_manager").length <= 1} onClick={() => removeProjectMember(member)}>{t.closeMember}</button>}</div>) : <p>{t.teamEmpty}</p>}</div>
+            <div className="nova-projects-team">
+              <h4>{t.team}</h4>
+              {teamMembers.length ? teamMembers.map((member) => (
+                <div className="nova-projects-member" key={member.id}>
+                  <span>{member.member_name || member.member_email || member.membership_id}</span>
+                  {canManageProject ? <>
+                    <select value={member.project_role} disabled={busy} onChange={(event) => changeProjectMemberRole(member, event.target.value)}>
+                      {["project_manager", "project_engineer", "site_supervisor", "project_member", "project_viewer"]
+                        .filter((role) => canManage || role !== "project_manager")
+                        .map((role) => <option key={role} value={role}>{t[role] || role}</option>)}
+                    </select>
+                    <button type="button" disabled={busy || member.project_role === "project_manager" && teamMembers.filter((item) => item.is_active && item.project_role === "project_manager").length <= 1} onClick={() => removeProjectMember(member)}>{t.closeMember}</button>
+                  </> : <span>{t[member.project_role] || member.project_role}</span>}
+                </div>
+              )) : <p>{t.teamEmpty}</p>}
+            </div>
             <div className="nova-projects-costs"><h4>{t.costSummary}</h4><p>{t.committed}</p>{(costSummary?.committed_purchase_orders || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<p>{t.received}</p>{(costSummary?.received_merchandise_value || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}</div>
             {canRequestMaterials && <form onSubmit={submitMaterial} className="nova-projects-form">
               <h4><ClipboardList size={17} /> {t.request}</h4>
@@ -297,7 +323,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
         .nova-projects-list button{display:grid;gap:4px;text-align:start;padding:12px;border:1px solid var(--border,#ddd);border-radius:10px;background:transparent;color:inherit;cursor:pointer}
         .nova-projects-list button.selected{border-color:var(--accent,#6654d9);background:var(--accent-soft,rgba(102,84,217,.08))}
         .nova-projects-list span{font-size:12px;color:var(--text-muted,#777)}
-        .nova-projects-team,.nova-projects-costs{border-top:1px solid var(--border,#ddd);padding-top:10px;margin-top:14px}.nova-projects-team div,.nova-projects-costs div{padding:5px 0;font-size:13px}
+        .nova-projects-team,.nova-projects-costs{border-top:1px solid var(--border,#ddd);padding-top:10px;margin-top:14px}.nova-projects-team div,.nova-projects-costs div{padding:5px 0;font-size:13px}.nova-projects-member{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nova-projects-member span{flex:1}.nova-projects-member select{max-width:190px;padding:6px;border:1px solid var(--border,#ddd);border-radius:8px;background:var(--surface,#fff);color:inherit}
         .nova-projects-inline{display:grid;grid-template-columns:1fr 1fr;gap:8px}
         .nova-projects-notice,.nova-projects-error{display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-soft,#f4f4f6)}
         @media(max-width:760px){.nova-projects-grid{grid-template-columns:1fr}}

@@ -11,6 +11,7 @@ from app.db import Base, get_db
 from app.main import app
 from app.models import User
 from app.procurement.models import (
+    Company,
     CompanyMembership,
     SupplierContact,
     ProcurementSupplierDocument,
@@ -93,6 +94,31 @@ def create_company(client, name="NOVA Test Company"):
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def create_additional_company(active_user, name):
+    suffix = uuid4().hex[:8].upper()
+    company = Company(
+        name=f"{name} {suffix}",
+        legal_name=f"{name} {suffix} LLC",
+        country="AE",
+        currency="AED",
+        status="active",
+        is_active=True,
+    )
+    with active_user["session_factory"]() as db:
+        db.add(company)
+        db.flush()
+        db.add(CompanyMembership(
+            company_id=company.id,
+            user_id=active_user["user"].id,
+            role="company_admin",
+            is_active=True,
+            invite_status="accepted",
+        ))
+        db.commit()
+        db.refresh(company)
+    return {"id": company.id, "name": company.name}
 
 
 def create_supplier(client, company_id, code="SUP-001"):
@@ -1389,7 +1415,7 @@ def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procuremen
     )
     assert null_name.status_code == 422
 
-    other_company = create_company(client, "NOVA Scoring Tenant")
+    other_company = create_additional_company(active_user, "NOVA Scoring Tenant")
     other_rows = client.get(
         f"/procurement/companies/{other_company['id']}/quotation-scoring-profiles"
     )
@@ -1590,7 +1616,7 @@ def test_supplier_evidence_documents_are_tenant_scoped_integrity_checked_and_arc
     assert downloaded.headers["x-content-type-options"] == "nosniff"
     assert downloaded.headers["cache-control"] == "private, no-store"
 
-    other_company = create_company(client, "NOVA Evidence Tenant")
+    other_company = create_additional_company(active_user, "NOVA Evidence Tenant")
     cross_tenant = client.get(f"/procurement/companies/{other_company['id']}/suppliers/{supplier['id']}/documents")
     assert cross_tenant.status_code == 404
 
@@ -1835,7 +1861,7 @@ def test_supplier_evidence_documents_are_company_scoped_validated_and_archivable
     )
     assert unsupported_document_type.status_code == 422
 
-    other_company = create_company(client, "NOVA Evidence Tenant Two")
+    other_company = create_additional_company(active_user, "NOVA Evidence Tenant Two")
     other_supplier = create_supplier(client, other_company["id"])
     other_docs = client.get(
         f"/procurement/companies/{other_company['id']}/suppliers/{other_supplier.json()['id']}/documents"

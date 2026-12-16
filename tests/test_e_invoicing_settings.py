@@ -92,6 +92,7 @@ def test_enabled_company_is_fail_closed_until_country_and_asp_transport_are_conn
     assert result["e_invoicing_enabled"] is True
     assert result["mode"] == "ENABLED"
     assert result["integration_ready"] is False
+    assert result["adapter_available"] is False
     assert result["readiness_status"] == "provider_adapter_not_connected"
     with pytest.raises(HTTPException) as exc:
         assert_outbound_invoice_channel_ready(ctx["db"], ctx["company"].id)

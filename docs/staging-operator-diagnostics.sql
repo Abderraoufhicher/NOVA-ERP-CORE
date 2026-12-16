@@ -2,7 +2,7 @@
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
 -- Branch enterprise-expansion (record `git rev-parse --short HEAD`
 -- of the checkout you run this from and include it with the output;
--- no commit hash is hardcoded here). Target head: roles20261216a
+-- no commit hash is hardcoded here). Target head: bio20261216a
 --
 -- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
 --   set -o pipefail
@@ -22,10 +22,10 @@
 -- tables from pm20261215a plus the 4 project-material tables and
 -- purchase_request_items from pm20261215c, plus procurement governance,
 -- supplier evidence, quotation scoring and receipt-quality tables from
--- roles20261216a (all company_id,
+-- bio20261216a (all company_id,
 -- fail-closed RLS; global
 -- tables such as password_history are excluded) = 200
--- (189 company_id tables + companies). Valid membership roles =
+-- (190 company_id tables + companies). Valid membership roles =
 -- ck_company_membership_role at pm20261215c (KNOWN_ROLES incl.
 -- enterprise + production + customer service + project engineer
 -- roles, plus 4 legacy).
@@ -34,7 +34,7 @@
 \else
 \set app_role ''
 \endif
-\echo === 0. Alembic version (target head roles20261216a) ===
+\echo === 0. Alembic version (target head bio20261216a) ===
 BEGIN TRANSACTION READ ONLY;
 DO $diag$
 DECLARE v text;
@@ -91,6 +91,7 @@ WITH expected(table_name) AS (VALUES
     ('bank_statement_lines'),
     ('bank_statements'),
     ('company_biometric_device_tokens'),
+    ('company_biometric_events'),
     ('company_copilot_knowledge'),
     ('company_copilot_messages'),
     ('company_custom_modules'),

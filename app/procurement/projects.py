@@ -307,6 +307,30 @@ def assign_project_member(
     if payload.project_role == "project_manager" and actor.role not in PROJECT_ASSIGNMENT_ROLES:
         raise HTTPException(status_code=403, detail="Only company administrators or procurement managers may appoint project managers")
 
+    existing_assignment = db.scalar(
+        select(ProjectMembership).where(
+            ProjectMembership.company_id == company_id,
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.membership_id == target.id,
+        ).with_for_update()
+    )
+    if existing_assignment is not None:
+        if existing_assignment.is_active:
+            raise HTTPException(status_code=409, detail="This employee is already assigned to the project")
+        # Reactivate the existing unique assignment instead of inserting a
+        # duplicate row that would violate uq_project_membership_assignment.
+        existing_assignment.project_role = payload.project_role
+        existing_assignment.is_active = True
+        existing_assignment.assigned_by = user.id
+        existing_assignment.assigned_at = _project_now()
+        try:
+            db.commit()
+            db.refresh(existing_assignment)
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="The project assignment could not be reactivated")
+        return existing_assignment
+
     assignment = ProjectMembership(
         company_id=company_id,
         project_id=project_id,

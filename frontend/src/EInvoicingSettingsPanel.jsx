@@ -70,21 +70,23 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
         </label>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:9}}>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("الدولة","Pays","Country")}
-            <input value={form.country_code} maxLength={2} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,country_code:e.target.value.toUpperCase()}))}/>
+            <input value={form.country_code} maxLength={2} readOnly disabled={!canManage || busy}/>
           </label>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("المعيار","Norme","Standard")}
-            <input value={form.standard_code} disabled={!canManage || busy} placeholder="UAE_PINT_AE" onChange={e=>setForm(v=>({...v,standard_code:e.target.value}))}/>
+            <select value={form.standard_code} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,standard_code:e.target.value}))}><option value="">{tr("اختر المعيار","Choisir la norme","Choose a standard")}</option><option value="UAE_PINT_AE">UAE PINT AE</option></select>
           </label>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("رمز مزود الخدمة ASP","Code du prestataire ASP","ASP provider code")}
             <select value={form.provider_code} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,provider_code:e.target.value}))}><option value="">{tr("اختر مزوداً معتمداً","Choisir un prestataire agréé","Choose an accredited provider")}</option>{providers.map(p=><option key={p.provider_code} value={p.provider_code}>{p.display_name}</option>)}</select>
           </label>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("بيئة التشغيل","Environnement","Environment")}
             <select value={form.environment} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,environment:e.target.value}))}>
-              <option value="sandbox">Sandbox</option><option value="production">Production</option>
+              <option value="sandbox">Sandbox</option><option value="production" disabled>Production — {tr("غير متاح حتى اكتمال التكامل","Indisponible avant l’intégration","Unavailable until integration")}</option>
             </select>
           </label>
         </div>
+        {providers.find(p => p.provider_code === form.provider_code) && <div style={{display:"grid",gap:4,padding:10,border:"1px solid var(--border)",borderRadius:8,fontSize:12}}><strong>{providers.find(p => p.provider_code === form.provider_code).display_name}</strong>{providers.find(p => p.provider_code === form.provider_code).accreditation_number && <span>{tr("رقم الاعتماد: ","N° d’accréditation : ","Accreditation no.: ")}{providers.find(p => p.provider_code === form.provider_code).accreditation_number}</span>}{providers.find(p => p.provider_code === form.provider_code).website_url && <a href={providers.find(p => p.provider_code === form.provider_code).website_url} target="_blank" rel="noreferrer">{providers.find(p => p.provider_code === form.provider_code).website_url}</a>}{providers.find(p => p.provider_code === form.provider_code).contact_email && <span>{providers.find(p => p.provider_code === form.provider_code).contact_email}</span>}{providers.find(p => p.provider_code === form.provider_code).contact_phone && <span>{providers.find(p => p.provider_code === form.provider_code).contact_phone}</span>}</div>}
         {providers.length === 0 && <p style={{margin:0,color:"var(--muted)",fontSize:12,lineHeight:1.6}}>{tr("لا توجد حالياً مزودات معتمدة ومفعلة في دليل NOVA لهذه الدولة. لن نقبل رمز مزود يدوي غير موثق. سيتم تحديث الدليل بعد التحقق من المصدر الرسمي.","Aucun prestataire agréé et activé n’est actuellement disponible dans le répertoire NOVA pour ce pays. Les codes saisis manuellement ne sont pas acceptés.","No currently verified and enabled ASPs are available in NOVA's directory for this country. Unverified manual provider codes are not accepted.")}</p>}
+        <p style={{margin:0,color:"var(--muted)",fontSize:11,lineHeight:1.5}}>{tr("الإنتاج غير متاح حالياً. لن يُفتح حتى ربط موصل ASP حقيقي وتخزين بيانات اعتماد الشركة بشكل آمن واجتياز اختبار الاتصال والتحقق الشامل.","La production reste indisponible jusqu’à l’intégration d’un véritable connecteur ASP, au stockage sécurisé des identifiants de l’entreprise et à la réussite des tests de connexion et de conformité.","Production remains unavailable until a real ASP connector, secure company credentials, and successful connectivity and end-to-end verification are in place.")}</p>
         {settings?.e_invoicing_enabled && (
           <p role="status" style={{margin:0,padding:10,borderRadius:8,background:"var(--surface-2)",fontSize:12,lineHeight:1.6}}>
             {tr("التفعيل محفوظ، لكن قناة الإرسال الإلكتروني لم تصبح جاهزة بعد. سيمنع النظام إصدار فاتورة مبيعات إلكترونية كفاتورة PDF عادية حتى ربط إضافة الدولة ومزود ASP فعلياً.","L’activation est enregistrée, mais le canal électronique n’est pas encore opérationnel. L’émission PDF standard sera bloquée jusqu’à l’intégration du plugin pays et du prestataire ASP.","The mode is saved, but the electronic transport is not operational yet. PDF-only sales issuance and PDF-only supplier invoice registration are blocked until the country plugin and ASP adapter are connected.")}

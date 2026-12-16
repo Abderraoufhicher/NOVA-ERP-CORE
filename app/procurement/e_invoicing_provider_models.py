@@ -28,7 +28,7 @@ class EInvoicingProvider(Base):
     accreditation_number: Mapped[str | None] = mapped_column(String(120))
     website_url: Mapped[str | None] = mapped_column(String(1000))
     contact_email: Mapped[str | None] = mapped_column(String(254))
-    contact_phone: Mapped[str | None] = mapped_column(String(40))
+    contact_phone: Mapped[str | None] = mapped_column(String(120))
     official_source_url: Mapped[str | None] = mapped_column(String(1000))
     last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     supported_standards_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")

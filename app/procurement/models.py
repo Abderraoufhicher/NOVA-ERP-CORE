@@ -1020,7 +1020,10 @@ class ProcurementApprovalPolicy(Base):
     priority: Mapped[int] = mapped_column(default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)class PurchaseRequestApprovalStep(Base):
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class PurchaseRequestApprovalStep(Base):
     """Immutable per-request approval route and its decision audit."""
 
     __tablename__ = "purchase_request_approval_steps"

@@ -142,6 +142,22 @@ class ProjectCreate(BaseModel):
     currency: str = Field(default="AED", min_length=3, max_length=3)
 
 
+class ProjectUpdate(BaseModel):
+    code: str | None = Field(default=None, max_length=60)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    status: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    budget_amount: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+
+
+class ProjectMemberUpdate(BaseModel):
+    project_role: str | None = None
+    is_active: bool | None = None
+
+
 class ProjectOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -278,6 +294,79 @@ def list_projects(
     return list(db.scalars(statement.order_by(Project.created_at.desc())).unique().all())
 
 
+@router.get("/{project_id}", response_model=ProjectOut)
+def get_project(
+    company_id: str,
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    project = _project_or_404(db, company_id, project_id)
+    if actor.role not in PROJECT_ADMIN_ROLES:
+        access = db.scalar(select(ProjectMembership.id).where(
+            ProjectMembership.company_id == company_id,
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.membership_id == actor.id,
+            ProjectMembership.is_active.is_(True),
+        ))
+        if access is None:
+            raise HTTPException(status_code=403, detail="Project membership is required")
+    return project
+
+
+@router.patch("/{project_id}", response_model=ProjectOut)
+def update_project(
+    company_id: str,
+    project_id: str,
+    payload: ProjectUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    project = db.scalar(select(Project).where(
+        Project.company_id == company_id,
+        Project.id == project_id,
+    ).with_for_update())
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    _require_project_manager(db, company_id, project_id, actor)
+
+    changes = payload.model_dump(exclude_unset=True)
+    requested_status = changes.get("status")
+    allowed_statuses = {"planned", "active", "on_hold", "completed", "cancelled"}
+    if requested_status is not None and requested_status not in allowed_statuses:
+        raise HTTPException(status_code=422, detail="Invalid project status")
+    if requested_status is not None and requested_status != project.status:
+        if actor.role not in PROJECT_ADMIN_ROLES:
+            raise HTTPException(status_code=403, detail="Only company administrators or procurement managers may change project lifecycle status")
+        if project.status in ("completed", "cancelled") and requested_status not in ("active", "on_hold"):
+            raise HTTPException(status_code=409, detail="Closed project can only be explicitly reopened to active or on_hold")
+    for field in ("code", "name", "description", "status", "start_date", "end_date", "budget_amount", "currency"):
+        if field in changes:
+            value = changes[field]
+            if field == "code":
+                value = value.strip() if value else None
+            elif field == "name":
+                value = value.strip() if value else ""
+                if not value:
+                    raise HTTPException(status_code=422, detail="Project name is required")
+            elif field == "currency" and value is not None:
+                value = value.strip().upper()
+                if len(value) != 3 or not value.isascii() or not value.isalpha():
+                    raise HTTPException(status_code=422, detail="Currency must contain three ASCII letters")
+            setattr(project, field, value)
+    if project.start_date and project.end_date and project.end_date < project.start_date:
+        raise HTTPException(status_code=422, detail="Project end date cannot precede start date")
+    try:
+        db.commit()
+        db.refresh(project)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project code is already used in this company")
+    return project
+
+
 @router.post(
     "/{project_id}/members",
     response_model=ProjectMemberOut,
@@ -349,6 +438,53 @@ def assign_project_member(
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="This employee is already assigned to the project")
+    return assignment
+
+
+@router.patch("/{project_id}/members/{membership_id}", response_model=ProjectMemberOut)
+def update_project_member(
+    company_id: str,
+    project_id: str,
+    membership_id: str,
+    payload: ProjectMemberUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    actor = require_membership(company_id, db, user)
+    _project_or_404(db, company_id, project_id)
+    _require_project_manager(db, company_id, project_id, actor)
+    assignment = db.scalar(select(ProjectMembership).where(
+        ProjectMembership.company_id == company_id,
+        ProjectMembership.project_id == project_id,
+        ProjectMembership.id == membership_id,
+    ).with_for_update())
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Project member assignment not found")
+    changes = payload.model_dump(exclude_unset=True)
+    new_role = changes.get("project_role", assignment.project_role)
+    new_active = changes.get("is_active", assignment.is_active)
+    allowed_roles = {"project_manager", "project_engineer", "site_supervisor", "project_member", "project_viewer"}
+    if new_role not in allowed_roles:
+        raise HTTPException(status_code=422, detail="Invalid project role")
+    if new_role == "project_manager" and actor.role not in PROJECT_ASSIGNMENT_ROLES:
+        raise HTTPException(status_code=403, detail="Only company administrators or procurement managers may appoint project managers")
+    if assignment.project_role == "project_manager" and (new_role != "project_manager" or not new_active):
+        remaining = db.scalar(select(func.count(ProjectMembership.id)).where(
+            ProjectMembership.company_id == company_id,
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.project_role == "project_manager",
+            ProjectMembership.is_active.is_(True),
+            ProjectMembership.id != assignment.id,
+        )) or 0
+        if remaining == 0:
+            raise HTTPException(status_code=409, detail="A project must retain at least one active project manager")
+    assignment.project_role = new_role
+    assignment.is_active = new_active
+    if new_active:
+        assignment.assigned_by = user.id
+        assignment.assigned_at = _project_now()
+    db.commit()
+    db.refresh(assignment)
     return assignment
 
 

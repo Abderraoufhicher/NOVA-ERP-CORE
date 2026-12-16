@@ -47,7 +47,8 @@ def e_invoicing_context():
         provider_code="TEST_ASP", display_name="Test Accredited ASP", country_code="AE",
         accreditation_status="accredited", is_active=True,
         supported_standards_json='["UAE_PINT_AE"]', capabilities_json="{}",
-        official_source_url="https://example.invalid/test-fixture",
+        official_source_url="https://example.invalid/test-fixture", accreditation_number="TEST-123",
+        website_url="https://asp.example.invalid", contact_email="support@asp.example.invalid", contact_phone="+971500000000",
     ))
     db.add(CompanyMembership(
         company_id=company.id,
@@ -223,6 +224,11 @@ def test_provider_directory_exposes_only_active_accredited_company_jurisdiction(
     ctx["db"].commit()
     result = list_e_invoicing_providers(ctx["company"].id, ctx["owner"], ctx["db"])
     assert [provider["provider_code"] for provider in result["providers"]] == ["TEST_ASP"]
+    provider = result["providers"][0]
+    assert provider["accreditation_number"] == "TEST-123"
+    assert provider["website_url"] == "https://asp.example.invalid"
+    assert provider["contact_email"] == "support@asp.example.invalid"
+    assert provider["contact_phone"] == "+971500000000"
 
 
 

@@ -1,7 +1,7 @@
 
 """Validated API schemas for NOVA procurement."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -55,6 +55,14 @@ class SupplierCreate(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     whatsapp: str | None = Field(default=None, max_length=40)
     address: str | None = None
+    legal_name: str | None = Field(default=None, max_length=250)
+    default_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    bank_account_holder: str | None = Field(default=None, max_length=200)
+    bank_iban_last4: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d{4}$")
+    bank_swift_bic: str | None = Field(default=None, min_length=8, max_length=11, pattern=r"^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")
+    certification_reference: str | None = Field(default=None, max_length=150)
+    certification_expiry_date: datetime | None = None
     notes: str | None = None
     classification: Literal["supplier", "subcontractor", "service_provider"] = "supplier"
     contact_person: str | None = Field(default=None, max_length=150)
@@ -77,7 +85,7 @@ class SupplierCreate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift", "legal_name", "bank_account_holder", "bank_iban_last4", "bank_swift_bic", "certification_reference")
     @classmethod
     def clean_optional_text(cls, value):
         value = value.strip() if value else None
@@ -86,6 +94,12 @@ class SupplierCreate(BaseModel):
     @field_validator("country")
     @classmethod
     def uppercase_country(cls, value):
+        value = value.strip().upper() if value else None
+        return value or None
+
+    @field_validator("default_currency", "bank_swift_bic", mode="before")
+    @classmethod
+    def uppercase_supplier_codes(cls, value):
         value = value.strip().upper() if value else None
         return value or None
 
@@ -123,7 +137,7 @@ class SupplierUpdate(BaseModel):
             raise ValueError("Supplier name must contain at least 2 characters")
         return value
 
-    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift")
+    @field_validator("supplier_code", "organization_number", "email", "phone", "whatsapp", "contact_person", "tax_registration_number", "payment_term_id", "payment_terms_text", "bank_name", "bank_account_name", "bank_account_number", "bank_iban", "bank_swift", "legal_name", "bank_account_holder", "bank_iban_last4", "bank_swift_bic", "certification_reference")
     @classmethod
     def clean_updated_optional_text(cls, value):
         value = value.strip() if value else None
@@ -132,6 +146,12 @@ class SupplierUpdate(BaseModel):
     @field_validator("country")
     @classmethod
     def uppercase_updated_country(cls, value):
+        value = value.strip().upper() if value else None
+        return value or None
+
+    @field_validator("default_currency", "bank_swift_bic", mode="before")
+    @classmethod
+    def uppercase_updated_supplier_codes(cls, value):
         value = value.strip().upper() if value else None
         return value or None
 
@@ -149,6 +169,20 @@ class SupplierOut(BaseModel):
     phone: str | None
     whatsapp: str | None
     address: str | None
+    legal_name: str | None = None
+    default_currency: str | None = None
+    payment_terms_days: int | None = None
+    bank_account_holder: str | None = None
+    bank_iban_last4: str | None = None
+    bank_swift_bic: str | None = None
+    bank_verification_status: str = "unverified"
+    bank_details_updated_by: int | None = None
+    bank_details_updated_at: datetime | None = None
+    bank_reviewed_at: datetime | None = None
+    bank_reviewed_by: int | None = None
+    bank_verification_note: str | None = None
+    certification_reference: str | None = None
+    certification_expiry_date: datetime | None = None
     notes: str | None
     classification: str = "supplier"
     contact_person: str | None = None
@@ -168,6 +202,37 @@ class SupplierOut(BaseModel):
     updated_by: int | None = None
     created_at: datetime
     updated_at: datetime | None = None
+
+
+class SupplierDocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company_id: str
+    supplier_id: str
+    document_type: Literal["bank_evidence", "certificate", "tax_document", "trade_license", "quality_certificate", "other"]
+    original_filename: str
+    content_type: str
+    file_size: int
+    sha256: str
+    expires_on: date | None
+    notes: str | None
+    uploaded_by: int
+    uploaded_at: datetime
+    is_active: bool
+    deactivated_by: int | None
+    deactivated_at: datetime | None
+
+
+class SupplierBankVerificationDecision(BaseModel):
+    status: Literal["verified", "rejected"]
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, value):
+        value = value.strip() if value else None
+        return value or None
 
 
 class SupplierContactCreate(BaseModel):
@@ -350,6 +415,92 @@ class PurchaseRequestOut(BaseModel):
     final_approved_at: datetime | None = None
     transferred_at: datetime | None = None
     items: list[PurchaseRequestItemOut]
+
+
+class PurchaseRequestApprovalStepOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    step_order: int
+    approver_role: Literal["company_admin", "procurement_manager"]
+    status: Literal["queued", "pending", "approved", "rejected"]
+    decided_by: int | None = None
+    decided_at: datetime | None = None
+    comment: str | None = None
+
+
+class PurchaseRequestOut(BaseModel):
+    id: str
+    company_id: str
+    request_number: str
+    requested_by: int
+    department: str | None
+    project_name: str | None = None
+    project_id: str | None = None
+    description: str | None
+    priority: str
+    status: str
+    required_date: datetime | None
+    created_at: datetime
+    reviewed_by: int | None = None
+    reviewed_at: datetime | None = None
+    rejection_reason: str | None = None
+    approval_steps: list[PurchaseRequestApprovalStepOut] = Field(default_factory=list)
+    items: list[PurchaseRequestItemOut]
+
+
+class PurchaseApprovalPolicyCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    department: str | None = Field(default=None, max_length=120)
+    project_name: str | None = Field(default=None, max_length=250)
+    currency: str = Field(min_length=3, max_length=3)
+    min_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=18, decimal_places=4)
+    max_amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=4)
+    approval_roles: list[Literal["procurement_manager", "company_admin"]] = Field(min_length=1, max_length=2)
+    priority: int = Field(default=0, ge=0, le=1000)
+
+    @field_validator("name", "department", "project_name")
+    @classmethod
+    def clean_policy_text(cls, value):
+        value = value.strip() if value else None
+        if value is not None and len(value) < 2:
+            raise ValueError("Text must contain at least two characters")
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def uppercase_policy_currency(cls, value):
+        return value.strip().upper()
+
+    @field_validator("approval_roles")
+    @classmethod
+    def unique_approval_roles(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("Approval roles must be unique and ordered")
+        return value
+
+    @model_validator(mode="after")
+    def validate_amount_range(self):
+        if self.max_amount is not None and self.max_amount < self.min_amount:
+            raise ValueError("Maximum amount must be greater than or equal to minimum amount")
+        return self
+
+
+class PurchaseApprovalPolicyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    company_id: str
+    name: str
+    department: str | None
+    project_name: str | None
+    currency: str
+    min_amount: Decimal
+    max_amount: Decimal | None
+    approval_roles: list[str]
+    priority: int
+    is_active: bool
+    created_at: datetime
 
 
 MembershipRole = Literal[

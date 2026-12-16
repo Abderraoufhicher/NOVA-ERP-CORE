@@ -2103,6 +2103,40 @@ def dispose_asset(company_id: str, asset_id: str,
     }
 
 
+@assets_router.get("/operators")
+def list_equipment_operators(company_id: str,
+                             db: Session = Depends(get_db),
+                             user: User = Depends(get_current_user)):
+    """List active company personnel eligible for equipment responsibility."""
+    _access(db, company_id, user, "fixed_assets", "read")
+    eligible_roles = (
+        "employee", "project_engineer", "production_operator",
+        "operations_manager", "project_manager",
+    )
+    rows = db.execute(
+        select(CompanyMembership, User)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.is_active.is_(True),
+            CompanyMembership.invite_status == "accepted",
+            CompanyMembership.role.in_(eligible_roles),
+            User.is_active.is_(True),
+        )
+        .order_by(User.full_name.asc())
+        .limit(500)
+    ).all()
+    return [
+        {
+            "membership_id": membership.id,
+            "user_id": member.id,
+            "full_name": member.full_name,
+            "role": membership.role,
+        }
+        for membership, member in rows
+    ]
+
+
 @assets_router.get("/maintenance/upcoming")
 def list_upcoming_maintenance(company_id: str,
                               days: int = Query(default=30, ge=1, le=365),

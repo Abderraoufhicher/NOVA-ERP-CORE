@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   getFixedAssets, createFixedAsset, runDepreciation,
   getPayablesReceivables, getSupplierAdvancesOutstanding,
-  getFixedAssetMaintenance, createFixedAssetMaintenance,
+  getFixedAssetMaintenance, createFixedAssetMaintenance,\n  getFixedAssetDocuments, createFixedAssetDocument,
 } from "./services/api";
 
 // Enterprise batch 5 (minimal): fixed-asset register (cost,
@@ -22,7 +22,7 @@ const labels = {
     outstanding: "المتبقي", direction: "الاتجاه", error: "تعذر تنفيذ العملية",
     acquisition: "تاريخ الاقتناء", life: "العمر (شهر)", residual: "القيمة المتبقية",
     currency: "العملة", note: "قيود الإهلاك مسودات تُرحّل من دفتر الأستاذ العام",
-    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق", telemetryStatus: "حالة الاتصال", adapterStatus: "طبقة الموصلات جاهزة؛ لا يوجد مزود فعلي مسجل", liveUnavailable: "التتبع المباشر غير متاح حتى ربط جهاز ومزود معتمد", telemetrySource: "مصدر البيانات: لا توجد قراءات أجهزة حالية",
+    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق", telemetryStatus: "حالة الاتصال", adapterStatus: "طبقة الموصلات جاهزة؛ لا يوجد مزود فعلي مسجل", liveUnavailable: "التتبع المباشر غير متاح حتى ربط جهاز ومزود معتمد", telemetrySource: "مصدر البيانات: لا توجد قراءات أجهزة حالية", documents: "مستندات الأصل", documentType: "نوع المستند", documentTitle: "عنوان المستند", documentReference: "مرجع المستند أو رابطه", addDocument: "إضافة مستند", noDocuments: "لا توجد مستندات مسجلة",
   },
   en: {
     title: "Fixed assets & payables", subtitle: "Asset register, depreciation, supplier advances and unified payables/receivables",
@@ -35,7 +35,7 @@ const labels = {
     outstanding: "Outstanding", direction: "Direction", error: "Could not complete the operation",
     acquisition: "Acquisition date", life: "Life (months)", residual: "Residual value",
     currency: "Currency", note: "Depreciation journals are drafts posted in General Ledger",
-    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close", telemetryStatus: "Connection status", adapterStatus: "Adapter framework is available; no live provider adapter is registered", liveUnavailable: "Live tracking is unavailable until a real device and provider are connected", telemetrySource: "Data source: no current device readings",
+    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close", telemetryStatus: "Connection status", adapterStatus: "Adapter framework is available; no live provider adapter is registered", liveUnavailable: "Live tracking is unavailable until a real device and provider are connected", telemetrySource: "Data source: no current device readings", documents: "Asset documents", documentType: "Document type", documentTitle: "Document title", documentReference: "Document reference or URL", addDocument: "Add document", noDocuments: "No documents recorded",
   },
   fr: {
     title: "Immobilisations et dettes", subtitle: "Registre des actifs, amortissement, avances fournisseurs et dettes/créances unifiées",
@@ -48,7 +48,7 @@ const labels = {
     outstanding: "En cours", direction: "Direction", error: "Opération impossible",
     acquisition: "Date d'acquisition", life: "Durée (mois)", residual: "Valeur résiduelle",
     currency: "Devise", note: "Les écritures d'amortissement sont des brouillons validés dans le grand livre",
-    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer", telemetryStatus: "État de connexion", adapterStatus: "La couche d’adaptateurs est prête ; aucun fournisseur réel n’est enregistré", liveUnavailable: "Le suivi en direct est indisponible tant qu’un appareil et un fournisseur réels ne sont pas connectés", telemetrySource: "Source des données : aucune mesure d’appareil actuelle",
+    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer", telemetryStatus: "État de connexion", adapterStatus: "La couche d’adaptateurs est prête ; aucun fournisseur réel n’est enregistré", liveUnavailable: "Le suivi en direct est indisponible tant qu’un appareil et un fournisseur réels ne sont pas connectés", telemetrySource: "Source des données : aucune mesure d’appareil actuelle", documents: "Documents de l’actif", documentType: "Type de document", documentTitle: "Titre du document", documentReference: "Référence ou URL du document", addDocument: "Ajouter un document", noDocuments: "Aucun document enregistré",
   },
 };
 
@@ -60,7 +60,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   const [payables, setPayables] = useState([]);
   const [advances, setAdvances] = useState([]);
   const [selectedAsset, setSelectedAsset] = useState(null);
-  const [maintenanceRows, setMaintenanceRows] = useState([]);
+  const [maintenanceRows, setMaintenanceRows] = useState([]);\n  const [assetDocuments, setAssetDocuments] = useState([]);\n  const [documentForm, setDocumentForm] = useState({ document_type: "warranty", title: "", reference: "" });
   const [maintenanceForm, setMaintenanceForm] = useState({ maintenance_date: new Date().toISOString().slice(0, 10), description: "", cost: "0", status: "completed", next_due_date: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -94,8 +94,15 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   useEffect(() => {
     let active = true;
     if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); return undefined; }
-    getFixedAssetMaintenance(company.id, selectedAsset.id)
-      .then((rows) => { if (active) setMaintenanceRows(Array.isArray(rows) ? rows : []); })
+    Promise.all([
+      getFixedAssetMaintenance(company.id, selectedAsset.id),
+      getFixedAssetDocuments(company.id, selectedAsset.id),
+    ])
+      .then(([maintenance, documents]) => {
+        if (!active) return;
+        setMaintenanceRows(Array.isArray(maintenance) ? maintenance : []);
+        setAssetDocuments(Array.isArray(documents) ? documents : []);
+      })
       .catch((err) => { if (active) setError(err.message || t.error); });
     return () => { active = false; };
   }, [company?.id, selectedAsset?.id]);
@@ -203,6 +210,38 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
             <h3 style={{ margin: 0 }}>{t.maintenance}: {selectedAsset.asset_code} — {selectedAsset.name}</h3>
             <p style={{ margin: "4px 0 0", opacity: .75 }}>{t.telemetry}: {t.telemetryPending}</p>\n            <div role="status" aria-live="polite" style={{ display: "grid", gap: 6, marginTop: 10, padding: 12, border: "1px solid rgba(127,127,127,.3)", borderRadius: 8 }}>\n              <strong>{t.telemetryStatus}: {t.liveUnavailable}</strong>\n              <span>{t.adapterStatus}</span>\n              <small>{t.telemetrySource}</small>\n            </div>
           </header>
+          <section style={{ display: "grid", gap: 8 }}>
+            <h4 style={{ margin: 0 }}>{t.documents}</h4>
+            {WRITE_ROLES.includes(userRole) && (
+              <form onSubmit={(event) => {
+                event.preventDefault();
+                run(async () => {
+                  await createFixedAssetDocument(company.id, selectedAsset.id, documentForm);
+                  const rows = await getFixedAssetDocuments(company.id, selectedAsset.id);
+                  setAssetDocuments(Array.isArray(rows) ? rows : []);
+                  setDocumentForm({ document_type: "warranty", title: "", reference: "" });
+                });
+              }} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end" }}>
+                <label style={{ display: "grid", gap: 4 }}>{t.documentType}
+                  <select value={documentForm.document_type} onChange={(e) => setDocumentForm({ ...documentForm, document_type: e.target.value })}>
+                    {["invoice", "warranty", "registration", "insurance", "inspection", "other"].map((value) => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>{t.documentTitle}
+                  <input required minLength={2} maxLength={250} value={documentForm.title} onChange={(e) => setDocumentForm({ ...documentForm, title: e.target.value })} />
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>{t.documentReference}
+                  <input required maxLength={500} value={documentForm.reference} onChange={(e) => setDocumentForm({ ...documentForm, reference: e.target.value })} />
+                </label>
+                <button type="submit" disabled={busy}>{t.addDocument}</button>
+              </form>
+            )}
+            {assetDocuments.length === 0 ? <p>{t.noDocuments}</p> : (
+              <ul style={{ margin: 0 }}>
+                {assetDocuments.map((doc) => <li key={doc.id}>{doc.title} — {doc.document_type} — {doc.reference}</li>)}
+              </ul>
+            )}
+          </section>
           {WRITE_ROLES.includes(userRole) && (
             <form onSubmit={(event) => {
               event.preventDefault();

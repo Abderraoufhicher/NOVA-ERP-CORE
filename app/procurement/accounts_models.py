@@ -306,6 +306,7 @@ class ChequeRequest(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "id", name="uq_cheque_request_company_id"),
         UniqueConstraint("company_id", "request_number", name="uq_cheque_request_company_number"),
+        UniqueConstraint("company_id", "cheque_number", name="uq_cheque_request_company_cheque_number"),
         ForeignKeyConstraint(
             ["company_id", "invoice_id"],
             ["accounts_invoices.company_id", "accounts_invoices.id"],
@@ -340,10 +341,7 @@ class ChequeRequest(Base):
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cheque_number: Mapped[str | None] = mapped_column(String(100))
     execution_note: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
-
-
-class ChequeRequestAttachment(Base):
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)class ChequeRequestAttachment(Base):
     """A single company-scoped PDF/image attachment for a cheque request."""
     __tablename__ = "accounts_cheque_request_attachments"
     __table_args__ = (

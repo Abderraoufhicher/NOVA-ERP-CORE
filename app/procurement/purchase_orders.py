@@ -134,7 +134,10 @@ class PurchaseOrder(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     issued_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))class PurchaseOrderItem(Base):
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PurchaseOrderItem(Base):
     __tablename__ = "procurement_purchase_order_items"
     __table_args__ = (
         CheckConstraint(
@@ -192,7 +195,10 @@ class PurchaseOrder(Base):
     line_total: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     lead_time_days: Mapped[int | None] = mapped_column()
-    notes: Mapped[str | None] = mapped_column(Text)class PurchaseOrderAudit(Base):
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class PurchaseOrderAudit(Base):
     __tablename__ = "procurement_purchase_order_audits"
     __table_args__ = (
         ForeignKeyConstraint(

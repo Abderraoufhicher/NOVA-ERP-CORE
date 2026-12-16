@@ -7,6 +7,7 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
   const tr = (a, f, e) => ar ? a : fr ? f : e;
   const [settings, setSettings] = useState(null);
   const [providers, setProviders] = useState([]);
+  const [providerSearch, setProviderSearch] = useState("");
   const [form, setForm] = useState({
     e_invoicing_enabled: false,
     country_code: company?.country || "AE",
@@ -34,6 +35,12 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
   }, [company?.id, company?.country]);
 
   useEffect(() => { load().catch(e => setError(e.message)); }, [load]);
+
+  const visibleProviders = providers.filter(provider => {
+    const query = providerSearch.trim().toLowerCase();
+    return !query || [provider.display_name, provider.provider_code, provider.accreditation_number]
+      .some(value => String(value || "").toLowerCase().includes(query));
+  });
 
   async function save(event) {
     event.preventDefault();
@@ -76,7 +83,7 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
             <select value={form.standard_code} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,standard_code:e.target.value}))}><option value="">{tr("اختر المعيار","Choisir la norme","Choose a standard")}</option><option value="UAE_PINT_AE">UAE PINT AE</option></select>
           </label>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("رمز مزود الخدمة ASP","Code du prestataire ASP","ASP provider code")}
-            <select value={form.provider_code} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,provider_code:e.target.value}))}><option value="">{tr("اختر مزوداً معتمداً","Choisir un prestataire agréé","Choose an accredited provider")}</option>{providers.map(p=><option key={p.provider_code} value={p.provider_code}>{p.display_name}</option>)}</select>
+            <input value={providerSearch} disabled={!canManage || busy} placeholder={tr("ابحث بالاسم أو رقم الاعتماد","Rechercher par nom ou numéro d’accréditation","Search by name or accreditation number")} onChange={e=>setProviderSearch(e.target.value)}/><select value={form.provider_code} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,provider_code:e.target.value}))}><option value="">{tr("اختر مزوداً معتمداً","Choisir un prestataire agréé","Choose an accredited provider")}</option>{visibleProviders.map(p=><option key={p.provider_code} value={p.provider_code}>{p.display_name} · {p.accreditation_number || p.provider_code}</option>)}</select><small style={{color:"var(--muted)"}}>{tr("المزودون المعتمدون المتاحون: ","Prestataires agréés disponibles : ","Available accredited providers: ")}{providers.length}</small>
           </label>
           <label style={{display:"grid",gap:5,fontSize:12}}>{tr("بيئة التشغيل","Environnement","Environment")}
             <select value={form.environment} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,environment:e.target.value}))}>
@@ -84,7 +91,7 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
             </select>
           </label>
         </div>
-        {providers.find(p => p.provider_code === form.provider_code) && <div style={{display:"grid",gap:4,padding:10,border:"1px solid var(--border)",borderRadius:8,fontSize:12}}><strong>{providers.find(p => p.provider_code === form.provider_code).display_name}</strong>{providers.find(p => p.provider_code === form.provider_code).accreditation_number && <span>{tr("رقم الاعتماد: ","N° d’accréditation : ","Accreditation no.: ")}{providers.find(p => p.provider_code === form.provider_code).accreditation_number}</span>}{providers.find(p => p.provider_code === form.provider_code).website_url && <a href={providers.find(p => p.provider_code === form.provider_code).website_url} target="_blank" rel="noreferrer">{providers.find(p => p.provider_code === form.provider_code).website_url}</a>}{providers.find(p => p.provider_code === form.provider_code).contact_email && <span>{providers.find(p => p.provider_code === form.provider_code).contact_email}</span>}{providers.find(p => p.provider_code === form.provider_code).contact_phone && <span>{providers.find(p => p.provider_code === form.provider_code).contact_phone}</span>}</div>}
+        {providers.find(p => p.provider_code === form.provider_code) && <div style={{display:"grid",gap:4,padding:10,border:"1px solid var(--border)",borderRadius:8,fontSize:12}}><strong>{providers.find(p => p.provider_code === form.provider_code).display_name}</strong>{providers.find(p => p.provider_code === form.provider_code).accreditation_number && <span>{tr("رقم الاعتماد: ","N° d’accréditation : ","Accreditation no.: ")}{providers.find(p => p.provider_code === form.provider_code).accreditation_number}</span>}{providers.find(p => p.provider_code === form.provider_code).website_url && <a href={providers.find(p => p.provider_code === form.provider_code).website_url} target="_blank" rel="noreferrer">{providers.find(p => p.provider_code === form.provider_code).website_url}</a>}{providers.find(p => p.provider_code === form.provider_code).contact_email && <span>{providers.find(p => p.provider_code === form.provider_code).contact_email}</span>}{providers.find(p => p.provider_code === form.provider_code).contact_phone && <span>{providers.find(p => p.provider_code === form.provider_code).contact_phone}</span>}{providers.find(p => p.provider_code === form.provider_code).last_verified_at && <span>{tr("آخر تحقق: ","Dernière vérification : ","Last verified: ")}{new Date(providers.find(p => p.provider_code === form.provider_code).last_verified_at).toLocaleDateString()}</span>}{providers.find(p => p.provider_code === form.provider_code).official_source_url && <a href={providers.find(p => p.provider_code === form.provider_code).official_source_url} target="_blank" rel="noreferrer">{tr("المصدر الرسمي للاعتماد","Source officielle d’accréditation","Official accreditation source")}</a>}</div>}
         {providers.length === 0 && <p style={{margin:0,color:"var(--muted)",fontSize:12,lineHeight:1.6}}>{tr("لا توجد حالياً مزودات معتمدة ومفعلة في دليل NOVA لهذه الدولة. لن نقبل رمز مزود يدوي غير موثق. سيتم تحديث الدليل بعد التحقق من المصدر الرسمي.","Aucun prestataire agréé et activé n’est actuellement disponible dans le répertoire NOVA pour ce pays. Les codes saisis manuellement ne sont pas acceptés.","No currently verified and enabled ASPs are available in NOVA's directory for this country. Unverified manual provider codes are not accepted.")}</p>}
         <p style={{margin:0,color:"var(--muted)",fontSize:11,lineHeight:1.5}}>{tr("الإنتاج غير متاح حالياً. لن يُفتح حتى ربط موصل ASP حقيقي وتخزين بيانات اعتماد الشركة بشكل آمن واجتياز اختبار الاتصال والتحقق الشامل.","La production reste indisponible jusqu’à l’intégration d’un véritable connecteur ASP, au stockage sécurisé des identifiants de l’entreprise et à la réussite des tests de connexion et de conformité.","Production remains unavailable until a real ASP connector, secure company credentials, and successful connectivity and end-to-end verification are in place.")}</p>
         {settings?.e_invoicing_enabled && (

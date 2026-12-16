@@ -131,6 +131,7 @@ PERMISSION_MATRIX: dict[str, dict[str, frozenset]] = {
     "procurement_user": {
         "procurement": OPERATE,
         "inventory": READ,
+        "projects": READ,
         "sales": READ,
         # Read-only quality visibility (batch 6); disposition and
         # inspection writes stay with quality roles.

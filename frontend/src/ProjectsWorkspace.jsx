@@ -161,6 +161,13 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
     setBusy(true); setError(""); setNotice("");
     try {
       await assignProjectMember(companyId, selected.id, assignment);
+      const [updatedTeam, updatedEligible] = await Promise.all([
+        getProjectMembers(companyId, selected.id),
+        getProjectEligibleMembers(companyId, selected.id),
+      ]);
+      setTeamMembers(updatedTeam);
+      setMembers(updatedEligible);
+      setAssignment({ membership_id: "", project_role: "project_engineer" });
       setNotice(t.success);
     } catch (err) { setError(err.message || t.error); }
     finally { setBusy(false); }

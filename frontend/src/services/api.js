@@ -534,6 +534,20 @@ export async function createProject(companyId, data) {
   });
 }
 
+export async function updateProject(companyId, projectId, data) {
+  return patchJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}`,
+    data
+  );
+}
+
+export async function updateProjectMember(companyId, projectId, assignmentId, data) {
+  return patchJson(
+    `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(assignmentId)}`,
+    data
+  );
+}
+
 export async function assignProjectMember(companyId, projectId, data) {
   return postJson(
     `/procurement/companies/${encodeURIComponent(companyId)}/projects/${encodeURIComponent(projectId)}/members`,

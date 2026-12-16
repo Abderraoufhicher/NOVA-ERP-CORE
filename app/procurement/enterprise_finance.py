@@ -2391,7 +2391,8 @@ def create_asset_usage(company_id: str, asset_id: str,
             Project.company_id == company_id, Project.id == project_id))
         if project is None:
             raise HTTPException(422, "Project not found in this company")
-        if project.currency.upper() != asset.currency.upper():
+        if (payload.fuel_quantity is not None
+                and project.currency.upper() != asset.currency.upper()):
             raise HTTPException(
                 422, "Equipment and project currencies must match before "
                      "allocating fuel cost; configure an explicit FX workflow")

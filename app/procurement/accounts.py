@@ -4281,7 +4281,7 @@ def execute_cheque_request(company_id: str, request_id: str, payload: ChequeRequ
     if row.status == "approved":
         _enforce_maker_checker(db, company_id, user, (row.created_by, row.reviewed_by),
                                CHEQUE_EXECUTE_ROLES, "execute")
-    cheque_number = payload.cheque_number.strip()
+    cheque_number = payload.cheque_number.strip().upper()
     # Deterministic settlement reference: one cheque request can only ever
     # produce one payment record, so retries cannot double-settle.
     settlement_reference = f"CHEQUE-{row.request_number}-{cheque_number}"[:150]

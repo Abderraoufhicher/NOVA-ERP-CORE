@@ -3,7 +3,7 @@
 
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -13,6 +13,10 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    JSON,
+    LargeBinary,
+    Index,
+    Date,
     Integer,
     Numeric,
     String,
@@ -315,6 +319,20 @@ class ProcurementSupplier(Base):
     phone: Mapped[str | None] = mapped_column(String(40))
     whatsapp: Mapped[str | None] = mapped_column(String(40))
     address: Mapped[str | None] = mapped_column(Text)
+    legal_name: Mapped[str | None] = mapped_column(String(250))
+    default_currency: Mapped[str | None] = mapped_column(String(3))
+    payment_terms_days: Mapped[int | None] = mapped_column(Integer)
+    bank_account_holder: Mapped[str | None] = mapped_column(String(200))
+    bank_iban_last4: Mapped[str | None] = mapped_column(String(4))
+    bank_swift_bic: Mapped[str | None] = mapped_column(String(11))
+    bank_verification_status: Mapped[str] = mapped_column(String(20), nullable=False, default="unverified")
+    bank_details_updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    bank_details_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bank_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bank_reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    bank_verification_note: Mapped[str | None] = mapped_column(String(500))
+    certification_reference: Mapped[str | None] = mapped_column(String(150))
+    certification_expiry_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tax_registration_number: Mapped[str | None] = mapped_column(String(100))
     payment_term_id: Mapped[str | None] = mapped_column(String(36))
     payment_terms_text: Mapped[str | None] = mapped_column(Text)
@@ -975,3 +993,149 @@ class AgentInstructionProfile(Base):
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ProcurementScoringProfile(Base):
+    """Company-scoped reusable quotation evaluation weights."""
+
+    __tablename__ = "procurement_scoring_profiles"
+    __table_args__ = (
+        UniqueConstraint("company_id", "name", name="uq_proc_scoring_profile_company_name"),
+        UniqueConstraint("company_id", "id", name="uq_proc_scoring_profile_company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    weights: Mapped[dict] = mapped_column(JSON, nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class SupplierContact(Base):
+    __tablename__ = "supplier_contacts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id", "supplier_id",
+            name="uq_supplier_contact_id_supplier",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=generate_id
+    )
+    supplier_id: Mapped[str] = mapped_column(
+        ForeignKey("procurement_suppliers.id"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    job_title: Mapped[str | None] = mapped_column(String(100))
+    email: Mapped[str | None] = mapped_column(String(254))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    whatsapp: Mapped[str | None] = mapped_column(String(40))
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class ProcurementApprovalPolicy(Base):
+    """Company-scoped, ordered approval rules for purchase requests."""
+
+    __tablename__ = "procurement_approval_policies"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_proc_approval_policy_company_id"),
+        UniqueConstraint("company_id", "name", name="uq_proc_approval_policy_company_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    department: Mapped[str | None] = mapped_column(String(120))
+    project_name: Mapped[str | None] = mapped_column(String(250))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    min_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    max_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    approval_roles: Mapped[list] = mapped_column(JSON, nullable=False)
+    priority: Mapped[int] = mapped_column(default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class PurchaseRequestApprovalStep(Base):
+    """Immutable per-request approval route and its decision audit."""
+
+    __tablename__ = "purchase_request_approval_steps"
+    __table_args__ = (
+        UniqueConstraint("company_id", "purchase_request_id", "step_order", name="uq_pr_approval_company_request_step"),
+        ForeignKeyConstraint(
+            ["company_id", "purchase_request_id"],
+            ["purchase_requests.company_id", "purchase_requests.id"],
+            name="fk_pr_approval_company_request",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "policy_id"],
+            ["procurement_approval_policies.company_id", "procurement_approval_policies.id"],
+            name="fk_pr_approval_company_policy",
+            ondelete="RESTRICT",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    purchase_request_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    policy_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    step_order: Mapped[int] = mapped_column(nullable=False)
+    approver_role: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ProcurementSupplierDocument(Base):
+    """Company-scoped supplier evidence files with immutable upload metadata."""
+
+    __tablename__ = "procurement_supplier_documents"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id", name="uq_proc_supplier_document_company_id"),
+        ForeignKeyConstraint(
+            ["company_id", "supplier_id"],
+            ["procurement_suppliers.company_id", "procurement_suppliers.id"],
+            name="fk_proc_supplier_document_company_supplier",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "file_size > 0 AND file_size <= 10485760",
+            name="ck_proc_supplier_document_file_size",
+        ),
+        CheckConstraint(
+            "document_type IN ('bank_evidence','certificate','tax_document','trade_license','quality_certificate','other')",
+            name="ck_proc_supplier_document_type",
+        ),
+        Index("ix_proc_supplier_document_company_supplier", "company_id", "supplier_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_id)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), nullable=False, index=True)
+    supplier_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    document_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    file_size: Mapped[int] = mapped_column(nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(String(1000))
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    deactivated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -84,3 +84,47 @@ def test_registry_rejects_incomplete_adapter():
 
     with pytest.raises(TelematicsError, match="contract"):
         registry.register(InvalidAdapter())
+
+
+def test_normalized_event_rejects_non_finite_and_negative_operating_values():
+    received = datetime(2026, 12, 16, 10, tzinfo=timezone.utc)
+    base = {"observed_at": "2026-12-16T09:59:00Z"}
+    invalid_payloads = [
+        {**base, "engine_hours": "NaN"},
+        {**base, "engine_hours": -0.1},
+        {**base, "speed_kph": -1},
+        {**base, "fuel_level": -0.1},
+        {**base, "fuel_level": 100.1},
+        {**base, "latitude": 25},
+        {**base, "longitude": 55},
+    ]
+
+    for payload in invalid_payloads:
+        with pytest.raises(TelematicsError):
+            normalize_device_event(
+                payload,
+                provider_code="demo",
+                device_id="device-1",
+                asset_id="asset-1",
+                received_at=received,
+            )
+
+
+def test_normalized_event_rejects_missing_identity_and_future_timestamp():
+    received = datetime(2026, 12, 16, 10, tzinfo=timezone.utc)
+    with pytest.raises(TelematicsError, match="required"):
+        normalize_device_event(
+            {"observed_at": "2026-12-16T09:59:00Z"},
+            provider_code="",
+            device_id="device-1",
+            asset_id="asset-1",
+            received_at=received,
+        )
+    with pytest.raises(TelematicsError, match="future"):
+        normalize_device_event(
+            {"observed_at": "2026-12-16T10:01:00Z"},
+            provider_code="demo",
+            device_id="device-1",
+            asset_id="asset-1",
+            received_at=received,
+        )

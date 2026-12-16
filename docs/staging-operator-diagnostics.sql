@@ -2,7 +2,7 @@
 -- NOVA ERP — Staging/Production operator diagnostics (READ-ONLY)
 -- Branch enterprise-expansion (record `git rev-parse --short HEAD`
 -- of the checkout you run this from and include it with the output;
--- no commit hash is hardcoded here). Target head: auth20261216a
+-- no commit hash is hardcoded here). Target head: roles20261216a
 --
 -- HOW TO RUN (bash; pipefail so a psql failure is never masked by tee):
 --   set -o pipefail
@@ -22,7 +22,7 @@
 -- tables from pm20261215a plus the 4 project-material tables and
 -- purchase_request_items from pm20261215c, plus procurement governance,
 -- supplier evidence, quotation scoring and receipt-quality tables from
--- auth20261216a (all company_id,
+-- roles20261216a (all company_id,
 -- fail-closed RLS; global
 -- tables such as password_history are excluded) = 200
 -- (189 company_id tables + companies). Valid membership roles =
@@ -34,7 +34,7 @@
 \else
 \set app_role ''
 \endif
-\echo === 0. Alembic version (target head auth20261216a) ===
+\echo === 0. Alembic version (target head roles20261216a) ===
 BEGIN TRANSACTION READ ONLY;
 DO $diag$
 DECLARE v text;

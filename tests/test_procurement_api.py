@@ -10,7 +10,13 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.main import app
 from app.models import User
-from app.procurement.models import CompanyMembership, SupplierContact
+from app.procurement.models import (
+    CompanyMembership,
+    SupplierContact,
+    ProcurementSupplierDocument,
+    ProcurementApprovalPolicy,
+    PurchaseRequestApprovalStep,
+)
 from app.security import get_current_user
 
 

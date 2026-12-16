@@ -492,9 +492,6 @@ class FixedAssetUsageRecord(Base):
             name="ck_fixed_asset_usage_has_measurement"),
         CheckConstraint(
             "project_expense_id IS NULL OR project_id IS NOT NULL",
-            name="ck_fixed_asset_usage_has_measurement"),
-        CheckConstraint(
-            "project_expense_id IS NULL OR project_id IS NOT NULL",
             name="ck_fixed_asset_usage_expense_requires_project"),
         Index("ix_fixed_asset_usage_company_asset_date",
               "company_id", "asset_id", "usage_date"),

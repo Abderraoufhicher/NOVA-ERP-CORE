@@ -315,9 +315,9 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
           <section style={{ display: "grid", gap: 8 }}>
             <h4 style={{ margin: 0 }}>{t.fuelUsage}</h4>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-              <div style={card}><small>{t.totalEngineHours}</small><strong>{usageRows.reduce((sum, row) => sum + Number(row.engine_hours_delta || 0), 0).toFixed(2)}</strong></div>
-              <div style={card}><small>{t.totalFuelQuantity}</small><strong>{usageRows.reduce((sum, row) => sum + Number(row.fuel_quantity || 0), 0).toFixed(2)}</strong></div>
-              <div style={card}><small>{t.totalFuelCost}</small><strong>{usageRows.reduce((sum, row) => sum + Number(row.fuel_total_cost || 0), 0).toFixed(2)} {selectedAsset.currency}</strong></div>
+              <div style={{ border: "1px solid rgba(127,127,127,.3)", borderRadius: 10, padding: 10, display: "grid", gap: 4 }}><small>{t.totalEngineHours}</small><strong>{usageRows.reduce((sum, row) => sum + Number(row.engine_hours_delta || 0), 0).toFixed(2)}</strong></div>
+              <div style={{ border: "1px solid rgba(127,127,127,.3)", borderRadius: 10, padding: 10, display: "grid", gap: 4 }}><small>{t.totalFuelQuantity}</small><strong>{usageRows.reduce((sum, row) => sum + Number(row.fuel_quantity || 0), 0).toFixed(2)}</strong></div>
+              <div style={{ border: "1px solid rgba(127,127,127,.3)", borderRadius: 10, padding: 10, display: "grid", gap: 4 }}><small>{t.totalFuelCost}</small><strong>{usageRows.reduce((sum, row) => sum + Number(row.fuel_total_cost || 0), 0).toFixed(2)} {selectedAsset.currency}</strong></div>
             </div>
             {WRITE_ROLES.includes(userRole) && (
               <form onSubmit={(event) => {

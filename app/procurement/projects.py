@@ -650,10 +650,10 @@ def project_cost_summary(
 
     committed_totals = {}
     for currency, amount in [*committed_rows, *manual_committed_rows]:
-        committed_totals[currency] = committed_totals.get(currency, Decimal("0")) + (amount or Decimal("0"))
+        committed_totals[currency] = committed_totals.get(currency, Decimal("0")) + (amount or Decimal("0")).quantize(Decimal("0.0001"))
     received_totals = {}
     for currency, amount in [*received_rows, *manual_received_rows]:
-        received_totals[currency] = received_totals.get(currency, Decimal("0")) + (amount or Decimal("0"))
+        received_totals[currency] = received_totals.get(currency, Decimal("0")) + (amount or Decimal("0")).quantize(Decimal("0.0001"))
 
     return {
         "project_id": project_id,

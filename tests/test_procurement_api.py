@@ -1235,3 +1235,645 @@ def test_inventory_item_update_rejects_duplicate_sku_and_cross_company_item(
         json={"sku": "ITEM-1", "name": "Cross-tenant attempt", "unit": "pcs"},
     )
     assert foreign.status_code == 404
+
+
+
+
+def test_supplier_master_profile_is_persisted_and_masked(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    response = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={
+            "name": "Profile Supplier",
+            "legal_name": "Profile Supplier LLC",
+            "tax_registration_number": "TRN-12345",
+            "default_currency": "aed",
+            "payment_terms_days": 30,
+            "bank_name": "Example Bank",
+            "bank_account_holder": "Profile Supplier LLC",
+            "bank_iban_last4": "4321",
+            "bank_swift_bic": "EXAMPLED",
+            "certification_reference": "ISO-9001-2026",
+        },
+    )
+    assert response.status_code == 201
+    created = response.json()
+    assert created["legal_name"] == "Profile Supplier LLC"
+    assert created["tax_registration_number"] == "TRN-12345"
+    assert created["default_currency"] == "AED"
+    assert created["payment_terms_days"] == 30
+    assert created["bank_iban_last4"] == "4321"
+    assert created["bank_verification_status"] == "unverified"
+    assert "iban" not in created or created.get("iban") is None
+
+    updated = client.patch(
+        supplier_url(company["id"], created["id"]),
+        json={"payment_terms_days": 45, "certification_reference": "ISO-9001-2027"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["payment_terms_days"] == 45
+    assert updated.json()["certification_reference"] == "ISO-9001-2027"
+
+
+def test_supplier_master_profile_rejects_invalid_masked_iban_suffix(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    response = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Invalid Bank Supplier", "bank_iban_last4": "12AB"},
+    )
+    assert response.status_code == 422
+
+
+def test_supplier_swift_bic_is_normalized_and_validated(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    accepted = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Lowercase BIC Supplier", "bank_swift_bic": "exampLed"},
+    )
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["bank_swift_bic"] == "EXAMPLED"
+
+    rejected = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Invalid BIC Supplier", "bank_swift_bic": "NOT-A-BIC"},
+    )
+    assert rejected.status_code == 422
+
+def test_quotation_scoring_profiles_are_company_scoped_and_manageable(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    weights = {
+        "price": 40,
+        "delivery": 20,
+        "payment_terms": 10,
+        "delivery_terms": 10,
+        "validity": 10,
+        "completeness": 10,
+    }
+    created = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={"name": "Construction Standard", "weights": weights, "is_default": True},
+    )
+    assert created.status_code == 201, created.text
+    profile = created.json()
+    assert profile["is_default"] is True
+    assert profile["weights"]["price"] == "40"
+
+    listed = client.get(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles"
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["id"] == profile["id"]
+
+    duplicate = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={"name": "Construction Standard", "weights": weights},
+    )
+    assert duplicate.status_code == 409
+
+    invalid_weights = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={
+            "name": "Invalid Weights",
+            "weights": {**weights, "price": 39},
+        },
+    )
+    assert invalid_weights.status_code == 422
+
+    second = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles",
+        json={
+            "name": "Fast Delivery",
+            "weights": {**weights, "price": 30, "delivery": 30},
+        },
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    selected = client.post(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{second_id}/set-default",
+        json={},
+    )
+    assert selected.status_code == 200
+    rows = client.get(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles"
+    ).json()
+    assert sum(1 for row in rows if row["is_default"]) == 1
+    assert next(row for row in rows if row["is_default"])["id"] == second_id
+
+    updated = client.put(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{second_id}",
+        json={
+            "name": "Fast Delivery Revised",
+            "weights": {**weights, "price": 35, "delivery": 25},
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Fast Delivery Revised"
+    assert updated.json()["weights"]["price"] == "35"
+
+    null_name = client.put(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{second_id}",
+        json={"name": None},
+    )
+    assert null_name.status_code == 422
+
+    other_company = create_company(client)
+    other_rows = client.get(
+        f"/procurement/companies/{other_company['id']}/quotation-scoring-profiles"
+    )
+    assert other_rows.status_code == 200
+    assert other_rows.json() == []
+
+    deleted = client.delete(
+        f"/procurement/companies/{company['id']}/quotation-scoring-profiles/{profile['id']}"
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+
+
+
+def test_supplier_bank_verification_requires_authorized_review_and_resets_on_change(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    created = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={
+            "name": "Bank Review Supplier",
+            "bank_name": "Example Bank",
+            "bank_account_holder": "Bank Review Supplier LLC",
+            "bank_iban_last4": "4321",
+            "bank_swift_bic": "EXAMPLED",
+        },
+    )
+    assert created.status_code == 201, created.text
+    supplier = created.json()
+    assert supplier["bank_details_updated_by"] == user_one.id
+    assert supplier["bank_details_updated_at"] is not None
+    endpoint = (
+        f"/procurement/companies/{company['id']}/suppliers/"
+        f"{supplier['id']}/bank-verification"
+    )
+
+    no_bank_data = client.post(
+        f"/procurement/companies/{company['id']}/suppliers",
+        json={"name": "Supplier Without Bank Details"},
+    )
+    assert no_bank_data.status_code == 201
+    no_data_endpoint = (
+        f"/procurement/companies/{company['id']}/suppliers/"
+        f"{no_bank_data.json()['id']}/bank-verification"
+    )
+    missing_details = client.post(no_data_endpoint, json={"status": "verified"})
+    assert missing_details.status_code == 422
+
+    add_membership(active_user, company["id"], user_two.id, "procurement_manager")
+    self_review = client.post(endpoint, json={"status": "verified"})
+    assert self_review.status_code == 403
+
+    active_user["user"] = user_two
+    verified_response = client.post(endpoint, json={"status": "verified"})
+    assert verified_response.status_code == 200, verified_response.text
+
+    verified = verified_response.json()
+    assert verified["bank_verification_status"] == "verified"
+    assert verified["bank_reviewed_at"] is not None
+    assert verified["bank_reviewed_by"] == user_two.id
+
+    active_user["user"] = user_one
+    changed = client.patch(
+        supplier_url(company["id"], supplier["id"]),
+        json={"bank_iban_last4": "9876"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["bank_verification_status"] == "unverified"
+    assert changed.json()["bank_reviewed_at"] is None
+    assert changed.json()["bank_reviewed_by"] is None
+    assert changed.json()["bank_details_updated_by"] == user_one.id
+    assert changed.json()["bank_details_updated_at"] is not None
+
+    active_user["user"] = user_two
+    missing_reason = client.post(endpoint, json={"status": "rejected"})
+    assert missing_reason.status_code == 422
+
+    rejected = client.post(
+        endpoint,
+        json={"status": "rejected", "note": "Bank letter does not match supplier legal name"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["bank_verification_status"] == "rejected"
+    assert rejected.json()["bank_verification_note"] == "Bank letter does not match supplier legal name"
+    assert rejected.json()["bank_reviewed_by"] == user_two.id
+
+    with active_user["session_factory"]() as db:
+        membership = db.query(CompanyMembership).filter_by(company_id=company["id"], user_id=user_two.id).one()
+        membership.role = "procurement_user"
+        db.commit()
+    forbidden = client.post(endpoint, json={"status": "verified"})
+    assert forbidden.status_code == 403
+
+
+def test_supplier_bank_verification_is_audited_and_reset_when_details_change(
+    procurement_client,
+):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier_response = create_supplier(client, company["id"])
+    assert supplier_response.status_code == 201, supplier_response.text
+    supplier = supplier_response.json()
+
+    bank_details = client.patch(
+        supplier_url(company["id"], supplier["id"]),
+        json={
+            "bank_name": "Example Bank",
+            "bank_account_holder": "Test Supplier LLC",
+            "bank_iban_last4": "4821",
+            "bank_swift_bic": "EXAMPRA1",
+        },
+    )
+    assert bank_details.status_code == 200, bank_details.text
+    assert bank_details.json()["bank_verification_status"] == "unverified"
+
+    add_membership(active_user, company["id"], user_two.id, "procurement_manager")
+    active_user["user"] = user_one
+    self_review = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "verified"},
+    )
+    assert self_review.status_code == 403
+
+    active_user["user"] = user_two
+    verified = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "verified"},
+    )
+    assert verified.status_code == 200, verified.text
+    verified_data = verified.json()
+    assert verified_data["bank_verification_status"] == "verified"
+    assert verified_data["bank_reviewed_by"] == user_two.id
+    assert verified_data["bank_reviewed_at"] is not None
+
+    active_user["user"] = user_one
+    changed = client.patch(
+        supplier_url(company["id"], supplier["id"]),
+        json={"bank_name": "Replacement Bank"},
+    )
+    assert changed.status_code == 200, changed.text
+    changed_data = changed.json()
+    assert changed_data["bank_verification_status"] == "unverified"
+    assert changed_data["bank_reviewed_by"] is None
+    assert changed_data["bank_reviewed_at"] is None
+    assert changed_data["bank_verification_note"] is None
+
+    active_user["user"] = user_one
+    self_reject = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "rejected", "note": "Bank details were updated by this user"},
+    )
+    assert self_reject.status_code == 403
+
+    active_user["user"] = user_two
+    missing_reason = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "rejected", "note": "   "},
+    )
+    assert missing_reason.status_code == 422
+
+    rejected = client.post(
+        f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/bank-verification",
+        json={"status": "rejected", "note": "Bank evidence does not match"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["bank_verification_status"] == "rejected"
+    assert rejected.json()["bank_verification_note"] == "Bank evidence does not match"
+
+
+def test_supplier_evidence_documents_are_tenant_scoped_integrity_checked_and_archivable(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier_response = create_supplier(client, company["id"])
+    assert supplier_response.status_code == 201, supplier_response.text
+    supplier = supplier_response.json()
+    endpoint = f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/documents"
+
+    invalid_file = client.post(endpoint, data={"document_type": "certificate"}, files={"file": ("spoofed.pdf", b"not-a-pdf", "application/pdf")})
+    assert invalid_file.status_code == 415
+
+    payload = b"%PDF-1.7\\nNOVA TEST"
+    uploaded = client.post(endpoint, data={"document_type": "CERTIFICATE", "expires_on": "2027-12-31", "notes": "Supplier quality certificate"}, files={"file": ("quality-certificate.pdf", payload, "application/pdf")})
+    assert uploaded.status_code == 201, uploaded.text
+    document = uploaded.json()
+    assert document["document_type"] == "certificate"
+    assert document["file_size"] == len(payload)
+    assert len(document["sha256"]) == 64
+    assert document["expires_on"] == "2027-12-31"
+    assert document["is_active"] is True
+
+    listed = client.get(endpoint)
+    assert listed.status_code == 200
+    assert [row["id"] for row in listed.json()] == [document["id"]]
+    download_url = endpoint + f"/{document['id']}/file"
+    downloaded = client.get(download_url)
+    assert downloaded.status_code == 200
+    assert downloaded.content == payload
+    assert downloaded.headers["x-content-type-options"] == "nosniff"
+    assert downloaded.headers["cache-control"] == "private, no-store"
+
+    other_company = create_company(client)
+    cross_tenant = client.get(f"/procurement/companies/{other_company['id']}/suppliers/{supplier['id']}/documents")
+    assert cross_tenant.status_code == 404
+
+    add_membership(active_user, company["id"], user_two.id, "accounts_manager")
+    active_user["user"] = user_two
+    forbidden_archive = client.post(download_url.replace("/file", "/deactivate"), json={})
+    assert forbidden_archive.status_code == 403
+    with active_user["session_factory"]() as db:
+        membership = db.query(CompanyMembership).filter_by(company_id=company["id"], user_id=user_two.id).one()
+        membership.role = "procurement_manager"
+        db.commit()
+    archived = client.post(download_url.replace("/file", "/deactivate"), json={})
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["is_active"] is False
+    assert archived.json()["deactivated_by"] == user_two.id
+    assert archived.json()["deactivated_at"] is not None
+    assert client.get(endpoint).json() == []
+    assert client.get(download_url).status_code == 404
+
+
+def test_supplier_evidence_document_download_detects_corrupted_file(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier = create_supplier(client, company["id"]).json()
+    endpoint = f"/procurement/companies/{company['id']}/suppliers/{supplier['id']}/documents"
+    payload = b"%PDF-1.7\\nORIGINAL"
+    uploaded = client.post(endpoint, data={"document_type": "bank_evidence"}, files={"file": ("bank-proof.pdf", payload, "application/pdf")})
+    assert uploaded.status_code == 201, uploaded.text
+    document = uploaded.json()
+    with active_user["session_factory"]() as db:
+        stored = db.query(ProcurementSupplierDocument).filter_by(id=document["id"]).one()
+        stored.file_data = b"%PDF-1.7\\nALTERED"
+        db.commit()
+    response = client.get(endpoint + f"/{document['id']}/file")
+    assert response.status_code == 409
+
+def test_purchase_request_approval_matrix_routes_sequentially_by_department_project_and_amount(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+
+    user_three = User(
+        phone="+971500000099",
+        full_name="NOVA Requester",
+        hashed_password="test-hash",
+        role="client",
+    )
+    with active_user["session_factory"]() as db:
+        db.add(user_three)
+        db.commit()
+        db.refresh(user_three)
+
+    add_membership(active_user, company_id, user_two.id, "procurement_manager")
+    add_membership(active_user, company_id, user_three.id, "procurement_manager")
+
+    policy = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Construction high-value approvals",
+            "department": "Construction",
+            "project_name": "Site Alpha",
+            "currency": "AED",
+            "min_amount": 1000,
+            "max_amount": 10000,
+            "approval_roles": ["procurement_manager", "company_admin"],
+            "priority": 10,
+        },
+    )
+    assert policy.status_code == 201, policy.text
+
+    payload = purchase_request_payload("High-value project materials")
+    payload["department"] = "Construction"
+    payload["project_name"] = "Site Alpha"
+    payload["items"][0]["quantity"] = 100
+
+    active_user["user"] = user_three
+    created = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    request_data = created.json()
+    request_id = request_data["id"]
+    assert request_data["status"] == "pending_approval"
+    assert request_data["project_name"] == "Site Alpha"
+    assert [step["status"] for step in request_data["approval_steps"]] == ["pending", "queued"]
+
+    # The request creator cannot approve their own request.
+    self_approval = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert self_approval.status_code == 403
+
+    # Stage one belongs to the procurement manager.
+    active_user["user"] = user_two
+    first_approval = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert first_approval.status_code == 200, first_approval.text
+    first_data = first_approval.json()
+    assert first_data["status"] == "pending_approval"
+    assert [step["status"] for step in first_data["approval_steps"]] == ["approved", "pending"]
+
+    # The same role cannot skip the next company-administrator stage.
+    wrong_stage = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert wrong_stage.status_code == 403
+
+    active_user["user"] = user_one
+    final_approval = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests/{request_id}/approve",
+        json={},
+    )
+    assert final_approval.status_code == 200, final_approval.text
+    assert final_approval.json()["status"] == "approved"
+    assert [step["status"] for step in final_approval.json()["approval_steps"]] == ["approved", "approved"]
+
+
+def test_purchase_approval_policy_rejects_non_admin_configuration_and_unmatched_requests(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+    add_membership(active_user, company_id, user_two.id, "procurement_manager")
+
+    active_user["user"] = user_two
+    forbidden = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Unauthorized policy",
+            "currency": "AED",
+            "min_amount": 0,
+            "approval_roles": ["company_admin"],
+        },
+    )
+    assert forbidden.status_code == 403
+
+    active_user["user"] = user_one
+    created_policy = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Only civil works",
+            "department": "Civil",
+            "currency": "AED",
+            "min_amount": 0,
+            "approval_roles": ["procurement_manager"],
+        },
+    )
+    assert created_policy.status_code == 201, created_policy.text
+
+    unmatched_payload = purchase_request_payload("Unmatched department")
+    unmatched_payload["department"] = "Electrical"
+    unmatched = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=unmatched_payload,
+    )
+    assert unmatched.status_code == 422
+
+    no_independent_approver = client.post(
+        f"/procurement/companies/{company_id}/purchase-approval-policies",
+        json={
+            "name": "Admin-only approval",
+            "currency": "AED",
+            "min_amount": 0,
+            "approval_roles": ["company_admin"],
+            "priority": 20,
+        },
+    )
+    assert no_independent_approver.status_code == 201, no_independent_approver.text
+
+    blocked_self_route = client.post(
+        f"/procurement/companies/{company_id}/purchase-requests",
+        json=purchase_request_payload("No independent administrator"),
+    )
+    assert blocked_self_route.status_code == 422
+
+
+def test_supplier_evidence_documents_are_company_scoped_validated_and_archivable(procurement_client):
+    client, active_user, user_one, user_two = procurement_client
+    company = create_company(client)
+    supplier_response = create_supplier(client, company["id"])
+    assert supplier_response.status_code == 201, supplier_response.text
+    supplier_id = supplier_response.json()["id"]
+    base = f"/procurement/companies/{company['id']}/suppliers/{supplier_id}/documents"
+
+    payload = b"%PDF-1.7\nNOVA supplier evidence\n%%EOF"
+    uploaded = client.post(
+        base,
+        data={
+            "document_type": "bank_evidence",
+            "expires_on": "2027-12-31",
+            "notes": "Bank confirmation letter",
+        },
+        files={"file": ("../bank-confirmation.pdf", payload, "application/pdf")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    document = uploaded.json()
+    assert document["original_filename"] == "bank-confirmation.pdf"
+    assert document["document_type"] == "bank_evidence"
+    assert document["file_size"] == len(payload)
+    assert document["sha256"] == __import__("hashlib").sha256(payload).hexdigest()
+    assert document["expires_on"] == "2027-12-31"
+    assert "file_data" not in document
+
+    listed = client.get(base)
+    assert listed.status_code == 200, listed.text
+    assert [row["id"] for row in listed.json()] == [document["id"]]
+
+    downloaded = client.get(f"{base}/{document['id']}/file")
+    assert downloaded.status_code == 200
+    assert downloaded.content == payload
+    assert downloaded.headers["content-type"].startswith("application/pdf")
+
+    wrong_signature = client.post(
+        base,
+        data={"document_type": "certificate"},
+        files={"file": ("fake.pdf", b"not a pdf", "application/pdf")},
+    )
+    assert wrong_signature.status_code == 415
+
+    invalid_type = client.post(
+        base,
+        data={"document_type": "other"},
+        files={"file": ("file.txt", b"text", "text/plain")},
+    )
+    assert invalid_type.status_code == 415
+
+    unsupported_document_type = client.post(
+        base,
+        data={"document_type": "unknown"},
+        files={"file": ("unknown.pdf", payload, "application/pdf")},
+    )
+    assert unsupported_document_type.status_code == 422
+
+    other_company = create_company(client)
+    other_supplier = create_supplier(client, other_company["id"])
+    other_docs = client.get(
+        f"/procurement/companies/{other_company['id']}/suppliers/{other_supplier.json()['id']}/documents"
+    )
+    assert other_docs.status_code == 200
+    assert other_docs.json() == []
+
+    archived = client.post(f"{base}/{document['id']}/deactivate")
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["is_active"] is False
+    assert archived.json()["deactivated_by"] == user_one.id
+    assert client.get(base).json() == []
+    assert client.get(f"{base}/{document['id']}/file").status_code == 404
+
+
+
+def test_procurement_user_can_list_active_projects_for_manual_purchase_orders(procurement_client):
+    client, active_user, user_one, _ = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+
+    project_response = client.post(
+        f"/procurement/companies/{company_id}/projects",
+        json={"name": "Purchasing Access Project", "status": "active"},
+    )
+    assert project_response.status_code == 201, project_response.text
+    project = project_response.json()
+
+    with active_user["session_factory"]() as db:
+        membership = db.scalar(
+            select(CompanyMembership).where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.user_id == user_one.id,
+            )
+        )
+        assert membership is not None
+        membership.role = "procurement_user"
+        db.commit()
+
+    options_response = client.get(
+        f"/procurement/companies/{company_id}/projects/purchase-order-options"
+    )
+    assert options_response.status_code == 200, options_response.text
+    assert options_response.json() == [{
+        "id": project["id"],
+        "code": project["code"],
+        "name": "Purchasing Access Project",
+        "status": "active",
+    }]
+
+    regular_projects_response = client.get(
+        f"/procurement/companies/{company_id}/projects"
+    )
+    assert regular_projects_response.status_code == 200
+    assert regular_projects_response.json() == []

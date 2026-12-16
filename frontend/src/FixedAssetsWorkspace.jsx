@@ -284,13 +284,13 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
               }} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end" }}>
                 <label style={{ display: "grid", gap: 4 }}>{t.project}
                   <select value={assignmentForm.to_project_id} onChange={(e) => setAssignmentForm({ ...assignmentForm, to_project_id: e.target.value })}>
-                    <option value="">{projects.length ? t.selectProject : t.noProjects}</option>
+                    <option value="" disabled>{projects.length ? t.selectProject : t.noProjects}</option>
                     {projects.map((project) => <option key={project.id} value={project.id}>{project.project_code} — {project.name}</option>)}
                   </select>
                 </label>
                 <label style={{ display: "grid", gap: 4 }}>{t.operator}
                   <select value={assignmentForm.to_responsible_membership_id} onChange={(e) => setAssignmentForm({ ...assignmentForm, to_responsible_membership_id: e.target.value })}>
-                    <option value="">{operators.length ? t.selectOperator : t.noOperators}</option>
+                    <option value="" disabled>{operators.length ? t.selectOperator : t.noOperators}</option>
                     {operators.map((operator) => <option key={operator.membership_id} value={operator.membership_id}>{operator.full_name} — {operator.role}</option>)}
                   </select>
                 </label>

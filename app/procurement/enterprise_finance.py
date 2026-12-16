@@ -2102,6 +2102,20 @@ def dispose_asset(company_id: str, asset_id: str,
     }
 
 
+@assets_router.get("/{asset_id}/events")
+def list_asset_events(company_id: str, asset_id: str,
+                     db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    """Return the company-scoped lifecycle and transfer history for one asset."""
+    _access(db, company_id, user, "fixed_assets", "read")
+    _get_asset(db, company_id, asset_id)
+    rows = db.scalars(select(FixedAssetEvent).where(
+        FixedAssetEvent.company_id == company_id,
+        FixedAssetEvent.asset_id == asset_id,
+    ).order_by(FixedAssetEvent.event_date.desc(),
+               FixedAssetEvent.created_at.desc()).limit(200)).all()
+    return [_event_out(row) for row in rows]
+
 @assets_router.get("/{asset_id}/maintenance")
 def list_maintenance(company_id: str, asset_id: str,
                      db: Session = Depends(get_db),

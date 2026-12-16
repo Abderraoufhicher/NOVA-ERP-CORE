@@ -1739,15 +1739,14 @@ def _event_out(row: FixedAssetEvent):
     }
 
 
-def _maintenance_out(row: FixedAssetMaintenance):
+def _maintenance_out(row: FixedAssetMaintenance, expense_status=None):
     return {
         "id": row.id, "asset_id": row.asset_id,
         "maintenance_date": row.maintenance_date,
         "description": row.description, "cost": _s(row.cost),
         "currency": row.currency, "supplier_id": row.supplier_id,
         "project_expense_id": row.project_expense_id,
-        "project_expense_status": (
-            "draft" if row.project_expense_id else None),
+        "project_expense_status": expense_status,
         "status": row.status, "next_due_date": row.next_due_date,
         "document_ref": row.document_ref, "created_by": row.created_by,
         "created_at": row.created_at,
@@ -2261,11 +2260,20 @@ def list_maintenance(company_id: str, asset_id: str,
                      user: User = Depends(get_current_user)):
     _access(db, company_id, user, "fixed_assets", "read")
     _get_asset(db, company_id, asset_id)
-    rows = db.scalars(select(FixedAssetMaintenance).where(
-        FixedAssetMaintenance.company_id == company_id,
-        FixedAssetMaintenance.asset_id == asset_id,
-    ).order_by(FixedAssetMaintenance.maintenance_date.desc())).all()
-    return [_maintenance_out(row) for row in rows]
+    rows = db.execute(
+        select(FixedAssetMaintenance, ProjectExpense.status)
+        .outerjoin(ProjectExpense, and_(
+            ProjectExpense.company_id == FixedAssetMaintenance.company_id,
+            ProjectExpense.id == FixedAssetMaintenance.project_expense_id,
+        ))
+        .where(
+            FixedAssetMaintenance.company_id == company_id,
+            FixedAssetMaintenance.asset_id == asset_id,
+        )
+        .order_by(FixedAssetMaintenance.maintenance_date.desc())
+    ).all()
+    return [_maintenance_out(row, expense_status)
+            for row, expense_status in rows]
 
 
 @assets_router.post("/{asset_id}/maintenance", status_code=201)
@@ -2318,13 +2326,11 @@ def create_maintenance(company_id: str, asset_id: str,
     db.flush()
     _audit(db, company_id, membership, user, "fixed_assets",
            "fixed_asset.maintenance_recorded", "fixed_asset", asset.id,
-           after={**_maintenance_out(row),
-                  "project_expense_status": expense.status if expense else None})
+           after=_maintenance_out(row, expense.status if expense else None))
     _commit(db, "Maintenance record conflicted")
     db.refresh(row)
     return {
-        **_maintenance_out(row),
-        "project_expense_status": expense.status if expense else None,
+        **_maintenance_out(row, expense.status if expense else None),
         "cost_message": (
             "Maintenance cost created as a draft project equipment expense; "
             "it enters approved project actuals only after the normal "

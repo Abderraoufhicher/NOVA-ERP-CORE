@@ -24,6 +24,7 @@ from app.procurement.ar_models import ARCustomer, ARInvoice, ARInvoiceLine, ARPa
 from app.procurement.bank_models import BankAccount
 from app.procurement.tax_models import CompanyTaxProfile, CompanyTaxCode, CompanyTaxRuleVersion
 from app.procurement.tax_calculator import calculate_tax
+from app.procurement.e_invoicing import assert_outbound_invoice_channel_ready
 from app.security import get_current_user
 
 router = APIRouter(prefix="/procurement/companies/{company_id}/receivables", tags=["Accounts Receivable"])
@@ -505,6 +506,7 @@ def issue_invoice(company_id: str, invoice_id: str,
         return _invoice_out(db, row)
     if row.status != "draft":
         raise HTTPException(409, "Only draft invoices can be issued")
+    assert_outbound_invoice_channel_ready(db, company_id)
     base = _base_currency(db, company_id)
     rate = Decimal(str(row.exchange_rate))
     ar_account = _system_account(db, company_id, "accounts_receivable")
@@ -733,6 +735,7 @@ def issue_credit_note(company_id: str, credit_note_id: str,
         return {"id": row.id, "status": row.status, "journal_entry_id": row.journal_entry_id}
     if row.status != "draft":
         raise HTTPException(409, "Only draft credit notes can be issued")
+    assert_outbound_invoice_channel_ready(db, company_id)
     if row.created_by == user.id:
         raise HTTPException(403, "A different authorized finance user must approve the credit note")
     invoice = db.scalar(select(ARInvoice).where(

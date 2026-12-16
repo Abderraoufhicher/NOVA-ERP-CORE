@@ -511,14 +511,14 @@ def test_final_serial_reservation_release_defaults_to_only_remaining_serials(cos
     db.flush()
     db.add_all([
         InventoryMovementTracking(
-            company_id=ctx["company"].id, movement_id=reservation.id,
+            company_id=ctx["company"].id, item_id=item.id, movement_id=reservation.id,
             serial_id=serial.id, quantity=Decimal("1"),
         )
         for serial in serials
     ])
     serials[0].status = "in_stock"
     db.add(InventoryMovementTracking(
-        company_id=ctx["company"].id, movement_id=first_release.id,
+        company_id=ctx["company"].id, item_id=item.id, movement_id=first_release.id,
         serial_id=serials[0].id, quantity=Decimal("1"),
     ))
     final_release = movement(ctx, warehouse, "stock_reservation_release", Decimal("1"))

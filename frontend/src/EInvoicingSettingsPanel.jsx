@@ -69,7 +69,7 @@ export default function EInvoicingSettingsPanel({ company, language = "en", canM
           {tr("اختر وضع الفوترة للشركة. الوضع القياسي يبقي دورة الفواتير والمحاسبة الحالية دون تغيير.","Choisissez le mode de facturation de l’entreprise. Le mode standard conserve le processus comptable actuel.","Choose the company's invoicing mode. Standard mode preserves the current invoice and accounting workflows.")}
         </p>
       </div>
-      {!canManage && <p style={{color:"var(--muted)",fontSize:12}}>{tr("تحتاج إلى صلاحية مالك الشركة لتغيير هذا الإعداد.","Le rôle de propriétaire est requis pour modifier ce paramètre.","Company owner permission is required to change this setting.")}</p>}
+      {!canManage && <p style={{color:"var(--muted)",fontSize:12}}>{tr("تحتاج إلى صلاحية مدير الشركة أو مدير المالية لتغيير هذا الإعداد.","Un rôle d’administrateur de l’entreprise ou de responsable financier est requis pour modifier ce paramètre.","Company administrator or finance manager permission is required to change this setting.")}</p>}
       <form onSubmit={save} style={{display:"grid",gap:10}}>
         <label style={{display:"flex",gap:10,alignItems:"center",fontWeight:600,fontSize:13}}>
           <input type="checkbox" checked={form.e_invoicing_enabled} disabled={!canManage || busy} onChange={e=>setForm(v=>({...v,e_invoicing_enabled:e.target.checked}))}/>

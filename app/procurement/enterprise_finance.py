@@ -2341,13 +2341,43 @@ def create_asset_usage(company_id: str, asset_id: str,
                        db: Session = Depends(get_db),
                        user: User = Depends(get_current_user)):
     membership = _access(db, company_id, user, "fixed_assets", "update")
-    asset = _get_asset(db, company_id, asset_id)
+    asset = db.scalar(select(FixedAsset).where(
+        FixedAsset.company_id == company_id,
+        FixedAsset.id == asset_id).with_for_update())
+    if asset is None:
+        raise HTTPException(404, "Fixed asset not found")
+    if asset.status in ("disposed", "sold"):
+        raise HTTPException(409, "Usage cannot be recorded for disposed or sold equipment")
+    if payload.project_id and payload.project_id != asset.project_id:
+        raise HTTPException(
+            422, "Assign the equipment to the project before allocating its usage cost")
     has_engine = (payload.engine_hours_start is not None
                   and payload.engine_hours_end is not None)
     if (payload.engine_hours_start is None) != (payload.engine_hours_end is None):
         raise HTTPException(422, "Provide both engine-hour meter readings")
     if has_engine and payload.engine_hours_end < payload.engine_hours_start:
         raise HTTPException(422, "Engine-hour meter cannot move backwards")
+    if has_engine:
+        previous = db.scalar(select(FixedAssetUsageRecord).where(
+            FixedAssetUsageRecord.company_id == company_id,
+            FixedAssetUsageRecord.asset_id == asset_id,
+            FixedAssetUsageRecord.usage_date <= payload.usage_date,
+            FixedAssetUsageRecord.engine_hours_end.is_not(None),
+        ).order_by(FixedAssetUsageRecord.usage_date.desc(),
+                   FixedAssetUsageRecord.created_at.desc()).limit(1))
+        following = db.scalar(select(FixedAssetUsageRecord).where(
+            FixedAssetUsageRecord.company_id == company_id,
+            FixedAssetUsageRecord.asset_id == asset_id,
+            FixedAssetUsageRecord.usage_date > payload.usage_date,
+            FixedAssetUsageRecord.engine_hours_start.is_not(None),
+        ).order_by(FixedAssetUsageRecord.usage_date.asc(),
+                   FixedAssetUsageRecord.created_at.asc()).limit(1))
+        if previous and payload.engine_hours_start < previous.engine_hours_end:
+            raise HTTPException(
+                422, "Engine-hour reading is lower than the previous recorded meter")
+        if following and payload.engine_hours_end > following.engine_hours_start:
+            raise HTTPException(
+                422, "Engine-hour reading overlaps a later recorded meter")
     if payload.fuel_quantity is None and not has_engine:
         raise HTTPException(422, "Provide fuel quantity or both engine-hour readings")
     if payload.fuel_quantity is not None and payload.fuel_unit_price is None:

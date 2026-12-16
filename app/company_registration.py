@@ -16,7 +16,8 @@ from app.config import settings
 from app.db import get_db, set_tenant_context
 from app.email_service import send_email
 from app.models import User
-from app.procurement.models import Company, CompanyMembership, AgentInstructionProfile
+from app.procurement.models import Company, CompanyMembership
+from app.procurement.company_bootstrap import provision_default_agent_profiles
 from app.schemas import validate_email_address, validate_password_strength
 from app.security import hash_password
 

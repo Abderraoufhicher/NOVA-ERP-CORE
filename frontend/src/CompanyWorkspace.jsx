@@ -653,7 +653,7 @@ export default function CompanyWorkspace({ language = "ar", user = null, openCre
   )?.role || "viewer";
   const canAdministerCompany = ["company_admin", "company_admin_limited"].includes(currentMembershipRole);
   const canViewFinance = ["company_admin", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
-  const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "accounts_clerk", "sales_manager", "sales_user", "production_manager", "production_planner", "customer_service_manager", "customer_service_agent", "project_manager"].includes(currentMembershipRole);
+  const canViewSales = ["company_admin", "company_admin_limited", "general_manager", "finance_manager", "board_member", "internal_auditor", "operations_manager", "procurement_manager", "procurement_user", "accounts_manager", "sales_manager", "sales_user", "production_manager", "production_planner", "customer_service_manager", "customer_service_agent", "project_manager"].includes(currentMembershipRole);
   // Projects read roles from the permission matrix (HR/sales_user/etc. excluded).
   const canViewFixedAssets = ["company_admin", "company_admin_limited", "finance_manager", "general_manager", "board_member", "internal_auditor", "accounts_manager", "accounts_clerk"].includes(currentMembershipRole);
   // Quality read roles from the permission matrix (sales/HR excluded).

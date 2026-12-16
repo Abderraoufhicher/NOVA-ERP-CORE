@@ -531,6 +531,10 @@ export async function createProject(companyId, data) {
     name: data.name.trim(),
     description: data.description?.trim() || null,
     status: data.status || "planned",
+    start_date: data.start_date || null,
+    end_date: data.end_date || null,
+    budget_amount: data.budget_amount === "" || data.budget_amount == null ? null : Number(data.budget_amount),
+    currency: (data.currency || "AED").toUpperCase(),
   });
 }
 

@@ -294,6 +294,29 @@ def list_projects(
     return list(db.scalars(statement.order_by(Project.created_at.desc())).unique().all())
 
 
+@router.get("/purchase-order-options")
+def list_purchase_order_project_options(
+    company_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Minimal active-project choices for purchasing staff creating purchase orders."""
+    actor = require_membership(
+        company_id, db, user,
+        allowed_roles=("company_admin", "procurement_manager", "procurement_user"),
+    )
+    rows = db.scalars(
+        select(Project).where(
+            Project.company_id == company_id,
+            Project.status.notin_(("completed", "cancelled")),
+        ).order_by(Project.name.asc(), Project.id.asc())
+    ).all()
+    return [
+        {"id": row.id, "code": row.code, "name": row.name, "status": row.status}
+        for row in rows
+    ]
+
+
 @router.get("/{project_id}", response_model=ProjectOut)
 def get_project(
     company_id: str,

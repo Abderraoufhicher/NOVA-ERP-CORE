@@ -718,4 +718,4 @@ def test_migration_and_diagnostics_shape():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "roles20261216a"]
+        "bio20261216a"]

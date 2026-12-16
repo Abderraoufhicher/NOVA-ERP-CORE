@@ -22,7 +22,7 @@ const labels = {
     outstanding: "المتبقي", direction: "الاتجاه", error: "تعذر تنفيذ العملية",
     acquisition: "تاريخ الاقتناء", life: "العمر (شهر)", residual: "القيمة المتبقية",
     currency: "العملة", note: "قيود الإهلاك مسودات تُرحّل من دفتر الأستاذ العام",
-    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق",
+    maintenance: "الصيانة", selectAsset: "إدارة المعدة", maintenanceDate: "تاريخ الصيانة", description: "وصف العمل", maintenanceCost: "التكلفة", nextDue: "موعد الصيانة القادمة", saveMaintenance: "تسجيل الصيانة", noMaintenance: "لا توجد سجلات صيانة", telemetry: "التتبع والاتصال", telemetryPending: "لا يوجد جهاز تتبع متصل حالياً. يمكن ربط مزود GPS بعد إعداد بياناته واعتماد موصله.", close: "إغلاق", telemetryStatus: "حالة الاتصال", adapterStatus: "طبقة الموصلات جاهزة؛ لا يوجد مزود فعلي مسجل", liveUnavailable: "التتبع المباشر غير متاح حتى ربط جهاز ومزود معتمد", telemetrySource: "مصدر البيانات: لا توجد قراءات أجهزة حالية",
   },
   en: {
     title: "Fixed assets & payables", subtitle: "Asset register, depreciation, supplier advances and unified payables/receivables",
@@ -35,7 +35,7 @@ const labels = {
     outstanding: "Outstanding", direction: "Direction", error: "Could not complete the operation",
     acquisition: "Acquisition date", life: "Life (months)", residual: "Residual value",
     currency: "Currency", note: "Depreciation journals are drafts posted in General Ledger",
-    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close",
+    maintenance: "Maintenance", selectAsset: "Manage equipment", maintenanceDate: "Maintenance date", description: "Work description", maintenanceCost: "Cost", nextDue: "Next due date", saveMaintenance: "Record maintenance", noMaintenance: "No maintenance records", telemetry: "Tracking & connectivity", telemetryPending: "No tracking device is connected. A GPS provider can be connected after its credentials and supported adapter are configured.", close: "Close", telemetryStatus: "Connection status", adapterStatus: "Adapter framework is available; no live provider adapter is registered", liveUnavailable: "Live tracking is unavailable until a real device and provider are connected", telemetrySource: "Data source: no current device readings",
   },
   fr: {
     title: "Immobilisations et dettes", subtitle: "Registre des actifs, amortissement, avances fournisseurs et dettes/créances unifiées",
@@ -48,7 +48,7 @@ const labels = {
     outstanding: "En cours", direction: "Direction", error: "Opération impossible",
     acquisition: "Date d'acquisition", life: "Durée (mois)", residual: "Valeur résiduelle",
     currency: "Devise", note: "Les écritures d'amortissement sont des brouillons validés dans le grand livre",
-    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer",
+    maintenance: "Maintenance", selectAsset: "Gérer l’équipement", maintenanceDate: "Date de maintenance", description: "Description des travaux", maintenanceCost: "Coût", nextDue: "Prochaine échéance", saveMaintenance: "Enregistrer la maintenance", noMaintenance: "Aucun historique de maintenance", telemetry: "Suivi et connectivité", telemetryPending: "Aucun traceur connecté. Un fournisseur GPS pourra être connecté après configuration de ses identifiants et d’un adaptateur compatible.", close: "Fermer", telemetryStatus: "État de connexion", adapterStatus: "La couche d’adaptateurs est prête ; aucun fournisseur réel n’est enregistré", liveUnavailable: "Le suivi en direct est indisponible tant qu’un appareil et un fournisseur réels ne sont pas connectés", telemetrySource: "Source des données : aucune mesure d’appareil actuelle",
   },
 };
 
@@ -201,7 +201,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
         <section style={{ border: "1px solid rgba(127,127,127,.3)", borderRadius: 12, padding: 14, display: "grid", gap: 12 }}>
           <header>
             <h3 style={{ margin: 0 }}>{t.maintenance}: {selectedAsset.asset_code} — {selectedAsset.name}</h3>
-            <p style={{ margin: "4px 0 0", opacity: .75 }}>{t.telemetry}: {t.telemetryPending}</p>
+            <p style={{ margin: "4px 0 0", opacity: .75 }}>{t.telemetry}: {t.telemetryPending}</p>\n            <div role="status" aria-live="polite" style={{ display: "grid", gap: 6, marginTop: 10, padding: 12, border: "1px solid rgba(127,127,127,.3)", borderRadius: 8 }}>\n              <strong>{t.telemetryStatus}: {t.liveUnavailable}</strong>\n              <span>{t.adapterStatus}</span>\n              <small>{t.telemetrySource}</small>\n            </div>
           </header>
           {WRITE_ROLES.includes(userRole) && (
             <form onSubmit={(event) => {

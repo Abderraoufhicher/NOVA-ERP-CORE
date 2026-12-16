@@ -2414,6 +2414,47 @@ def test_supplier_evidence_documents_are_company_scoped_validated_and_archivable
 
 
 
+def test_procurement_user_can_list_active_projects_for_manual_purchase_orders(procurement_client):
+    client, active_user, user_one, _ = procurement_client
+    company = create_company(client)
+    company_id = company["id"]
+
+    project_response = client.post(
+        f"/procurement/companies/{company_id}/projects",
+        json={"name": "Purchasing Access Project", "status": "active"},
+    )
+    assert project_response.status_code == 201, project_response.text
+    project = project_response.json()
+
+    with active_user["session_factory"]() as db:
+        membership = db.scalar(
+            select(CompanyMembership).where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.user_id == user_one.id,
+            )
+        )
+        assert membership is not None
+        membership.role = "procurement_user"
+        db.commit()
+
+    options_response = client.get(
+        f"/procurement/companies/{company_id}/projects/purchase-order-options"
+    )
+    assert options_response.status_code == 200, options_response.text
+    assert options_response.json() == [{
+        "id": project["id"],
+        "code": project["code"],
+        "name": "Purchasing Access Project",
+        "status": "active",
+    }]
+
+    regular_projects_response = client.get(
+        f"/procurement/companies/{company_id}/projects"
+    )
+    assert regular_projects_response.status_code == 200
+    assert regular_projects_response.json() == []
+
+
 def test_project_team_member_can_submit_material_purchase_request(procurement_client):
     client, active_user, user_one, user_two = procurement_client
     company = create_company(client)

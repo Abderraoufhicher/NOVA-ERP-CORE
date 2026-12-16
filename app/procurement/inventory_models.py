@@ -471,7 +471,10 @@ class ManualInventoryReceiptLine(Base):
     item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     unit: Mapped[str] = mapped_column(String(30), nullable=False)
-    notes: Mapped[str | None] = mapped_column(Text)@event.listens_for(Session, "before_flush")
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+@event.listens_for(Session, "before_flush")
 def _assign_default_inventory_bins(session, flush_context, instances):
     """Attach legacy ORM inventory writes to a safe active default bin."""
     pending = [

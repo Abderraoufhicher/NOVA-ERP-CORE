@@ -1743,6 +1743,14 @@ def test_project_cost_summary_includes_manual_po_commitment_and_posted_receipt(p
     db.add(warehouse)
     db.commit()
 
+    # Select the $100 unit-price line explicitly. The PO response is not
+    # guaranteed to preserve the request's original item order.
+    target_line = next(
+        item for item in issued["items"]
+        if item["item_description"] == "Steel Round Bar"
+    )
+    assert Decimal(str(target_line["unit_price"])) == Decimal("100.0000")
+
     receive_purchase_order(
         company_id=context["company"].id,
         data=ReceiptCreate(
@@ -1751,7 +1759,7 @@ def test_project_cost_summary_includes_manual_po_commitment_and_posted_receipt(p
             purchase_order_type="manual",
             receipt_number="GRN-PROJECT-COST-001",
             lines=[{
-                "purchase_order_item_id": issued["items"][0]["id"],
+                "purchase_order_item_id": target_line["id"],
                 "quantity": "1.50",
             }],
         ),

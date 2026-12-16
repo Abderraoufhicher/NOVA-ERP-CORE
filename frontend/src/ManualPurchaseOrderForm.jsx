@@ -1,7 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Save, X } from "lucide-react";
-import { getSuppliers, getMaterialCatalog, createMaterialCatalogItem } from "./services/api";
+import { getSuppliers, getProjects, getMaterialCatalog, createMaterialCatalogItem } from "./services/api";
 import { loadSharedMaterialCatalog } from "./services/materialCatalog";
 import { loadSharedPaymentTerms } from "./services/sharedSettings";
 import { createManualPurchaseOrder, updateManualPurchaseOrder } from "./services/manualPurchaseOrders";
@@ -199,6 +199,8 @@ export default function ManualPurchaseOrderForm({
   const [currency, setCurrency] = useState(company?.currency || "AED");
 
   const [projectName, setProjectName] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [projects, setProjects] = useState([]);
   const [costCenter, setCostCenter] = useState("");
 
   const [paymentTerms, setPaymentTerms] = useState("");
@@ -222,6 +224,7 @@ export default function ManualPurchaseOrderForm({
     setSupplierSearch(initialOrder.supplier_name_snapshot || "");
     setCurrency(initialOrder.currency || company?.currency || "AED");
     setProjectName(initialOrder.project_name || "");
+    setProjectId(initialOrder.project_id || "");
     setCostCenter(initialOrder.cost_center || "");
     setPaymentTerms(initialOrder.payment_terms_snapshot || "");
     setDeliveryTerms(initialOrder.delivery_terms_snapshot || "");
@@ -236,6 +239,15 @@ export default function ManualPurchaseOrderForm({
       unit: item.unit || "pcs", unit_price: String(item.unit_price ?? 0), notes: item.notes || "",
     })).concat([]));
   }, [initialOrder?.id]);
+
+  useEffect(() => {
+    let active = true;
+    if (!company?.id) { setProjects([]); return () => { active = false; }; }
+    getProjects(company.id).then((rows) => {
+      if (active) setProjects(Array.isArray(rows) ? rows.filter((project) => !["completed", "cancelled"].includes(project.status)) : []);
+    }).catch(() => { if (active) setProjects([]); });
+    return () => { active = false; };
+  }, [company?.id]);
 
   useEffect(() => {
     let active = true;
@@ -433,7 +445,8 @@ export default function ManualPurchaseOrderForm({
       const payload = {
         supplier_id: supplierId,
         currency,
-        project_name: projectName,
+        project_id: projectId || null,
+        project_name: projectId ? null : projectName,
         cost_center: costCenter,
         tax_amount: tax,
         discount_amount: discount,
@@ -735,12 +748,20 @@ export default function ManualPurchaseOrderForm({
 
           <div className="nova-manual-po-field">
             <label>{t.project}</label>
-            <input
+            <select value={projectId} onChange={(event) => {
+              const id = event.target.value;
+              setProjectId(id);
+              if (id) setProjectName(projects.find((project) => project.id === id)?.name || "");
+            }}>
+              <option value="">{rtl ? "بدون ربط بمشروع (اسم نصي)" : "No linked project (legacy text)"}</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.code ? project.code + " — " : ""}{project.name}</option>)}
+            </select>
+            {!projectId && <input
               value={projectName}
               onChange={(event) => setProjectName(event.target.value)}
               placeholder={t.projectPlaceholder}
               maxLength={250}
-            />
+            />}
           </div>
 
           <div className="nova-manual-po-field">

@@ -50,7 +50,6 @@ KNOWN_ROLES = (
 )
 
 MembershipRole = Literal[
-    "company_admin",
     "company_admin_limited",
     "company_full_viewer",
     "procurement_manager",

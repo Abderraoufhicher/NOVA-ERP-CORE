@@ -4,7 +4,7 @@ import {
   getPayablesReceivables, getSupplierAdvancesOutstanding,
   getFixedAssetMaintenance, createFixedAssetMaintenance,
   getFixedAssetDocuments, createFixedAssetDocument,
-  fixedAssetAction, getProjectsDashboard, getFixedAssetEvents,
+  fixedAssetAction, getProjectsDashboard, getFixedAssetEvents, getTelematicsProviders,
 } from "./services/api";
 
 // Enterprise batch 5 (minimal): fixed-asset register (cost,
@@ -67,6 +67,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   const [maintenanceRows, setMaintenanceRows] = useState([]);
   const [assetDocuments, setAssetDocuments] = useState([]);
   const [assetEvents, setAssetEvents] = useState([]);
+  const [telematicsStatus, setTelematicsStatus] = useState(null);
   const [documentForm, setDocumentForm] = useState({ document_type: "warranty", title: "", reference: "" });
   const [maintenanceForm, setMaintenanceForm] = useState({ maintenance_date: new Date().toISOString().slice(0, 10), description: "", cost: "0", status: "completed", next_due_date: "" });
   const [busy, setBusy] = useState(false);
@@ -102,17 +103,19 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
 
   useEffect(() => {
     let active = true;
-    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); setAssetDocuments([]); setAssetEvents([]); return undefined; }
+    if (!company?.id || !selectedAsset?.id) { setMaintenanceRows([]); setAssetDocuments([]); setAssetEvents([]); setTelematicsStatus(null); return undefined; }
     Promise.all([
       getFixedAssetMaintenance(company.id, selectedAsset.id),
       getFixedAssetDocuments(company.id, selectedAsset.id),
       getFixedAssetEvents(company.id, selectedAsset.id),
+      getTelematicsProviders(company.id),
     ])
-      .then(([maintenance, documents, events]) => {
+      .then(([maintenance, documents, events, telemetry]) => {
         if (!active) return;
         setMaintenanceRows(Array.isArray(maintenance) ? maintenance : []);
         setAssetDocuments(Array.isArray(documents) ? documents : []);
         setAssetEvents(Array.isArray(events) ? events : []);
+        setTelematicsStatus(telemetry && typeof telemetry === "object" ? telemetry : null);
       })
       .catch((err) => { if (active) setError(err.message || t.error); });
     return () => { active = false; };
@@ -236,7 +239,8 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
             <p style={{ margin: "4px 0 0", opacity: .75 }}>{t.telemetry}: {t.telemetryPending}</p>
             <div role="status" aria-live="polite" style={{ display: "grid", gap: 6, marginTop: 10, padding: 12, border: "1px solid rgba(127,127,127,.3)", borderRadius: 8 }}>
               <strong>{t.telemetryStatus}: {t.liveUnavailable}</strong>
-              <span>{t.adapterStatus}</span>
+              <span>{telematicsStatus?.message || t.adapterStatus}</span>
+              {Array.isArray(telematicsStatus?.providers) && telematicsStatus.providers.length > 0 && <small>{telematicsStatus.providers.join(", ")}</small> }
               <small>{t.telemetrySource}</small>
             </div>
           </header>

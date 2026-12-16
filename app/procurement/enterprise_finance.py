@@ -29,7 +29,7 @@ import re
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -1306,6 +1306,24 @@ class MaintenanceCreate(BaseModel):
         default="completed", pattern="^(scheduled|completed|cancelled)$")
     next_due_date: date | None = None
     document_ref: str | None = Field(default=None, max_length=500)
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency_code(cls, value):
+        if value is None:
+            return value
+        normalized = value.upper()
+        if not re.fullmatch(r"[A-Z]{3}", normalized):
+            raise ValueError("currency must be a three-letter ISO code")
+        return normalized
+
+    @field_validator("next_due_date")
+    @classmethod
+    def validate_next_due_date(cls, value, info: ValidationInfo):
+        maintenance_date = info.data.get("maintenance_date")
+        if value is not None and maintenance_date is not None and value < maintenance_date:
+            raise ValueError("next_due_date cannot be before maintenance_date")
+        return value
 
 
 class DocumentCreate(BaseModel):

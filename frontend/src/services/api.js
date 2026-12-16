@@ -1751,6 +1751,7 @@ export async function fixedAssetAction(companyId, assetId, action, payload = {})
   return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/${action}`), payload);
 }
 
+export async function getTelematicsProviders(companyId) { return request(fixedAssetsPath(companyId, "/telematics/providers")); }
 export async function getFixedAssetEvents(companyId, assetId) { return request(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/events`)); }
 export async function getFixedAssetMaintenance(companyId, assetId) { return request(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/maintenance`)); }
 export async function createFixedAssetMaintenance(companyId, assetId, payload) { return postJson(fixedAssetsPath(companyId, `/${encodeURIComponent(assetId)}/maintenance`), payload); }

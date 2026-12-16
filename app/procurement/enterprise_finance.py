@@ -45,7 +45,7 @@ from app.procurement.accounts_models import (
 from app.procurement.ar_models import ARCreditNote, ARCustomer, ARInvoice
 from app.procurement.finance_models import (
     FixedAsset, FixedAssetDepreciationRun, FixedAssetDocument,
-    FixedAssetEvent, FixedAssetMaintenance, SupplierAdvance,
+    FixedAssetEvent, FixedAssetMaintenance, FixedAssetUsageRecord, SupplierAdvance,
     SupplierAdvanceApplication,
 )
 from app.procurement.general_ledger_models import (
@@ -53,6 +53,7 @@ from app.procurement.general_ledger_models import (
 )
 from app.procurement.manual_purchase_orders import ManualPurchaseOrder
 from app.procurement.models import Company, CompanyMembership, ProcurementSupplier
+from app.procurement.project_finance_models import ProjectExpense
 from app.procurement.project_models import CostCenter, Project, validate_project_id
 from app.procurement.purchase_orders import PurchaseOrder
 from app.procurement.telematics import registry as telematics_registry
@@ -415,6 +416,21 @@ class AdvanceApply(BaseModel):
     application_date: date | None = None
     period_id: str | None = Field(default=None, max_length=36)
     idempotency_key: str | None = Field(default=None, max_length=120)
+
+
+class FixedAssetUsageCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    usage_date: date
+    project_id: str | None = Field(default=None, max_length=36)
+    engine_hours_start: Decimal | None = Field(
+        default=None, ge=0, max_digits=18, decimal_places=4)
+    engine_hours_end: Decimal | None = Field(
+        default=None, ge=0, max_digits=18, decimal_places=4)
+    fuel_quantity: Decimal | None = Field(
+        default=None, gt=0, max_digits=18, decimal_places=4)
+    fuel_unit_price: Decimal | None = Field(
+        default=None, gt=0, max_digits=18, decimal_places=4)
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class ReasonPayload(BaseModel):
@@ -2272,6 +2288,120 @@ def create_maintenance(company_id: str, asset_id: str,
     _commit(db, "Maintenance record conflicted")
     db.refresh(row)
     return _maintenance_out(row)
+
+
+def _usage_out(row: FixedAssetUsageRecord):
+    hours = row.engine_hours_delta
+    return {
+        "id": row.id, "asset_id": row.asset_id,
+        "project_id": row.project_id, "usage_date": row.usage_date.isoformat(),
+        "engine_hours_start": _s(row.engine_hours_start) if row.engine_hours_start is not None else None,
+        "engine_hours_end": _s(row.engine_hours_end) if row.engine_hours_end is not None else None,
+        "engine_hours_delta": _s(hours) if hours is not None else None,
+        "fuel_quantity": _s(row.fuel_quantity) if row.fuel_quantity is not None else None,
+        "fuel_unit_price": _s(row.fuel_unit_price) if row.fuel_unit_price is not None else None,
+        "fuel_total_cost": _s(row.fuel_total_cost) if row.fuel_total_cost is not None else None,
+        "currency": row.currency, "source": row.source,
+        "provider_code": row.provider_code, "device_id": row.device_id,
+        "project_expense_id": row.project_expense_id,
+        "notes": row.notes, "recorded_by": row.recorded_by,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@assets_router.get("/{asset_id}/usage")
+def list_asset_usage(company_id: str, asset_id: str,
+                     db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    _access(db, company_id, user, "fixed_assets", "read")
+    _get_asset(db, company_id, asset_id)
+    rows = db.scalars(select(FixedAssetUsageRecord).where(
+        FixedAssetUsageRecord.company_id == company_id,
+        FixedAssetUsageRecord.asset_id == asset_id,
+    ).order_by(FixedAssetUsageRecord.usage_date.desc(),
+               FixedAssetUsageRecord.created_at.desc()).limit(500)).all()
+    return [_usage_out(row) for row in rows]
+
+
+@assets_router.post("/{asset_id}/usage", status_code=201)
+def create_asset_usage(company_id: str, asset_id: str,
+                       payload: FixedAssetUsageCreate,
+                       db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user)):
+    membership = _access(db, company_id, user, "fixed_assets", "update")
+    asset = _get_asset(db, company_id, asset_id)
+    has_engine = (payload.engine_hours_start is not None
+                  and payload.engine_hours_end is not None)
+    if (payload.engine_hours_start is None) != (payload.engine_hours_end is None):
+        raise HTTPException(422, "Provide both engine-hour meter readings")
+    if has_engine and payload.engine_hours_end < payload.engine_hours_start:
+        raise HTTPException(422, "Engine-hour meter cannot move backwards")
+    if payload.fuel_quantity is None and not has_engine:
+        raise HTTPException(422, "Provide fuel quantity or both engine-hour readings")
+    if payload.fuel_quantity is not None and payload.fuel_unit_price is None:
+        raise HTTPException(422, "Fuel unit price is required with fuel quantity")
+
+    project_id = payload.project_id or asset.project_id
+    project = None
+    if project_id:
+        validate_project_id(db, company_id, project_id)
+        project = db.scalar(select(Project).where(
+            Project.company_id == company_id, Project.id == project_id))
+        if project is None:
+            raise HTTPException(422, "Project not found in this company")
+        if project.currency.upper() != asset.currency.upper():
+            raise HTTPException(
+                422, "Equipment and project currencies must match before "
+                     "allocating fuel cost; configure an explicit FX workflow")
+
+    fuel_cost = None
+    if payload.fuel_quantity is not None:
+        fuel_cost = _q4(payload.fuel_quantity * payload.fuel_unit_price)
+        if fuel_cost <= 0:
+            raise HTTPException(422, "Fuel cost must be greater than zero")
+
+    usage_id = str(uuid4())
+    expense = None
+    if project is not None and fuel_cost is not None:
+        expense = ProjectExpense(
+            company_id=company_id, project_id=project.id,
+            expense_number=f"EQF-{usage_id[:12].upper()}",
+            category="equipment", subcategory="fuel",
+            expense_date=payload.usage_date,
+            description=f"Fuel for equipment {asset.asset_code}",
+            currency=asset.currency.upper(), amount=fuel_cost,
+            tax_amount=Decimal("0"), total_amount=fuel_cost,
+            status="draft", created_by=user.id)
+        db.add(expense)
+        db.flush()
+
+    row = FixedAssetUsageRecord(
+        id=usage_id, company_id=company_id, asset_id=asset.id,
+        project_id=project_id, usage_date=payload.usage_date,
+        engine_hours_start=payload.engine_hours_start,
+        engine_hours_end=payload.engine_hours_end,
+        fuel_quantity=payload.fuel_quantity,
+        fuel_unit_price=payload.fuel_unit_price,
+        fuel_total_cost=fuel_cost, currency=asset.currency.upper(),
+        source="manual", project_expense_id=expense.id if expense else None,
+        notes=payload.notes, recorded_by=user.id)
+    db.add(row)
+    db.flush()
+    _audit(db, company_id, membership, user, "fixed_assets",
+           "fixed_asset.usage_recorded", "fixed_asset", asset.id,
+           after={**_usage_out(row),
+                  "project_expense_status": expense.status if expense else None})
+    _commit(db, "Usage record conflicted; refresh and retry")
+    db.refresh(row)
+    return {
+        **_usage_out(row),
+        "project_expense_status": expense.status if expense else None,
+        "cost_message": (
+            "Fuel cost created as a draft project equipment expense; "
+            "it enters approved project actuals only after the normal "
+            "project-expense approval workflow."
+            if expense else None),
+    }
 
 
 @assets_router.get("/{asset_id}/documents")

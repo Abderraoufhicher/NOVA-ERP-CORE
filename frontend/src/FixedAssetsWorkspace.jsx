@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   getFixedAssets, createFixedAsset, runDepreciation,
   getPayablesReceivables, getSupplierAdvancesOutstanding,
-  getFixedAssetMaintenance, createFixedAssetMaintenance,\n  getFixedAssetDocuments, createFixedAssetDocument,
+  getFixedAssetMaintenance, createFixedAssetMaintenance,
+  getFixedAssetDocuments, createFixedAssetDocument,
 } from "./services/api";
 
 // Enterprise batch 5 (minimal): fixed-asset register (cost,
@@ -60,7 +61,9 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
   const [payables, setPayables] = useState([]);
   const [advances, setAdvances] = useState([]);
   const [selectedAsset, setSelectedAsset] = useState(null);
-  const [maintenanceRows, setMaintenanceRows] = useState([]);\n  const [assetDocuments, setAssetDocuments] = useState([]);\n  const [documentForm, setDocumentForm] = useState({ document_type: "warranty", title: "", reference: "" });
+  const [maintenanceRows, setMaintenanceRows] = useState([]);
+  const [assetDocuments, setAssetDocuments] = useState([]);
+  const [documentForm, setDocumentForm] = useState({ document_type: "warranty", title: "", reference: "" });
   const [maintenanceForm, setMaintenanceForm] = useState({ maintenance_date: new Date().toISOString().slice(0, 10), description: "", cost: "0", status: "completed", next_due_date: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -208,7 +211,12 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
         <section style={{ border: "1px solid rgba(127,127,127,.3)", borderRadius: 12, padding: 14, display: "grid", gap: 12 }}>
           <header>
             <h3 style={{ margin: 0 }}>{t.maintenance}: {selectedAsset.asset_code} — {selectedAsset.name}</h3>
-            <p style={{ margin: "4px 0 0", opacity: .75 }}>{t.telemetry}: {t.telemetryPending}</p>\n            <div role="status" aria-live="polite" style={{ display: "grid", gap: 6, marginTop: 10, padding: 12, border: "1px solid rgba(127,127,127,.3)", borderRadius: 8 }}>\n              <strong>{t.telemetryStatus}: {t.liveUnavailable}</strong>\n              <span>{t.adapterStatus}</span>\n              <small>{t.telemetrySource}</small>\n            </div>
+            <p style={{ margin: "4px 0 0", opacity: .75 }}>{t.telemetry}: {t.telemetryPending}</p>
+            <div role="status" aria-live="polite" style={{ display: "grid", gap: 6, marginTop: 10, padding: 12, border: "1px solid rgba(127,127,127,.3)", borderRadius: 8 }}>
+              <strong>{t.telemetryStatus}: {t.liveUnavailable}</strong>
+              <span>{t.adapterStatus}</span>
+              <small>{t.telemetrySource}</small>
+            </div>
           </header>
           <section style={{ display: "grid", gap: 8 }}>
             <h4 style={{ margin: 0 }}>{t.documents}</h4>

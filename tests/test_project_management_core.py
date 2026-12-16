@@ -513,4 +513,4 @@ def test_matrix_and_migration_shape():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "einv20261216d"]
+        "fau20261216a"]

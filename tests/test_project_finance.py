@@ -711,4 +711,4 @@ def test_migration_head_and_rls_inventory():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "migrations"))
     assert ScriptDirectory.from_config(config).get_heads() == [
-        "einv20261216a"]
+        "einv20261216b"]

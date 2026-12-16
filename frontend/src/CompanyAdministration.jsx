@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck, UserPlus, RefreshCw, UserX, Shield } from "lucide-react";
 import { getCompanyMembers, addCompanyMember, updateMemberRole, deactivateMember, updateMemberAwardPermission, getMemberPermissionAudit } from "./services/api";
+import EInvoicingSettingsPanel from "./EInvoicingSettingsPanel";
 
 const ROLE_OPTIONS = ["company_admin_limited","procurement_manager","procurement_user","requester","viewer","accounts_manager","accounts_clerk","hr_manager"];
 

@@ -374,6 +374,7 @@ class SupplierContact(Base):
             "id", "supplier_id",
             name="uq_supplier_contact_id_supplier",
         ),
+        {"extend_existing": True},
     )
 
     id: Mapped[str] = mapped_column(

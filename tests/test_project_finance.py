@@ -704,6 +704,7 @@ def test_migration_head_and_rls_inventory():
     for table in FINANCE_TABLES:
         assert diagnostics.count(f"('{table}')") == 5, table
     assert "201" in diagnostics
+    assert diagnostics.count("('fixed_asset_usage_records')") == 5
     # Single migration head.
     from alembic.config import Config
     from alembic.script import ScriptDirectory

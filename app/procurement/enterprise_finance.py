@@ -1745,6 +1745,9 @@ def _maintenance_out(row: FixedAssetMaintenance):
         "maintenance_date": row.maintenance_date,
         "description": row.description, "cost": _s(row.cost),
         "currency": row.currency, "supplier_id": row.supplier_id,
+        "project_expense_id": row.project_expense_id,
+        "project_expense_status": (
+            "draft" if row.project_expense_id else None),
         "status": row.status, "next_due_date": row.next_due_date,
         "document_ref": row.document_ref, "created_by": row.created_by,
         "created_at": row.created_at,
@@ -2274,22 +2277,60 @@ def create_maintenance(company_id: str, asset_id: str,
     asset = _get_asset(db, company_id, asset_id)
     if payload.supplier_id:
         _supplier(db, company_id, payload.supplier_id)
+    maintenance_cost = _q4(payload.cost)
+    currency = (payload.currency or asset.currency).upper()
+    expense = None
+    # Only completed, cost-bearing maintenance is an actual project cost.
+    # Scheduled work remains a maintenance plan, not a financial actual.
+    if (payload.status == "completed" and maintenance_cost > 0
+            and asset.project_id):
+        project = db.scalar(select(Project).where(
+            Project.company_id == company_id,
+            Project.id == asset.project_id))
+        if project is None:
+            raise HTTPException(409, "Assigned project is no longer available")
+        if project.currency.upper() != currency:
+            raise HTTPException(
+                422, "Maintenance and project currencies must match before "
+                     "allocating the cost; configure an explicit FX workflow")
+        expense_id = str(uuid4())
+        expense = ProjectExpense(
+            id=expense_id, company_id=company_id, project_id=project.id,
+            expense_number=f"EQM-{expense_id[:12].upper()}",
+            category="equipment", subcategory="maintenance",
+            expense_date=payload.maintenance_date,
+            description=f"Maintenance for equipment {asset.asset_code}: "
+                        f"{payload.description[:300]}",
+            currency=currency, amount=maintenance_cost,
+            tax_amount=Decimal("0"), total_amount=maintenance_cost,
+            status="draft", created_by=user.id)
+        db.add(expense)
+        db.flush()
     row = FixedAssetMaintenance(
         company_id=company_id, asset_id=asset.id,
         maintenance_date=payload.maintenance_date,
-        description=payload.description, cost=_q4(payload.cost),
-        currency=(payload.currency or asset.currency).upper(),
-        supplier_id=payload.supplier_id, status=payload.status,
-        next_due_date=payload.next_due_date,
+        description=payload.description, cost=maintenance_cost,
+        currency=currency, supplier_id=payload.supplier_id,
+        project_expense_id=expense.id if expense else None,
+        status=payload.status, next_due_date=payload.next_due_date,
         document_ref=payload.document_ref, created_by=user.id)
     db.add(row)
     db.flush()
     _audit(db, company_id, membership, user, "fixed_assets",
            "fixed_asset.maintenance_recorded", "fixed_asset", asset.id,
-           after=_maintenance_out(row))
+           after={**_maintenance_out(row),
+                  "project_expense_status": expense.status if expense else None})
     _commit(db, "Maintenance record conflicted")
     db.refresh(row)
-    return _maintenance_out(row)
+    return {
+        **_maintenance_out(row),
+        "project_expense_status": expense.status if expense else None,
+        "cost_message": (
+            "Maintenance cost created as a draft project equipment expense; "
+            "it enters approved project actuals only after the normal "
+            "project-expense approval workflow."
+            if expense else None),
+    }
 
 
 def _usage_out(row: FixedAssetUsageRecord):

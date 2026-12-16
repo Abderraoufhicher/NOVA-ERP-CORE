@@ -13,6 +13,7 @@ from app.procurement.models import Company, CompanyMembership
 from app.procurement.e_invoicing import (
     EInvoicingSettingsUpdate,
     assert_outbound_invoice_channel_ready,
+    assert_incoming_supplier_invoice_channel_ready,
     get_e_invoicing_settings,
     update_e_invoicing_settings,
 )
@@ -159,3 +160,23 @@ def test_mode_changes_are_audited_and_disable_restores_standard_channel(e_invoic
     assert len(events) == 2
     assert events[0].actor_id == ctx["owner"].id
     assert events[0].action == "settings_updated"
+
+
+def test_enabled_mode_blocks_pdf_only_incoming_supplier_invoice_intake(e_invoicing_context):
+    ctx = e_invoicing_context
+    update_e_invoicing_settings(
+        ctx["company"].id,
+        EInvoicingSettingsUpdate(
+            e_invoicing_enabled=True,
+            country_code="AE",
+            standard_code="UAE_PINT_AE",
+            provider_code="TEST_ASP",
+            environment="sandbox",
+        ),
+        ctx["owner"],
+        ctx["db"],
+    )
+    with pytest.raises(HTTPException) as exc:
+        assert_incoming_supplier_invoice_channel_ready(ctx["db"], ctx["company"].id)
+    assert exc.value.status_code == 409
+    assert "PDF-only supplier invoice registration is blocked" in exc.value.detail

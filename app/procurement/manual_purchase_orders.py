@@ -365,6 +365,7 @@ def order_response(db: Session, order: ManualPurchaseOrder) -> dict:
         "delivery_terms_snapshot": order.delivery_terms_snapshot,
         "delivery_days_snapshot": order.delivery_days_snapshot,
         "delivery_location_snapshot": order.delivery_location_snapshot,
+        "project_id": order.project_id,
         "project_name": order.project_name,
         "cost_center": order.cost_center,
         "cancellation_reason": order.cancellation_reason,

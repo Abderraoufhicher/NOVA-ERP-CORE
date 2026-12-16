@@ -1,6 +1,8 @@
 
 """Tests for NOVA company-scoped procurement API."""
 
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select

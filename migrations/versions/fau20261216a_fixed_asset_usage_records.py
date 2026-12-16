@@ -1,13 +1,13 @@
 """Add tenant-scoped fixed asset fuel and engine-hour usage records.
 
 Revision ID: fau20261216a
-Revises: pm20261215d
+Revises: einv20261216d
 """
 from alembic import op
 import sqlalchemy as sa
 
 revision = "fau20261216a"
-down_revision = "pm20261215d"
+down_revision = "einv20261216d"
 branch_labels = None
 depends_on = None
 

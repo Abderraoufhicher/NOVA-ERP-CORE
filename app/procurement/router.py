@@ -53,7 +53,7 @@ from app.procurement.schemas import (
     SupplierCategoryAssignment,
     PurchaseRequestDecision,
 )
-from app.procurement.project_models import validate_project_id
+from app.procurement.project_models import Project, validate_project_id
 from app.security import get_current_user
 from app.procurement.quotations import READ_ROLES
 

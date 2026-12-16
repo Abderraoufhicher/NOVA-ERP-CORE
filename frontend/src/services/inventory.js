@@ -172,6 +172,14 @@ export function getInventoryReceipts(companyId) {
   return inventoryRequest(`${base(companyId)}/receipts`);
 }
 
+export function getSupplierReturns(companyId) {
+  return inventoryRequest(`${base(companyId)}/supplier-returns`);
+}
+
+export function updateSupplierReturnStatus(companyId, inspectionId, payload) {
+  return post(`${base(companyId)}/supplier-returns/${encodeURIComponent(inspectionId)}/status`, payload);
+}
+
 export function getInventoryBins(companyId, warehouseId = "") {
   const query = warehouseId ? `?warehouse_id=${encodeURIComponent(warehouseId)}` : "";
   return inventoryRequest(`${base(companyId)}/bins${query}`);

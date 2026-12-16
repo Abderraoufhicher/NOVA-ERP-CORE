@@ -214,7 +214,7 @@ export default function FixedAssetsWorkspace({ company, language = "en", userRol
             <thead><tr>{[t.code, t.name, t.maintenanceDate, t.description, t.dueState, t.maintenanceStatus].map((heading) => <th key={heading} align="start" style={cell}>{heading}</th>)}</tr></thead>
             <tbody>{upcomingMaintenance.map((row) => <tr key={row.id}>
               <td style={cell}>{row.asset_code}</td><td style={cell}>{row.asset_name}</td>
-              <td style={cell}>{row.maintenance_date}</td><td style={cell}>{row.description}</td><td style={cell}>{t[row.due_state] || row.due_state}</td><td style={cell}>{t[row.status] || row.status}</td>
+              <td style={cell}>{row.due_date || row.maintenance_date}</td><td style={cell}>{row.description}</td><td style={cell}>{t[row.due_state] || row.due_state}</td><td style={cell}>{t[row.status] || row.status}</td>
             </tr>)}</tbody>
           </table></div>
         )}

@@ -55,6 +55,7 @@ const labels = {
 };
 
 const WRITE_ROLES = ["company_admin", "finance_manager", "accounts_manager"];
+const USAGE_WRITE_ROLES = WRITE_ROLES;
 
 export default function FixedAssetsWorkspace({ company, language = "en", userRole }) {
   const t = labels[language] || labels.en;

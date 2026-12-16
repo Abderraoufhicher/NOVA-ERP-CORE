@@ -18,6 +18,7 @@ from app.procurement.e_invoicing_models import (
     CompanyEInvoicingAuditEvent,
     CompanyEInvoicingSettings,
 )
+from app.procurement.e_invoicing_provider_models import EInvoicingProvider
 from app.security import get_current_user
 
 router = APIRouter(
@@ -81,6 +82,34 @@ def _settings_out(company: Company, row: CompanyEInvoicingSettings | None) -> di
     }
 
 
+@router.get("/providers")
+def list_e_invoicing_providers(
+    company_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return only active, currently accredited providers for this company's jurisdiction."""
+    company = _access(db, company_id, user)
+    country = (company.country or "AE").upper()
+    rows = db.scalars(select(EInvoicingProvider).where(
+        EInvoicingProvider.country_code == country,
+        EInvoicingProvider.is_active.is_(True),
+        EInvoicingProvider.accreditation_status == "accredited",
+    ).order_by(EInvoicingProvider.display_name.asc())).all()
+    return {
+        "company_id": company.id,
+        "country_code": country,
+        "providers": [{
+            "provider_code": item.provider_code,
+            "display_name": item.display_name,
+            "supported_standards": json.loads(item.supported_standards_json or "[]"),
+            "capabilities": json.loads(item.capabilities_json or "{}"),
+            "official_source_url": item.official_source_url,
+            "last_verified_at": item.last_verified_at.isoformat() if item.last_verified_at else None,
+        } for item in rows],
+    }
+
+
 @router.get("/settings")
 def get_e_invoicing_settings(
     company_id: str,
@@ -117,7 +146,18 @@ def update_e_invoicing_settings(
         if standard != "UAE_PINT_AE":
             raise HTTPException(422, "The UAE electronic-invoicing standard must be UAE_PINT_AE.")
         if not provider:
-            raise HTTPException(422, "Select and connect an approved ASP before enabling electronic invoicing.")
+            raise HTTPException(422, "Select an accredited ASP before enabling electronic invoicing.")
+        provider_row = db.scalar(select(EInvoicingProvider).where(
+            EInvoicingProvider.provider_code == provider,
+            EInvoicingProvider.country_code == country,
+            EInvoicingProvider.is_active.is_(True),
+            EInvoicingProvider.accreditation_status == "accredited",
+        ))
+        if provider_row is None:
+            raise HTTPException(422, "The selected ASP is not in the active accredited provider directory for this jurisdiction.")
+        supported = json.loads(provider_row.supported_standards_json or "[]")
+        if standard not in supported:
+            raise HTTPException(422, "The selected ASP has not been verified for the configured electronic-invoicing standard.")
 
     row = db.scalar(select(CompanyEInvoicingSettings).where(
         CompanyEInvoicingSettings.company_id == company_id

@@ -665,7 +665,7 @@ def update_supplier(
         changes["default_currency"] = changes["default_currency"].upper()
     if changes.get("bank_swift_bic"):
         changes["bank_swift_bic"] = changes["bank_swift_bic"].upper()
-    bank_fields = {"bank_name", "bank_account_holder", "bank_iban_last4", "bank_swift_bic"}
+    bank_fields = set(_BANK_FIELDS)
     bank_details_changed = any(
         field in changes and getattr(supplier, field) != changes[field]
         for field in bank_fields
@@ -785,15 +785,16 @@ def list_supplier_documents(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user)
+    membership = require_membership(company_id, db, user)
     get_supplier_or_404(db, company_id, supplier_id)
-    return list(db.scalars(
-        select(ProcurementSupplierDocument).where(
-            ProcurementSupplierDocument.company_id == company_id,
-            ProcurementSupplierDocument.supplier_id == supplier_id,
-            ProcurementSupplierDocument.is_active.is_(True),
-        ).order_by(ProcurementSupplierDocument.uploaded_at.desc())
-    ).all())
+    statement = select(ProcurementSupplierDocument).where(
+        ProcurementSupplierDocument.company_id == company_id,
+        ProcurementSupplierDocument.supplier_id == supplier_id,
+        ProcurementSupplierDocument.is_active.is_(True),
+    )
+    if membership.role not in SUPPLIER_BANK_READ_ROLES:
+        statement = statement.where(ProcurementSupplierDocument.document_type != "bank_evidence")
+    return list(db.scalars(statement.order_by(ProcurementSupplierDocument.uploaded_at.desc())).all())
 
 
 @router.post(
@@ -811,13 +812,15 @@ async def upload_supplier_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
+    membership = require_membership(company_id, db, user, allowed_roles=SUPPLIER_WRITE_ROLES)
     supplier = get_supplier_or_404(db, company_id, supplier_id, for_update=True)
     if not supplier.is_active:
         raise HTTPException(409, "Documents cannot be added to an inactive supplier")
     document_type = document_type.strip().lower()
     if document_type not in SUPPLIER_DOCUMENT_TYPES:
         raise HTTPException(422, "Unsupported supplier document type")
+    if document_type == "bank_evidence" and membership.role not in SUPPLIER_BANK_READ_ROLES:
+        raise HTTPException(403, "Only finance or admin can upload bank evidence")
     content_type = (file.content_type or "").lower().strip()
     if content_type not in {"application/pdf", "image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(415, "Only PDF, JPEG, PNG, and WEBP supplier documents are accepted")
@@ -867,7 +870,7 @@ def download_supplier_document(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_membership(company_id, db, user)
+    membership = require_membership(company_id, db, user)
     document = db.scalar(select(ProcurementSupplierDocument).where(
         ProcurementSupplierDocument.id == document_id,
         ProcurementSupplierDocument.company_id == company_id,
@@ -876,6 +879,8 @@ def download_supplier_document(
     ))
     if document is None:
         raise HTTPException(404, "Supplier document not found")
+    if document.document_type == "bank_evidence" and membership.role not in SUPPLIER_BANK_READ_ROLES:
+        raise HTTPException(403, "You do not have permission to download bank evidence")
     if sha256(document.file_data).hexdigest() != document.sha256 or len(document.file_data) != document.file_size:
         raise HTTPException(409, "Supplier document integrity verification failed")
     return StreamingResponse(

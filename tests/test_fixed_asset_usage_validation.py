@@ -48,3 +48,13 @@ def test_usage_record_computes_engine_hours_delta_without_rounding_loss():
         recorded_by=1,
     )
     assert row.engine_hours_delta == Decimal("3.7500")
+
+
+
+def test_project_team_roles_do_not_receive_company_wide_asset_write():
+    from app.permissions import role_has_access
+
+    assert role_has_access("project_engineer", "projects", "update")
+    assert not role_has_access("project_engineer", "fixed_assets", "update")
+    assert role_has_access("project_manager", "projects", "update")
+    assert not role_has_access("project_manager", "fixed_assets", "update")

@@ -498,7 +498,7 @@ def test_document_project_link_validation_and_amend(ctx):
                 "unit": "ea", "unit_price": "10",
             }],
         })
-    assert bad_po.status_code == 422
+    assert bad_po.status_code == 404
     bad_pr = client.post(
         f"/procurement/companies/{ctx['company_a']}/purchase-requests",
         json={

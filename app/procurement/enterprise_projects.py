@@ -1396,6 +1396,7 @@ def list_projects(company_id: str, status: str | None = None,
                   q: str | None = Query(default=None, max_length=120),
                   user: User = Depends(get_current_user),
                   db: Session = Depends(get_db)):
+    set_tenant_context(db, company_id)
     membership = db.scalar(select(CompanyMembership).where(
         CompanyMembership.company_id == company_id,
         CompanyMembership.user_id == user.id,

@@ -223,3 +223,23 @@ def test_provider_directory_exposes_only_active_accredited_company_jurisdiction(
     ctx["db"].commit()
     result = list_e_invoicing_providers(ctx["company"].id, ctx["owner"], ctx["db"])
     assert [provider["provider_code"] for provider in result["providers"]] == ["TEST_ASP"]
+
+
+
+def test_production_environment_is_rejected_until_real_connector_and_secure_onboarding(e_invoicing_context):
+    ctx = e_invoicing_context
+    with pytest.raises(HTTPException) as exc:
+        update_e_invoicing_settings(
+            ctx["company"].id,
+            EInvoicingSettingsUpdate(
+                e_invoicing_enabled=False,
+                country_code="AE",
+                standard_code="UAE_PINT_AE",
+                provider_code=None,
+                environment="production",
+            ),
+            ctx["owner"],
+            ctx["db"],
+        )
+    assert exc.value.status_code == 409
+    assert "real ASP adapter" in exc.value.detail

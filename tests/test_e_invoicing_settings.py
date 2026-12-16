@@ -15,6 +15,7 @@ from app.procurement.e_invoicing import (
     assert_outbound_invoice_channel_ready,
     assert_incoming_supplier_invoice_channel_ready,
     get_e_invoicing_settings,
+    list_e_invoicing_providers,
     update_e_invoicing_settings,
 )
 from app.procurement.e_invoicing_provider_models import EInvoicingProvider
@@ -204,3 +205,21 @@ def test_unlisted_or_unaccredited_provider_cannot_be_selected(e_invoicing_contex
         )
     assert exc.value.status_code == 422
     assert "not in the active accredited provider directory" in exc.value.detail
+
+
+
+def test_provider_directory_exposes_only_active_accredited_company_jurisdiction(e_invoicing_context):
+    ctx = e_invoicing_context
+    ctx["db"].add(EInvoicingProvider(
+        provider_code="PENDING_ASP", display_name="Pending Provider", country_code="AE",
+        accreditation_status="pending_verification", is_active=True,
+        supported_standards_json='["UAE_PINT_AE"]', capabilities_json="{}",
+    ))
+    ctx["db"].add(EInvoicingProvider(
+        provider_code="OTHER_COUNTRY_ASP", display_name="Other Country Provider", country_code="SA",
+        accreditation_status="accredited", is_active=True,
+        supported_standards_json='["UAE_PINT_AE"]', capabilities_json="{}",
+    ))
+    ctx["db"].commit()
+    result = list_e_invoicing_providers(ctx["company"].id, ctx["owner"], ctx["db"])
+    assert [provider["provider_code"] for provider in result["providers"]] == ["TEST_ASP"]

@@ -505,7 +505,7 @@ def test_matrix_and_migration_shape():
                    ).read_text()
     for name in PM_TABLES:
         assert diagnostics.count(f"('{name}')") == 5, name
-    assert "expect 200 ENABLED_FORCED" in diagnostics
+    assert "expect 201 ENABLED_FORCED" in diagnostics
     assert "pm20261215a" in diagnostics
     # Single migration head.
     from alembic.config import Config

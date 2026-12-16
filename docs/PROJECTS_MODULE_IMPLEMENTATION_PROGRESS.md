@@ -33,3 +33,28 @@ The summary does not yet aggregate posted supplier-invoice ledger allocations, c
 - No deployment has been performed.
 - No paid hosting or external services have been started.
 - PR #68 remains a draft and must not be merged without explicit approval.
+
+## Additional integration audit — 2026-12-16
+
+The following gaps were confirmed by inspecting the API models and the current Projects workspace:
+
+- **Manual Purchase Orders are not project-linked yet.** `ManualPurchaseOrder` has only the legacy free-text `project_name` and `cost_center`; it has no `project_id` or tenant-safe composite project foreign key. The project cost summary also queries only award-generated `PurchaseOrder` rows. Consequently, manual orders cannot be reliably attributed to a project and are absent from the committed/received project figures. The implementation contract already requires project linkage for manual POs; this is a real integration gap, not a naming-only issue.
+- **Project lifecycle API is incomplete.** The Projects router currently exposes create/list, member assignment, member list, eligible-member list and cost summary. It does not expose a project detail/read-by-ID, update, controlled status transition/close/reopen, or member deactivation/change-role endpoint. The current UI likewise creates and selects projects but has no edit/lifecycle or team-removal controls.
+- **Project cost remains a procurement estimate, not actual accounting cost.** The API returns award PO commitment and posted receipt merchandise value only. The UI labels these as purchasing costs; it must continue to make their limited basis clear until posted AP/GL allocations are linked to projects.
+
+### Required next implementation sequence
+
+1. Add tenant-safe `project_id` to ManualPurchaseOrder and its create/update/read schemas, with migration, API validation and regression tests. Preserve historical `project_name` values without attempting name-based backfill. Propagate project identity to manual receipt/invoice matching as appropriate.
+2. Extend project commitment and receipt reporting to include both award-generated and manual POs, with separate source breakdowns and no duplicate aggregation. Include only issued/eligible manual orders and posted manual receipts, respecting the existing manual receiving status model.
+3. Add authorized project detail/update and explicit lifecycle transitions. Block new material requests for completed/cancelled projects, and add safe member role-change/deactivation with auditability and protection against removing the last project manager.
+4. Add tests for tenant isolation, legacy free-text-only orders, project-linked manual orders, manual receipt totals, project status restrictions, and member lifecycle authorization.
+5. Continue the separately scoped typed, reversal-aware posted AP/GL project actual-cost design; do not label PO/receipt values as final actual cost.
+
+## CI snapshot on HEAD `768d57d3977daf9826a3086d75ca1c870f8a4f29`
+
+- Frontend build: success.
+- Migration safety: success.
+- Python tests: still in progress at the latest check; not yet confirmed.
+- Self-hosted container build: still in progress at the latest check; not yet confirmed.
+
+PR #68 remains a draft and is not merged. No deployment or paid service was started.

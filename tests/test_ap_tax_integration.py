@@ -2824,8 +2824,7 @@ def test_supplier_invoice_reversal_retires_grni_settlement_only_when_posted(ap_t
     assert settlement.is_reversed is True
     assert c["invoice"].status == "reversed"
 
-@pytest.mark.asyncio
-async def test_cheque_attachment_upload_requires_request_still_pending(ap_tax_context, monkeypatch):
+def test_cheque_attachment_upload_requires_request_still_pending(ap_tax_context, monkeypatch):
     c = ap_tax_context
     db = c["db"]
     invoice = c["invoice"]
@@ -2867,9 +2866,9 @@ async def test_cheque_attachment_upload_requires_request_still_pending(ap_tax_co
             return b"%PDF-1.4\\nvalid test fixture"
 
     with pytest.raises(HTTPException) as conflict:
-        await accounts.upload_cheque_request_attachment(
+        asyncio.run(accounts.upload_cheque_request_attachment(
             c["company"].id, request.id, PdfUpload(), db, c["maker"],
-        )
+        ))
     assert conflict.value.status_code == 403
     assert db.scalar(select(func.count()).select_from(accounts.ChequeRequestAttachment)) == 0
 

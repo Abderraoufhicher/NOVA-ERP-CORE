@@ -3,7 +3,9 @@ import { Building2, Plus, RefreshCw, Users, ClipboardList, AlertCircle, CheckCir
 import {
   getProjects,
   createProject,
+  updateProject,
   assignProjectMember,
+  updateProjectMember,
   createPurchaseRequest,
   getProjectMembers,
   getProjectCostSummary,
@@ -14,7 +16,7 @@ const copy = {
   ar: {
     title: "إدارة المشاريع", subtitle: "المشاريع والفرق وطلبات المواد المرتبطة بها",
     newProject: "مشروع جديد", code: "رمز المشروع", name: "اسم المشروع",
-    description: "الوصف", status: "الحالة", create: "إنشاء المشروع",
+    description: "الوصف", status: "الحالة", create: "إنشاء المشروع", edit: "تعديل المشروع", save: "حفظ التعديلات", closeMember: "إلغاء الإسناد",
     planned: "مخطط", active: "نشط", on_hold: "متوقف مؤقتاً",
     completed: "مكتمل", cancelled: "ملغى", team: "فريق المشروع",
     employee: "الموظف", role: "الدور في المشروع", assign: "إضافة إلى الفريق",
@@ -28,7 +30,7 @@ const copy = {
   en: {
     title: "Projects", subtitle: "Projects, teams and linked material requests",
     newProject: "New project", code: "Project code", name: "Project name",
-    description: "Description", status: "Status", create: "Create project",
+    description: "Description", status: "Status", create: "Create project", edit: "Edit project", save: "Save changes", closeMember: "Remove from project",
     planned: "Planned", active: "Active", on_hold: "On hold",
     completed: "Completed", cancelled: "Cancelled", team: "Project team",
     employee: "Employee", role: "Project role", assign: "Assign to project",
@@ -43,7 +45,7 @@ const copy = {
   fr: {
     title: "Projets", subtitle: "Projets, équipes et demandes de matériaux",
     newProject: "Nouveau projet", code: "Code du projet", name: "Nom du projet",
-    description: "Description", status: "Statut", create: "Créer le projet",
+    description: "Description", status: "Statut", create: "Créer le projet", edit: "Modifier le projet", save: "Enregistrer", closeMember: "Retirer du projet",
     planned: "Planifié", active: "Actif", on_hold: "En pause",
     completed: "Terminé", cancelled: "Annulé", team: "Équipe du projet",
     employee: "Employé", role: "Rôle", assign: "Affecter au projet",
@@ -67,6 +69,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
   const [costSummary, setCostSummary] = useState(null);
   const [selectedId, setSelectedId] = useState("");
   const [form, setForm] = useState({ code: "", name: "", description: "", status: "planned" });
+  const [editForm, setEditForm] = useState({ code: "", name: "", description: "", status: "planned" });
   const [assignment, setAssignment] = useState({ membership_id: "", project_role: "project_engineer" });
   const [material, setMaterial] = useState({ item_description: "", quantity: "1", unit: "pcs" });
   const [busy, setBusy] = useState(false);
@@ -96,6 +99,16 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
   }, [companyId, selectedId]);
 
   const selected = projects.find((project) => project.id === selectedId);
+
+  useEffect(() => {
+    if (!selected) return;
+    setEditForm({
+      code: selected.code || "",
+      name: selected.name || "",
+      description: selected.description || "",
+      status: selected.status || "planned",
+    });
+  }, [selectedId, selected?.updated_at]);
   const myProjectRole = teamMembers.find((member) => member.is_current_user)?.project_role;
   const canManageProject = canManage || myProjectRole === "project_manager";
   const canRequestMaterials = ["project_manager", "project_engineer", "site_supervisor"].includes(myProjectRole);
@@ -108,6 +121,35 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
       setProjects((items) => [created, ...items]);
       setSelectedId(created.id);
       setForm({ code: "", name: "", description: "", status: "planned" });
+      setNotice(t.success);
+    } catch (err) { setError(err.message || t.error); }
+    finally { setBusy(false); }
+  }
+
+  async function submitProjectUpdate(event) {
+    event.preventDefault();
+    if (!selected) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const updated = await updateProject(companyId, selected.id, {
+        code: editForm.code.trim() || null,
+        name: editForm.name.trim(),
+        description: editForm.description.trim() || null,
+        status: editForm.status,
+      });
+      setProjects((items) => items.map((item) => item.id === updated.id ? updated : item));
+      setNotice(t.success);
+    } catch (err) { setError(err.message || t.error); }
+    finally { setBusy(false); }
+  }
+
+  async function removeProjectMember(member) {
+    if (!selected) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await updateProjectMember(companyId, selected.id, member.id, { is_active: false });
+      const refreshed = await getProjectMembers(companyId, selected.id);
+      setTeamMembers(refreshed);
       setNotice(t.success);
     } catch (err) { setError(err.message || t.error); }
     finally { setBusy(false); }
@@ -173,6 +215,16 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
           {selected ? <>
             <h3>{selected.name}</h3>
             <p>{selected.description || selected.code || "—"}</p>
+            {canManageProject && <form onSubmit={submitProjectUpdate} className="nova-projects-form">
+              <h4>{t.edit}</h4>
+              <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder={t.name} required maxLength={200} />
+              <input value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} placeholder={t.code} maxLength={60} />
+              <textarea value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder={t.description} />
+              <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
+                {["planned", "active", "on_hold", "completed", "cancelled"].map((value) => <option key={value} value={value}>{t[value]}</option>)}
+              </select>
+              <button type="submit" disabled={busy}>{t.save}</button>
+            </form>}
             {canManageProject && <form onSubmit={submitAssignment} className="nova-projects-form">
               <h4><Users size={17} /> {t.team}</h4>
               <select value={assignment.membership_id} onChange={(e) => setAssignment({ ...assignment, membership_id: e.target.value })} required>
@@ -184,7 +236,7 @@ export default function ProjectsWorkspace({ company, language = "en", currentUse
               </select>
               <button type="submit" disabled={busy || !assignment.membership_id}><Plus size={16} /> {t.assign}</button>
             </form>}
-            <div className="nova-projects-team"><h4>{t.team}</h4>{teamMembers.length ? teamMembers.map((member) => <div key={member.id}>{member.member_name || member.member_email || member.membership_id} · {t[member.project_role] || member.project_role}</div>) : <p>{t.teamEmpty}</p>}</div>
+            <div className="nova-projects-team"><h4>{t.team}</h4>{teamMembers.length ? teamMembers.map((member) => <div key={member.id}>{member.member_name || member.member_email || member.membership_id} · {t[member.project_role] || member.project_role}{canManageProject && <button type="button" disabled={busy || member.project_role === "project_manager" && teamMembers.filter((item) => item.is_active && item.project_role === "project_manager").length <= 1} onClick={() => removeProjectMember(member)}>{t.closeMember}</button>}</div>) : <p>{t.teamEmpty}</p>}</div>
             <div className="nova-projects-costs"><h4>{t.costSummary}</h4><p>{t.committed}</p>{(costSummary?.committed_purchase_orders || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}<p>{t.received}</p>{(costSummary?.received_merchandise_value || []).map((row) => <div key={row.currency}>{row.currency} {row.amount}</div>)}</div>
             {canRequestMaterials && <form onSubmit={submitMaterial} className="nova-projects-form">
               <h4><ClipboardList size={17} /> {t.request}</h4>

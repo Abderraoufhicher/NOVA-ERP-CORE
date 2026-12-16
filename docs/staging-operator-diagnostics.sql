@@ -22,7 +22,8 @@
 -- tables from pm20261215a plus the 4 project-material tables and
 -- purchase_request_items from pm20261215c, plus procurement governance,
 -- supplier evidence, quotation scoring and receipt-quality tables from
--- rqi20261215b (all company_id,
+-- rqi20261215b, plus fixed-asset usage records from
+-- fau20261216a (all company_id,
 -- fail-closed RLS; global
 -- tables such as password_history are excluded) = 201
 -- (190 company_id tables + companies). Valid membership roles =
